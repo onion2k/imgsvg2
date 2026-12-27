@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>imgsvg: turn a picture into an SVG of tiles</title>
+    <meta
+      name="description"
+      content="Turn a picture into an SVG made of tessellated coloured tiles, in your browser."
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/page/style.css" />
+  </head>
+  <body>
+    <main>
+      <section class="preview" aria-label="Preview">
+        <img id="mosaic" alt="" />
+        <p id="status" role="status"></p>
+      </section>
+
+      <form id="controls">
+        <h1>imgsvg</h1>
+        <noscript><p>The mosaic is made in your browser, so this page needs JavaScript.</p></noscript>
+
+        <div class="files">
+          <label class="button">
+            Choose a picture
+            <input id="file" type="file" accept="image/*" />
+          </label>
+          <button id="download" type="button">Download SVG</button>
+          <p class="hint">Or drop one anywhere on the page. It stays on your computer.</p>
+        </div>
+
+        <fieldset>
+          <legend>Shape</legend>
+          <div id="shapes" class="shapes"></div>
+          <p id="shape-hint" class="hint"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Size</legend>
+          <div class="row">
+            <label for="across">Tiles across</label><span id="across-value" aria-hidden="true"></span>
+            <input id="across" name="across" type="range" />
+          </div>
+          <div class="row">
+            <label for="size">Tile size</label><span id="size-value" aria-hidden="true"></span>
+            <input id="size" name="size" type="range" />
+          </div>
+          <div class="row">
+            <label for="gap">Gap</label><span id="gap-value" aria-hidden="true"></span>
+            <input id="gap" name="gap" type="range" />
+          </div>
+          <div class="row">
+            <label for="scaling">Scaling</label>
+            <select id="scaling" name="scaling"></select>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Colour</legend>
+          <div class="row">
+            <label for="variance">Variance</label><span id="variance-value" aria-hidden="true"></span>
+            <input id="variance" name="variance" type="range" />
+          </div>
+          <div class="row">
+            <label for="background">Background</label>
+            <select id="background" name="background"></select>
+          </div>
+          <button id="shuffle" type="button">Shuffle the random parts</button>
+        </fieldset>
+      </form>
+    </main>
+    <div id="drop" class="drop" hidden>Drop the picture to use it</div>
+    <script type="module" src="/src/page/main.ts"></script>
+  </body>
+</html>
