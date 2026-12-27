@@ -9,8 +9,9 @@ export interface Grid {
   readonly height: number;
 }
 
-export function wholeGrid(across: number, down: number, width: number, height: number): Grid {
-  const columns = Math.max(1, Math.round(across / width));
-  const rows = Math.max(1, Math.round(down / height));
+/** `by` is what the counts must be a multiple of: 2, for a grid that needs both to be even. */
+export function wholeGrid(across: number, down: number, width: number, height: number, by = 1): Grid {
+  const columns = Math.max(1, Math.round(across / width / by)) * by;
+  const rows = Math.max(1, Math.round(down / height / by)) * by;
   return { columns, rows, width: across / columns, height: down / rows };
 }

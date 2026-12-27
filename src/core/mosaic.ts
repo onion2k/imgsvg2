@@ -47,7 +47,7 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
   const random = seeded(settings.seed);
 
   const inward = (settings.gap === 0 && shape.tessellates ? -OVERLAP : settings.gap / 2) / pitch;
-  const { stamps, placed } = shape.layOut({
+  const layout = shape.layOut({
     ...settings,
     across,
     down,
@@ -55,7 +55,7 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
     grown: GROWN[settings.scaling],
     pitch,
   });
-  const drawn = placed.flatMap((tile) => {
+  const drawn = layout.placed.flatMap((tile) => {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const [shade, luck] = [random(), random()];
     const colour = sample(tile.x * perTile, tile.y * perTile, perTile);
@@ -66,11 +66,16 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
   // The biggest go on top. As numbers: the first version sorted them as text.
   if (settings.scaling !== 'none') drawn.sort((a, b) => a.scale - b.scale);
 
-  const shapes = stamps.map((stamp, i) => stamp(`id="t${i}"`));
-  const uses = drawn.map(({ x, y, tile, scale, fill }) => {
-    const grow = scale === 1 ? '' : ` scale(${tidy(scale)})`;
-    return `<use href="#t${tile}" transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})${grow}" ${fill}/>`;
+  const uses = drawn.map(({ x, y, tile, turn, scale, fill }) => {
+    const resized = settings.scaling !== 'none' && layout.resized;
+    const stamp = resized ? resized(tile, scale) : tile;
+    const turned = turn === undefined ? '' : ` rotate(${Math.round(turn * 10) / 10})`;
+    const grow = resized || scale === 1 ? '' : ` scale(${tidy(scale)})`;
+    return `<use href="#t${stamp}" transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})${turned}${grow}" ${fill}/>`;
   });
+  // Read only now: resizing may have added some.
+  const { stamps } = layout;
+  const shapes = stamps.map((stamp, i) => stamp(`id="t${i}"`));
   const width = across * pitch;
   const height = down * pitch;
   const size = `width="${tidy(width)}" height="${tidy(height)}"`;
@@ -110,9 +115,17 @@ function fillOf(colour: Colour, shift: number): string {
 
 /** A few tiles of one shape for its button, drawn from the same geometry as the real thing. */
 export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16): string {
-  const { stamps, placed } = SHAPES[id].layOut({ ...DEFAULTS, across, down, pitch, inward: 0.05, grown: 1 });
-  const tiles = placed.map(({ x, y, tile }) =>
-    stamps[tile]!(`transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})"`),
+  const { stamps, placed } = SHAPES[id].layOut({
+    ...DEFAULTS,
+    ...SHAPES[id].swatch,
+    across,
+    down,
+    pitch,
+    inward: 0.05,
+    grown: 1,
+  });
+  const tiles = placed.map(({ x, y, tile, turn = 0 }) =>
+    stamps[tile]!(`transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)}) rotate(${tidy(turn)})"`),
   );
   return `<svg viewBox="0 0 ${across * pitch} ${down * pitch}" aria-hidden="true">${tiles.join('')}</svg>`;
 }

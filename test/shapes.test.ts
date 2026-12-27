@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { lineThrough } from '../src/core/hilbert';
 import { makeMosaic } from '../src/core/mosaic';
 import { seeded } from '../src/core/random';
 import { DEFAULTS, fromLink, LIMITS, LONGEST_TEXT, settle, toLink } from '../src/core/settings';
@@ -144,6 +145,107 @@ describe('the words', () => {
   });
 });
 
+describe('the Hilbert line', () => {
+  const strands = (some: Partial<Space>) => {
+    const { stamps, placed } = SHAPES.hilbert.layOut(space(some));
+    const outlines = stamps.map((stamp) => flatten(/ d="([^"]+)"/.exec(stamp(''))![1]!));
+    return placed.map(({ x, y, tile }) => ({ shape: shifted(outlines[tile]!, x * PITCH, y * PITCH), x, y }));
+  };
+
+  it('visits every cell once, a step at a time, in any even grid', () => {
+    for (let columns = 2; columns <= 40; columns += 2) {
+      for (let rows = 2; rows <= 40; rows += 2) {
+        const cells = lineThrough(columns, rows);
+        const size = `${columns} by ${rows}`;
+        expect(new Set(cells.map(({ column, row }) => row * columns + column)).size, size).toBe(columns * rows);
+        expect(cells, size).toHaveLength(columns * rows);
+        expect(cells.every((c) => c.column >= 0 && c.column < columns && c.row >= 0 && c.row < rows)).toBe(true);
+        const steps = cells.slice(1).map((c, i) => Math.hypot(c.column - cells[i]!.column, c.row - cells[i]!.row));
+        expect(new Set(steps), size).toEqual(new Set([1]));
+      }
+    }
+  });
+
+  it.each([
+    { corners: 'round', thickness: 90, down: 5 },
+    { corners: 'square', thickness: 90, down: 5 },
+    { corners: 'round', thickness: 20, down: 4.4 },
+    { corners: 'square', thickness: 20, down: 7.5 },
+  ] as const)('is joined all the way, and nowhere else: $corners, $thickness%, $down down', (options) => {
+    const all = strands(options);
+    const inked = (spot: P) => all.some(({ shape }) => contains(shape, spot));
+    all.forEach((a, i) =>
+      all.slice(i + 1).forEach((b, j) => {
+        const beside =
+          Math.hypot(a.x - b.x, a.y - b.y) < 1.4 && (Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01);
+        if (beside) expect(inked([((a.x + b.x) / 2) * PITCH, ((a.y + b.y) / 2) * PITCH])).toBe(j === 0);
+      }),
+    );
+  });
+
+  it('is as thick as it is told, less the gap', () => {
+    const inkOf = (some: Partial<Space>) =>
+      strands({ corners: 'square', ...some }).reduce((sum, s) => sum + area(s.shape), 0);
+    const cells = 6 * 6;
+    const down = 6;
+    // A line as long as it has cells, one square end to the other.
+    expect(inkOf({ down, thickness: 50 }) / PITCH ** 2 / (cells * 0.5)).toBeCloseTo(1, 1);
+    expect(inkOf({ down, thickness: 50, inward: 0.1 }) / PITCH ** 2 / (cells * 0.4)).toBeCloseTo(1, 1);
+  });
+
+  it('gets thicker and thinner with the picture, and is never scaled apart', () => {
+    const grey = {
+      width: 40,
+      height: 40,
+      data: new Uint8ClampedArray(6400).map((_, i) => (i % 4 === 3 ? 255 : (i >> 4) % 255)),
+    };
+    const { svg } = makeMosaic(grey, settle({ shape: 'hilbert', scaling: 'soft', across: 20 }));
+    expect(svg).not.toMatch(/ scale\(/);
+    const stamps = [...svg.matchAll(/id="t(\d+)"/g)].map((m) => m[1]);
+    const used = new Set([...svg.matchAll(/href="#t(\d+)"/g)].map((m) => m[1]));
+    expect(used.size).toBeGreaterThan(20);
+    for (const id of used) expect(stamps).toContain(id);
+  });
+});
+
+describe('the paint', () => {
+  const strokes = (some: Partial<Space> = {}) => SHAPES.paint.layOut(space(some)).placed;
+  const between = (turn: number) => ((turn % 180) + 180) % 180;
+
+  it('has a stroke in every cell, and a row more all round', () => {
+    const cells = new Set(strokes().map(({ x, y }) => `${Math.floor(x)},${Math.floor(y)}`));
+    expect(cells.size).toBe(8 * 7);
+    expect(cells).toContain('-1,-1');
+    expect(cells).toContain('6,5');
+  });
+
+  it('lies round the middle, on a slant, or every way', () => {
+    for (const { x, y, turn } of strokes({ across: 20, down: 20 })) {
+      const [dx, dy] = [x - 10, y - 10];
+      const along = Math.cos((turn! * Math.PI) / 180) * dx + Math.sin((turn! * Math.PI) / 180) * dy;
+      // Square to the line from the middle, give or take ten degrees.
+      expect(Math.abs(along)).toBeLessThanOrEqual(Math.hypot(dx, dy) * Math.sin((10.1 * Math.PI) / 180));
+    }
+    for (const { turn } of strokes({ direction: 'slant' })) {
+      expect(turn).toBeGreaterThanOrEqual(-55);
+      expect(turn).toBeLessThanOrEqual(-25);
+    }
+    const everyWay = strokes({ direction: 'random', across: 20, down: 20 }).map(({ turn }) => between(turn!));
+    for (let from = 0; from < 180; from += 30) {
+      expect(everyWay.filter((turn) => turn >= from && turn < from + 30).length).toBeGreaterThan(40);
+    }
+  });
+
+  it('is laid in a mixed order, the same for the same seed', () => {
+    expect(strokes({ seed: 5 })).toEqual(strokes({ seed: 5 }));
+    expect(strokes({ seed: 5 })).not.toEqual(strokes({ seed: 6 }));
+    const rows = strokes({ across: 20, down: 20 }).map(({ y }) => y);
+    // Row after row, each stroke would be less than a tile from the last; mixed, it is a third of the picture on average.
+    const jumps = rows.slice(1).map((y, i) => Math.abs(y - rows[i]!));
+    expect(jumps.reduce((sum, jump) => sum + jump, 0) / jumps.length).toBeGreaterThan(5);
+  });
+});
+
 describe('a shape’s own options in a link', () => {
   it('come back as they went, whatever is in the text', () => {
     const chosen = settle({
@@ -158,7 +260,7 @@ describe('a shape’s own options in a link', () => {
   });
 
   it('are only written where they matter', () => {
-    expect(toLink(DEFAULTS)).not.toMatch(/tabs|text|font/);
+    expect(toLink(DEFAULTS)).not.toMatch(/tabs|text|font|corners|thickness|direction|stroke/);
     expect(toLink({ ...DEFAULTS, shape: 'puzzle' })).toMatch(/tabs=random&tabsize=12/);
     expect(toLink({ ...DEFAULTS, tabsize: 9 })).toMatch(/tabsize=9/);
   });

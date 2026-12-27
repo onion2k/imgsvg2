@@ -370,6 +370,8 @@ const add = (a: Point, b: Point): Point => point(a.x + b.x, a.y + b.y);
 export interface Placed extends Point {
   /** Which of the tiling's tiles this is. */
   readonly tile: number;
+  /** Degrees clockwise, where a tile is turned from how it was drawn. */
+  readonly turn?: number;
 }
 
 /**

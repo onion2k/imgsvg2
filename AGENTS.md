@@ -20,7 +20,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   `Math.random` out of it.
   - `shapes.ts`: every shape there is to choose, and how each fills a rectangle: its different tiles, and where they go.
   - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
-  - `puzzle.ts`, `words.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
+  - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `outline.ts`: a tile's outline, its inset for the gap, and its SVG path.
   - `image.ts`: the average colour of any part of a picture, and the picture shown before one is chosen.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
@@ -36,8 +36,6 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   fieldset with that shape's `data-options`.
 - **A setting:** `variance`, through `settings.ts`, `mosaic.ts`, `index.html` and `main.ts`.
 
-Paint and Hilbert are still to come. Hilbert is a line and not tiles, so `mosaic.ts` will have to grow for it.
-
 ## Test API
 
 None is needed yet: the core is called directly, and the page is worked through its controls. `test/path.ts` reads a
@@ -50,6 +48,8 @@ written path back, and shares nothing with the code that writes it.
   every scaling; every background; a link with anything in it.
 - **Puzzle:** a gap with no room for tabs, one wider than a tab's crook, a picture one piece tall.
 - **Words:** no letters, markup, accents, wide scripts and emoji, characters that cannot be written in XML.
+- **Hilbert:** its grid must be even both ways, or the line needs a slanting step; scaling must not take it apart.
+- **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
 - **Phone:** 375 and 320 wide.
 

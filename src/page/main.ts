@@ -1,6 +1,8 @@
 /** The page round the core: it reads the controls, hands them over, and shows what comes back. */
 import { sampler, samplePicture, type Pixels } from '../core/image';
 import { makeMosaic, swatch, type Mosaic } from '../core/mosaic';
+import { CORNERS } from '../core/hilbert';
+import { DIRECTIONS } from '../core/paint';
 import { TABS } from '../core/puzzle';
 import {
   BACKGROUNDS,
@@ -29,7 +31,7 @@ const preview = find('mosaic', HTMLImageElement);
 const status = find('status', HTMLParagraphElement);
 const shapeHint = find('shape-hint', HTMLParagraphElement);
 const drop = find('drop', HTMLDivElement);
-const sliders = (['across', 'size', 'gap', 'variance', 'tabsize'] as const).map((key) => {
+const sliders = (['across', 'size', 'gap', 'variance', 'tabsize', 'thickness', 'stroke'] as const).map((key) => {
   return { key, input: find(key, HTMLInputElement), value: find(`${key}-value`, HTMLSpanElement) };
 });
 const selects = {
@@ -37,6 +39,8 @@ const selects = {
   background: find('background', HTMLSelectElement),
   tabs: find('tabs', HTMLSelectElement),
   font: find('font', HTMLSelectElement),
+  corners: find('corners', HTMLSelectElement),
+  direction: find('direction', HTMLSelectElement),
 };
 const text = find('text', HTMLInputElement);
 text.maxLength = LONGEST_TEXT;
@@ -57,12 +61,20 @@ for (const [select, names] of [
   [selects.scaling, SCALINGS],
   [selects.background, BACKGROUNDS],
   [selects.tabs, TABS],
+  [selects.corners, CORNERS],
+  [selects.direction, DIRECTIONS],
   [selects.font, Object.fromEntries(Object.entries(FONTS).map(([id, { name }]) => [id, name]))],
 ] as const) {
   select.replaceChildren(...Object.entries(names).map(([id, name]) => new Option(name, id)));
 }
 
-const UNITS: Partial<Record<string, string>> = { size: ' px', gap: ' px', tabsize: '%' };
+const UNITS: Partial<Record<string, string>> = {
+  size: ' px',
+  gap: ' px',
+  tabsize: '%',
+  thickness: '%',
+  stroke: ' tiles',
+};
 
 function showSettings(): void {
   for (const { key, input, value } of sliders) {
@@ -77,6 +89,8 @@ function showSettings(): void {
   selects.background.value = settings.background;
   selects.tabs.value = settings.tabs;
   selects.font.value = settings.font;
+  selects.corners.value = settings.corners;
+  selects.direction.value = settings.direction;
   // Only when it differs: writing it moves the caret to the end, under whoever is typing.
   if (text.value !== settings.text) text.value = settings.text;
   for (const set of optionSets) set.hidden = set.dataset.options !== settings.shape;

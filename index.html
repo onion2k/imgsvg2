@@ -62,6 +62,30 @@
           <p id="text-hint" class="hint">Set as capitals, with the spaces left out.</p>
         </fieldset>
 
+        <fieldset data-options="hilbert" hidden>
+          <legend>Hilbert</legend>
+          <div class="row">
+            <label for="corners">Corners</label>
+            <select id="corners" name="corners"></select>
+          </div>
+          <div class="row">
+            <label for="thickness">Thickness</label><span id="thickness-value" aria-hidden="true"></span>
+            <input id="thickness" name="thickness" type="range" />
+          </div>
+        </fieldset>
+
+        <fieldset data-options="paint" hidden>
+          <legend>Paint</legend>
+          <div class="row">
+            <label for="direction">Direction</label>
+            <select id="direction" name="direction"></select>
+          </div>
+          <div class="row">
+            <label for="stroke">Stroke length</label><span id="stroke-value" aria-hidden="true"></span>
+            <input id="stroke" name="stroke" type="range" />
+          </div>
+        </fieldset>
+
         <fieldset>
           <legend>Size</legend>
           <div class="row">

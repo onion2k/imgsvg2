@@ -15,12 +15,14 @@ function picture(width: number, height: number, colour: (x: number, y: number) =
 const flat = (...colour: Rgba) => picture(20, 20, () => colour);
 const settings = (some: Partial<Settings>): Settings => settle({ ...DEFAULTS, variance: 0, ...some });
 const uses = (svg: string) =>
-  [...svg.matchAll(/<use [^>]*translate\((\S+) (\S+)\)(?: scale\((\S+)\))?" fill="(#\w+)"/g)].map((m) => ({
-    x: Number(m[1]),
-    y: Number(m[2]),
-    scale: Number(m[3] ?? 1),
-    fill: m[4]!,
-  }));
+  [...svg.matchAll(/<use [^>]*translate\((\S+) (\S+)\)(?: rotate\(\S+\))?(?: scale\((\S+)\))?" fill="(#\w+)"/g)].map(
+    (m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+      scale: Number(m[3] ?? 1),
+      fill: m[4]!,
+    }),
+  );
 
 describe('the mosaic', () => {
   it.each(SHAPE_IDS)('keeps the picture its own proportions: %s', (shape) => {

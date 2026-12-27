@@ -3,7 +3,9 @@
  * letters are not, and lay themselves out.
  */
 import { wholeGrid } from './grid';
+import { lineThrough, strandOutline, wayTo, type Corners, type Way } from './hilbert';
 import { toPath } from './outline';
+import { shuffled, strokeAngle, strokeMarkup, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
 import { cover, TILING_IDS, TILINGS, type Placed, type Tiling, type TilingId } from './tilings';
@@ -18,6 +20,14 @@ export interface ShapeOptions {
   /** Words. */
   text: string;
   font: Font;
+  /** Hilbert. */
+  corners: Corners;
+  /** Hilbert: how thick the line is, as a percentage of the most there is room for. */
+  thickness: number;
+  /** Paint: which way the strokes lie. */
+  direction: Direction;
+  /** Paint: how long a stroke is, in tiles. */
+  stroke: number;
 }
 
 export interface Space extends ShapeOptions {
@@ -38,6 +48,11 @@ export interface Layout {
   readonly stamps: readonly ((attributes: string) => string)[];
   /** Where they go, in tiles. `tile` says which stamp. */
   readonly placed: readonly Placed[];
+  /**
+   * For a shape whose tiles must keep their size to stay joined: the stamp that shows this scale some other way. It may
+   * add to the stamps, so they are read once every tile has been asked about.
+   */
+  readonly resized?: (tile: number, scale: number) => number;
 }
 
 export interface Shape {
@@ -46,6 +61,8 @@ export interface Shape {
   /** Whether tiles with no gap meet along their whole edges. */
   readonly tessellates: boolean;
   readonly options: readonly (keyof ShapeOptions)[];
+  /** Options its button is drawn with, where the usual ones cannot be made out in one colour. */
+  readonly swatch?: Partial<ShapeOptions>;
   readonly layOut: (space: Space) => Layout;
 }
 
@@ -124,12 +141,75 @@ const words: Shape = {
   },
 };
 
-export type ShapeId = TilingId | 'puzzle' | 'words';
+/** Thicknesses are taken to the nearest one of these, so that a line of every thickness is still a small file. */
+const THICKNESSES = 24;
+
+const hilbert: Shape = {
+  name: 'Hilbert',
+  description: 'One unbroken line that visits every part of the picture.',
+  tessellates: false,
+  options: ['corners', 'thickness'],
+  layOut: ({ across, down, inward, pitch, corners, thickness }) => {
+    const grid = wholeGrid(across, down, 1, 1, 2);
+    const { width, height } = grid;
+    const most = Math.min(width, height);
+    const usual = Math.max(most / 10, most - 2 * inward) * (thickness / 100);
+    const steps = (scale: number) => Math.max(1, Math.round((usual * scale * THICKNESSES) / most));
+    const outline = (ways: readonly Way[], thick: number) =>
+      pathStamp(toPath(strandOutline(ways, { width, height, corners, thickness: thick, past: 0.5 / pitch }), pitch));
+
+    const book = stampBook<{ ways: Way[]; step?: number }>(({ ways, step }) => `${ways.join()} ${step}`);
+    const cells = lineThrough(grid.columns, grid.rows);
+    const placed = cells.map((cell, i) => {
+      const beside = [cells[i - 1], cells[i + 1]].filter((other) => other !== undefined);
+      const ways = beside.map((other) => wayTo(cell, other)).sort();
+      return { x: (cell.column + 0.5) * width, y: (cell.row + 0.5) * height, tile: book.number({ ways }) };
+    });
+    return {
+      placed,
+      // A line scaled piece by piece would come apart, so it is drawn thicker and thinner instead.
+      resized: (tile, scale) => book.number({ ways: book.things[tile]!.ways, step: steps(scale) }),
+      get stamps() {
+        return book.things.map(({ ways, step }) =>
+          outline(ways, step === undefined ? usual : Math.min(0.95, step / THICKNESSES) * most),
+        );
+      },
+    };
+  },
+};
+
+const paint: Shape = {
+  name: 'Paint',
+  description: 'Overlapping brush strokes.',
+  tessellates: false,
+  options: ['direction', 'stroke'],
+  swatch: { direction: 'slant', stroke: 2 },
+  layOut: ({ across, down, inward, pitch, direction, stroke, seed }) => {
+    const grid = wholeGrid(across, down, 1, 1);
+    const random = seeded(seed);
+    const middle = { x: across / 2, y: down / 2 };
+    const strokes: Placed[] = [];
+    // One row more on every side, so that the canvas is covered up to its edges.
+    for (let row = -1; row <= grid.rows; row++) {
+      for (let column = -1; column <= grid.columns; column++) {
+        const x = (column + 0.1 + 0.8 * random()) * grid.width;
+        const y = (row + 0.1 + 0.8 * random()) * grid.height;
+        strokes.push({ x, y, tile: 0, turn: strokeAngle(direction, x, y, middle, random) });
+      }
+    }
+    const length = stroke * pitch * (1 - 2 * inward);
+    return { stamps: [(attributes) => strokeMarkup(length, attributes)], placed: shuffled(strokes, random) };
+  },
+};
+
+export type ShapeId = TilingId | 'puzzle' | 'words' | 'hilbert' | 'paint';
 
 /** By the id each has in a link. An id that has been given out is kept. */
 export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   ...(Object.fromEntries(TILING_IDS.map((id) => [id, repeated(TILINGS[id])])) as Record<TilingId, Shape>),
   puzzle,
   words,
+  hilbert,
+  paint,
 };
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];

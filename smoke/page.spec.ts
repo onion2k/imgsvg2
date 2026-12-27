@@ -70,14 +70,14 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page }) => {
   await page.goto('/');
   const shapes = page.getByRole('radio');
-  await expect(shapes).toHaveCount(14);
+  await expect(shapes).toHaveCount(16);
   const seen = new Set<string>();
   for (const shape of await shapes.all()) {
     await shape.check();
     await expect(page.locator('#mosaic')).toHaveAttribute('alt', new RegExp(`mosaic: .*`));
     seen.add((await page.locator('#shape-hint').textContent())!);
   }
-  expect(seen.size).toBe(14);
+  expect(seen.size).toBe(16);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await page.getByLabel('Tiles across').fill('30');
@@ -153,6 +153,43 @@ test('words are set in what is typed, wherever it is typed, and the file is soun
   expect(letters).toEqual(['A', '<', '&', 'D']);
   await page.reload();
   await expect(text).toHaveValue('a<&d');
+});
+
+test('Hilbert and paint each show and use their own options', async ({ page }) => {
+  await page.goto('/#across=20');
+  const source = () =>
+    page.locator('#mosaic').evaluate(async (image: HTMLImageElement) => (await fetch(image.src)).text());
+  const changes = async (act: () => Promise<unknown>) => {
+    const before = await source();
+    await act();
+    await expect.poll(source).not.toBe(before);
+  };
+  await changes(() => page.getByRole('radio', { name: 'Hilbert' }).check());
+  await expect(page.getByLabel('Stroke length')).toBeHidden();
+  await changes(() => page.getByLabel('Corners').selectOption('square'));
+  await changes(() => page.getByLabel('Thickness').fill('30'));
+  await expect(page).toHaveURL(/corners=square&thickness=30/);
+  await changes(() => page.getByRole('radio', { name: 'Paint' }).check());
+  await expect(page.getByLabel('Thickness')).toBeHidden();
+  await changes(() => page.getByLabel('Direction').selectOption('random'));
+  await changes(() => page.getByLabel('Stroke length').fill('8'));
+  await expect(page).toHaveURL(/direction=random&stroke=8/);
+});
+
+test('a brush stroke is laid about its own middle', async ({ page }) => {
+  await page.goto('/#shape=paint&across=4&size=20&gap=0&seed=3');
+  const off = await page.locator('#mosaic').evaluate(async (image: HTMLImageElement) => {
+    const holder = document.createElement('div');
+    holder.innerHTML = await (await fetch(image.src)).text();
+    document.body.append(holder);
+    // The browser's own measure of the stroke, which is drawn from a path nothing here can read.
+    const box = holder.querySelector<SVGGElement>('#t0')!.getBBox();
+    holder.remove();
+    return [box.x + box.width / 2, box.y + box.height / 2, box.width];
+  });
+  expect(off[0]).toBeCloseTo(0, 1);
+  expect(off[1]).toBeCloseTo(0, 1);
+  expect(off[2]).toBeCloseTo(120, 0);
 });
 
 test('making the tiles smaller brings the gap down with them', async ({ page }) => {

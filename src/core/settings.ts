@@ -2,6 +2,8 @@
  * What the user can choose, its limits, and how it is written in a link. This is the only shape that outlives the page,
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
+import { CORNERS, type Corners } from './hilbert';
+import { DIRECTIONS, type Direction } from './paint';
 import { TABS, type Tabs } from './puzzle';
 import { SHAPE_IDS, SHAPES, type ShapeId, type ShapeOptions } from './shapes';
 import { FALLBACK_TEXT, FONTS, type Font } from './words';
@@ -46,6 +48,10 @@ export const DEFAULTS: Readonly<Settings> = {
   tabsize: 12,
   text: FALLBACK_TEXT,
   font: 'mono-bold',
+  corners: 'round',
+  thickness: 60,
+  direction: 'around',
+  stroke: 6,
 };
 
 export const LIMITS = {
@@ -56,6 +62,8 @@ export const LIMITS = {
   seed: { min: 1, max: 999999 },
   // Smaller than this, tabs have no neck left at the default size and gap.
   tabsize: { min: 9, max: 14 },
+  thickness: { min: 10, max: 90 },
+  stroke: { min: 2, max: 8 },
 } as const;
 
 /** The most text kept, so that a link stays one that can be sent. */
@@ -90,6 +98,10 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     tabsize: number('tabsize'),
     text: typeof wanted.text === 'string' ? [...wanted.text].slice(0, LONGEST_TEXT).join('') : DEFAULTS.text,
     font: choice('font', Object.keys(FONTS) as Font[], DEFAULTS.font),
+    corners: choice('corners', Object.keys(CORNERS) as Corners[], DEFAULTS.corners),
+    thickness: number('thickness'),
+    direction: choice('direction', Object.keys(DIRECTIONS) as Direction[], DEFAULTS.direction),
+    stroke: number('stroke'),
   };
 }
 
