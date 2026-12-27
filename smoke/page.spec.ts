@@ -70,14 +70,14 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page }) => {
   await page.goto('/');
   const shapes = page.getByRole('radio');
-  await expect(shapes).toHaveCount(12);
+  await expect(shapes).toHaveCount(14);
   const seen = new Set<string>();
   for (const shape of await shapes.all()) {
     await shape.check();
     await expect(page.locator('#mosaic')).toHaveAttribute('alt', new RegExp(`mosaic: .*`));
     seen.add((await page.locator('#shape-hint').textContent())!);
   }
-  expect(seen.size).toBe(12);
+  expect(seen.size).toBe(14);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await page.getByLabel('Tiles across').fill('30');
@@ -95,7 +95,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
 });
 
 test('no background shows between tiles that touch', async ({ page }) => {
-  for (const shape of ['hex', 'triangle', 'cross', 'flower', 'pentagon', 'bricks', 'fans', 'square']) {
+  for (const shape of ['hex', 'triangle', 'cross', 'flower', 'pentagon', 'bricks', 'fans', 'square', 'puzzle']) {
     await page.goto('about:blank');
     await page.goto(`/#across=12&size=11&gap=0&variance=0&shape=${shape}`);
     await page.getByLabel('Choose a picture').setInputFiles({
@@ -113,6 +113,46 @@ test('no background shows between tiles that touch', async ({ page }) => {
     const darkest = Math.min(...(await painted(page, places)).map(([red]) => red!));
     expect(darkest, shape).toBeGreaterThan(250);
   }
+});
+
+test('a puzzle has its own options, shown only for a puzzle', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Tab size')).toBeHidden();
+  await page.getByRole('radio', { name: 'Puzzle' }).check();
+  const mosaic = page.locator('#mosaic');
+  const source = () => mosaic.evaluate(async (image: HTMLImageElement) => (await fetch(image.src)).text());
+  const drawn = [await source()];
+  await page.getByLabel('Tab size').fill('10');
+  await expect.poll(source).not.toBe(drawn[0]);
+  drawn.push(await source());
+  await page.getByLabel('Tabs', { exact: true }).selectOption('regular');
+  await expect.poll(source).not.toBe(drawn[1]);
+  await expect(page).toHaveURL(/tabs=regular&tabsize=10/);
+  await page.getByRole('radio', { name: 'Words' }).check();
+  await expect(page.getByLabel('Tab size')).toBeHidden();
+  await expect(page.getByLabel('Font')).toBeVisible();
+});
+
+test('words are set in what is typed, wherever it is typed, and the file is sound', async ({ page }) => {
+  await page.goto('/#shape=words&across=10&gap=0');
+  const text = page.getByLabel('Text');
+  await text.fill('ad');
+  await text.press('ArrowLeft');
+  // Typed in the middle: a page that wrote the box again at each key would put the second at the end.
+  await page.keyboard.type('<&');
+  await expect(text).toHaveValue('a<&d');
+  await page.getByLabel('Font').selectOption('typewriter');
+  await expect(page).toHaveURL(/text=a%3C%26d&font=typewriter/);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const svg = await readFile(await (await downloading).path(), 'utf8');
+  const letters = await page.evaluate((source) => {
+    const file = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return [...file.querySelectorAll('parsererror, text')].map((element) => element.textContent);
+  }, svg);
+  expect(letters).toEqual(['A', '<', '&', 'D']);
+  await page.reload();
+  await expect(text).toHaveValue('a<&d');
 });
 
 test('making the tiles smaller brings the gap down with them', async ({ page }) => {

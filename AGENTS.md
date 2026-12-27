@@ -18,7 +18,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 - `src/core/` is the thing itself: a picture and settings in, an SVG out. It runs headless, and lint keeps the page and
   `Math.random` out of it.
-  - `tilings.ts`: every pattern, as exact geometry. `cover` finds the tiles that show in a rectangle.
+  - `shapes.ts`: every shape there is to choose, and how each fills a rectangle: its different tiles, and where they go.
+  - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
+  - `puzzle.ts`, `words.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `outline.ts`: a tile's outline, its inset for the gap, and its SVG path.
   - `image.ts`: the average colour of any part of a picture, and the picture shown before one is chosen.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
@@ -29,9 +31,12 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 - **A pattern:** `crossTiling` for one made of polygons, `fansTiling` for one with curves. A tile has an area of 1. Add it
   to `TILINGS` and every test, the picker and the link take it up.
+- **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
+- **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
+  fieldset with that shape's `data-options`.
 - **A setting:** `variance`, through `settings.ts`, `mosaic.ts`, `index.html` and `main.ts`.
 
-Words, puzzle, paint and Hilbert are not a repeated patch of plain tiles, and will need `mosaic.ts` to grow for them.
+Paint and Hilbert are still to come. Hilbert is a line and not tiles, so `mosaic.ts` will have to grow for it.
 
 ## Test API
 
@@ -43,6 +48,8 @@ written path back, and shares nothing with the code that writes it.
 - **Pictures:** one pixel, very tall or wide, part transparent, turned by EXIF, an SVG, not a picture at all.
 - **Settings:** each limit; a gap at half the tile's size; no gap, where tiles overlap by half a pixel to hide seams;
   every scaling; every background; a link with anything in it.
+- **Puzzle:** a gap with no room for tabs, one wider than a tab's crook, a picture one piece tall.
+- **Words:** no letters, markup, accents, wide scripts and emoji, characters that cannot be written in XML.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
 - **Phone:** 375 and 320 wide.
 
@@ -58,6 +65,7 @@ page looked at in a headless browser at a desk's width and a phone's.
 ## What is not held
 
 - Only Chromium is tested. Safari, Firefox and SVG editors are not.
+- Words are only seen in this machine's fonts.
 - There is no fuzzer, look test, mutation tool, accessibility scan or commit hook.
 
 ## How a change lands

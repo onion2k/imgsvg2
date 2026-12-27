@@ -1,8 +1,20 @@
 /** The page round the core: it reads the controls, hands them over, and shows what comes back. */
 import { sampler, samplePicture, type Pixels } from '../core/image';
 import { makeMosaic, swatch, type Mosaic } from '../core/mosaic';
-import { BACKGROUNDS, fromLink, LIMITS, SCALINGS, settle, toLink, widestGap, type Settings } from '../core/settings';
-import { SHAPE_IDS, TILINGS } from '../core/tilings';
+import { TABS } from '../core/puzzle';
+import {
+  BACKGROUNDS,
+  fromLink,
+  LIMITS,
+  LONGEST_TEXT,
+  SCALINGS,
+  settle,
+  toLink,
+  widestGap,
+  type Settings,
+} from '../core/settings';
+import { SHAPE_IDS, SHAPES } from '../core/shapes';
+import { FALLBACK_TEXT, FONTS } from '../core/words';
 import { loadPicture, UnreadablePicture } from './load';
 
 function find<T extends HTMLElement>(id: string, kind: new () => T): T {
@@ -17,10 +29,19 @@ const preview = find('mosaic', HTMLImageElement);
 const status = find('status', HTMLParagraphElement);
 const shapeHint = find('shape-hint', HTMLParagraphElement);
 const drop = find('drop', HTMLDivElement);
-const sliders = (['across', 'size', 'gap', 'variance'] as const).map((key) => {
+const sliders = (['across', 'size', 'gap', 'variance', 'tabsize'] as const).map((key) => {
   return { key, input: find(key, HTMLInputElement), value: find(`${key}-value`, HTMLSpanElement) };
 });
-const selects = { scaling: find('scaling', HTMLSelectElement), background: find('background', HTMLSelectElement) };
+const selects = {
+  scaling: find('scaling', HTMLSelectElement),
+  background: find('background', HTMLSelectElement),
+  tabs: find('tabs', HTMLSelectElement),
+  font: find('font', HTMLSelectElement),
+};
+const text = find('text', HTMLInputElement);
+text.maxLength = LONGEST_TEXT;
+text.placeholder = FALLBACK_TEXT;
+const optionSets = form.querySelectorAll<HTMLFieldSetElement>('[data-options]');
 
 let picture: Pixels = samplePicture();
 let sample = sampler(picture);
@@ -30,28 +51,37 @@ let shownUrl = '';
 
 // Every word and picture below is the core's own; nothing from outside is put into the page as markup.
 find('shapes', HTMLDivElement).innerHTML = SHAPE_IDS.map(
-  (id) => `<label><input type="radio" name="shape" value="${id}" />${swatch(id)}${TILINGS[id].name}</label>`,
+  (id) => `<label><input type="radio" name="shape" value="${id}" />${swatch(id)}${SHAPES[id].name}</label>`,
 ).join('');
 for (const [select, names] of [
   [selects.scaling, SCALINGS],
   [selects.background, BACKGROUNDS],
+  [selects.tabs, TABS],
+  [selects.font, Object.fromEntries(Object.entries(FONTS).map(([id, { name }]) => [id, name]))],
 ] as const) {
   select.replaceChildren(...Object.entries(names).map(([id, name]) => new Option(name, id)));
 }
+
+const UNITS: Partial<Record<string, string>> = { size: ' px', gap: ' px', tabsize: '%' };
 
 function showSettings(): void {
   for (const { key, input, value } of sliders) {
     input.min = String(LIMITS[key].min);
     input.max = String(key === 'gap' ? widestGap(settings.size) : LIMITS[key].max);
     input.value = String(settings[key]);
-    value.textContent = key === 'size' || key === 'gap' ? `${settings[key]} px` : String(settings[key]);
+    value.textContent = `${settings[key]}${UNITS[key] ?? ''}`;
     // Said by the slider itself; the number beside it is hidden from a screen reader, or it would be said twice.
     input.setAttribute('aria-valuetext', value.textContent);
   }
   selects.scaling.value = settings.scaling;
   selects.background.value = settings.background;
+  selects.tabs.value = settings.tabs;
+  selects.font.value = settings.font;
+  // Only when it differs: writing it moves the caret to the end, under whoever is typing.
+  if (text.value !== settings.text) text.value = settings.text;
+  for (const set of optionSets) set.hidden = set.dataset.options !== settings.shape;
   form.querySelector<HTMLInputElement>(`input[name=shape][value=${settings.shape}]`)!.checked = true;
-  shapeHint.textContent = TILINGS[settings.shape].description;
+  shapeHint.textContent = SHAPES[settings.shape].description;
 }
 
 function say(words: string, problem = false): void {
@@ -66,7 +96,7 @@ function draw(): void {
   URL.revokeObjectURL(shownUrl);
   shownUrl = url;
   preview.src = url;
-  preview.alt = `The picture as a mosaic: ${TILINGS[settings.shape].name}, ${mosaic.across} tiles across.`;
+  preview.alt = `The picture as a mosaic: ${SHAPES[settings.shape].name}, ${mosaic.across} tiles across.`;
   const fewer = mosaic.across < settings.across ? ` Held to ${mosaic.across} across, because the picture is tall.` : '';
   say(
     `${mosaic.tiles.toLocaleString('en')} tiles, ${Math.round(mosaic.width)} × ${Math.round(mosaic.height)} px.${fewer}`,

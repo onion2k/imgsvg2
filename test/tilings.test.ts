@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toPath } from '../src/core/outline';
 import { seeded } from '../src/core/random';
-import { cover, patchArea, SHAPE_IDS, TILINGS, type Tiling } from '../src/core/tilings';
+import { cover, patchArea, TILING_IDS, TILINGS, type Tiling } from '../src/core/tilings';
 import { area, contains, distanceToEdge, flatten, shifted, type P } from './path';
 
 /** Written large, so that rounding in the path is far below what is being measured. */
@@ -21,7 +21,7 @@ function spots(count: number): P[] {
   return Array.from({ length: count }, () => [random() * WIDTH * SCALE, random() * HEIGHT * SCALE]);
 }
 
-describe.each(SHAPE_IDS)('%s', (id) => {
+describe.each(TILING_IDS)('%s', (id) => {
   const tiling: Tiling = TILINGS[id];
 
   it('has one unit of area for every tile', () => {
@@ -128,7 +128,7 @@ describe('cover', () => {
   });
 
   it('gives about the same number of tiles whatever the shape', () => {
-    for (const id of SHAPE_IDS) {
+    for (const id of TILING_IDS) {
       const count = cover(TILINGS[id], 100, 100).length;
       expect(count, id).toBeGreaterThanOrEqual(10_000);
       expect(count, id).toBeLessThan(10_500);
@@ -136,7 +136,7 @@ describe('cover', () => {
   });
 
   it('manages a long thin picture either way up', () => {
-    for (const id of SHAPE_IDS) {
+    for (const id of TILING_IDS) {
       expect(cover(TILINGS[id], 2, 5000).length).toBeLessThan(25_000);
       expect(cover(TILINGS[id], 5000, 2).length).toBeLessThan(25_000);
     }

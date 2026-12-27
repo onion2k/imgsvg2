@@ -358,8 +358,8 @@ export const TILINGS = {
   crossstitch,
 } satisfies Record<string, Tiling>;
 
-export type ShapeId = keyof typeof TILINGS;
-export const SHAPE_IDS = Object.keys(TILINGS) as ShapeId[];
+export type TilingId = keyof typeof TILINGS;
+export const TILING_IDS = Object.keys(TILINGS) as TilingId[];
 
 /** The area of the patch: what one step by the other encloses. */
 export const patchArea = (tiling: Tiling): number =>

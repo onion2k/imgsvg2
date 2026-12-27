@@ -37,6 +37,31 @@
           <p id="shape-hint" class="hint"></p>
         </fieldset>
 
+        <fieldset data-options="puzzle" hidden>
+          <legend>Puzzle</legend>
+          <div class="row">
+            <label for="tabs">Tabs</label>
+            <select id="tabs" name="tabs"></select>
+          </div>
+          <div class="row">
+            <label for="tabsize">Tab size</label><span id="tabsize-value" aria-hidden="true"></span>
+            <input id="tabsize" name="tabsize" type="range" />
+          </div>
+        </fieldset>
+
+        <fieldset data-options="words" hidden>
+          <legend>Words</legend>
+          <div class="row">
+            <label for="text">Text</label>
+            <input id="text" name="text" type="text" autocomplete="off" aria-describedby="text-hint" />
+          </div>
+          <div class="row">
+            <label for="font">Font</label>
+            <select id="font" name="font"></select>
+          </div>
+          <p id="text-hint" class="hint">Set as capitals, with the spaces left out.</p>
+        </fieldset>
+
         <fieldset>
           <legend>Size</legend>
           <div class="row">

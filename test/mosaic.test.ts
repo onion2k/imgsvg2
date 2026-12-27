@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sampler, samplePicture, type Pixels } from '../src/core/image';
 import { acrossWithin, makeMosaic, MOST_TILES } from '../src/core/mosaic';
 import { DEFAULTS, fromLink, settle, toLink, type Settings } from '../src/core/settings';
-import { SHAPE_IDS } from '../src/core/tilings';
+import { SHAPE_IDS } from '../src/core/shapes';
 
 type Rgba = [number, number, number, number];
 

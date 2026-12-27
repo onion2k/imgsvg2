@@ -1,9 +1,9 @@
 /** A picture and some settings in, an SVG out. */
 import { sampler, type Colour, type Pixels, type Sampler } from './image';
-import { tidy, toPath } from './outline';
+import { tidy } from './outline';
 import { seeded, type Random } from './random';
-import type { Background, Scaling, Settings } from './settings';
-import { cover, TILINGS } from './tilings';
+import { DEFAULTS, type Background, type Scaling, type Settings } from './settings';
+import { SHAPES } from './shapes';
 
 /** The most tiles drawn. More than this and a browser is slow to show the result, and an editor slower to open it. */
 export const MOST_TILES = 60_000;
@@ -37,7 +37,7 @@ export function acrossWithin(across: number, aspect: number, most = MOST_TILES):
 }
 
 export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = sampler(image)): Mosaic {
-  const tiling = TILINGS[settings.shape];
+  const shape = SHAPES[settings.shape];
   const aspect = image.height / image.width;
   const across = acrossWithin(settings.across, aspect);
   // Everything is worked out in tiles and becomes pixels only as it is written.
@@ -46,7 +46,16 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
   const perTile = image.width / across;
   const random = seeded(settings.seed);
 
-  const drawn = cover(tiling, across, down, GROWN[settings.scaling]).flatMap((tile) => {
+  const inward = (settings.gap === 0 && shape.tessellates ? -OVERLAP : settings.gap / 2) / pitch;
+  const { stamps, placed } = shape.layOut({
+    ...settings,
+    across,
+    down,
+    inward,
+    grown: GROWN[settings.scaling],
+    pitch,
+  });
+  const drawn = placed.flatMap((tile) => {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const [shade, luck] = [random(), random()];
     const colour = sample(tile.x * perTile, tile.y * perTile, perTile);
@@ -57,8 +66,7 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
   // The biggest go on top. As numbers: the first version sorted them as text.
   if (settings.scaling !== 'none') drawn.sort((a, b) => a.scale - b.scale);
 
-  const inward = settings.gap === 0 && tiling.tessellates ? -OVERLAP : settings.gap / 2;
-  const shapes = tiling.tiles.map((tile, i) => `<path id="t${i}" d="${toPath(tile.outline(inward / pitch), pitch)}"/>`);
+  const shapes = stamps.map((stamp, i) => stamp(`id="t${i}"`));
   const uses = drawn.map(({ x, y, tile, scale, fill }) => {
     const grow = scale === 1 ? '' : ` scale(${tidy(scale)})`;
     return `<use href="#t${tile}" transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})${grow}" ${fill}/>`;
@@ -100,12 +108,11 @@ function fillOf(colour: Colour, shift: number): string {
   return `fill="#${channel(colour.r)}${channel(colour.g)}${channel(colour.b)}"${opacity}`;
 }
 
-/** A few tiles of one pattern for its button, drawn from the same geometry as the real thing. */
-export function swatch(shape: Settings['shape'], width = 4, height = 3, pitch = 16): string {
-  const tiling = TILINGS[shape];
-  const paths = cover(tiling, width, height).map(({ x, y, tile }) => {
-    const d = toPath(tiling.tiles[tile]!.outline(0.05), pitch);
-    return `<path d="${d}" transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})"/>`;
-  });
-  return `<svg viewBox="0 0 ${width * pitch} ${height * pitch}" aria-hidden="true">${paths.join('')}</svg>`;
+/** A few tiles of one shape for its button, drawn from the same geometry as the real thing. */
+export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16): string {
+  const { stamps, placed } = SHAPES[id].layOut({ ...DEFAULTS, across, down, pitch, inward: 0.05, grown: 1 });
+  const tiles = placed.map(({ x, y, tile }) =>
+    stamps[tile]!(`transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)})"`),
+  );
+  return `<svg viewBox="0 0 ${across * pitch} ${down * pitch}" aria-hidden="true">${tiles.join('')}</svg>`;
 }

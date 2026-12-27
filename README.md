@@ -11,9 +11,12 @@ SVG. The settings are kept in the address, so a link or a reload brings them bac
 
 ## Shapes
 
-Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch.
+Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words.
 
-Still to come from the first version: puzzle, words, Hilbert curve and paint.
+A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
+SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
+
+Still to come from the first version: Hilbert curve and paint.
 
 ## What is different from the first version
 

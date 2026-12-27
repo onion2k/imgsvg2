@@ -2,7 +2,9 @@
  * What the user can choose, its limits, and how it is written in a link. This is the only shape that outlives the page,
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
-import { SHAPE_IDS, type ShapeId } from './tilings';
+import { TABS, type Tabs } from './puzzle';
+import { SHAPE_IDS, SHAPES, type ShapeId, type ShapeOptions } from './shapes';
+import { FALLBACK_TEXT, FONTS, type Font } from './words';
 
 export const SCALINGS = {
   none: 'All the same size',
@@ -15,7 +17,7 @@ export type Scaling = keyof typeof SCALINGS;
 export const BACKGROUNDS = { black: 'Black', grey: 'Grey', white: 'White', none: 'None (transparent)' } as const;
 export type Background = keyof typeof BACKGROUNDS;
 
-export interface Settings {
+export interface Settings extends ShapeOptions {
   shape: ShapeId;
   /** Tiles across the picture. */
   across: number;
@@ -40,6 +42,10 @@ export const DEFAULTS: Readonly<Settings> = {
   scaling: 'none',
   background: 'black',
   seed: 1,
+  tabs: 'random',
+  tabsize: 12,
+  text: FALLBACK_TEXT,
+  font: 'mono-bold',
 };
 
 export const LIMITS = {
@@ -48,7 +54,12 @@ export const LIMITS = {
   gap: { min: 0, max: 20 },
   variance: { min: 0, max: 128 },
   seed: { min: 1, max: 999999 },
+  // Smaller than this, tabs have no neck left at the default size and gap.
+  tabsize: { min: 9, max: 14 },
 } as const;
+
+/** The most text kept, so that a link stays one that can be sent. */
+export const LONGEST_TEXT = 200;
 
 type NumberKey = keyof typeof LIMITS;
 
@@ -75,11 +86,22 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     scaling: choice('scaling', Object.keys(SCALINGS) as Scaling[], DEFAULTS.scaling),
     background: choice('background', Object.keys(BACKGROUNDS) as Background[], DEFAULTS.background),
     seed: number('seed'),
+    tabs: choice('tabs', Object.keys(TABS) as Tabs[], DEFAULTS.tabs),
+    tabsize: number('tabsize'),
+    text: typeof wanted.text === 'string' ? [...wanted.text].slice(0, LONGEST_TEXT).join('') : DEFAULTS.text,
+    font: choice('font', Object.keys(FONTS) as Font[], DEFAULTS.font),
   };
 }
 
+const OPTION_KEYS: readonly string[] = SHAPE_IDS.flatMap((id) => SHAPES[id].options);
+
 export function toLink(settings: Settings): string {
-  return new URLSearchParams(Object.entries(settings).map(([key, value]) => [key, String(value)])).toString();
+  // Another shape's option is left out while it is at its default, to keep the link short and lose nothing.
+  const own: readonly string[] = SHAPES[settings.shape].options;
+  const told = Object.entries(settings).filter(
+    ([key, value]) => !OPTION_KEYS.includes(key) || own.includes(key) || value !== DEFAULTS[key as keyof Settings],
+  );
+  return new URLSearchParams(told.map(([key, value]) => [key, String(value)])).toString();
 }
 
 export function fromLink(link: string): Settings {
