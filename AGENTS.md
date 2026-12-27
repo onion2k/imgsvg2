@@ -22,10 +22,16 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `outline.ts`: a tile's outline, its inset for the gap, and its SVG path.
-  - `image.ts`: the average colour of any part of a picture, and the picture shown before one is chosen.
+  - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
   - `mosaic.ts`: puts them together. `random.ts`: the one source of chance, seeded.
-- `src/page/` is the page: it reads the controls and shows what the core returns. Its colours are tokens in `style.css`.
+- `src/page/` is the page.
+  - `main.ts`: the picture and the settings go in, the mosaic, its link and its download come out.
+  - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
+    on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
+  - `view.ts`: the canvas: fit, zoom and drag.
+  - `style.css`: the design. The interface is neutral, so the only colour is the picture's; what is chosen is filled with the
+    ink; one size of type, one height of control, no shadows. Every colour is a token, given for light and for dark.
 
 ## Model features
 
@@ -34,7 +40,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
   fieldset with that shape's `data-options`.
-- **A setting:** `variance`, through `settings.ts`, `mosaic.ts`, `index.html` and `main.ts`.
+- **A setting:** `variance`, through `settings.ts`, `mosaic.ts` and `index.html`; one with a list goes in `LISTS` in
+  `controls.ts` too.
 
 ## Test API
 
@@ -51,11 +58,14 @@ written path back, and shares nothing with the code that writes it.
 - **Hilbert:** its grid must be even both ways, or the line needs a slanting step; scaling must not take it apart.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
-- **Phone:** 375 and 320 wide.
+- **No picture yet:** every setting works and shows; there is nothing to download.
+- **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
+- **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
+- **Phone:** 375 and 320 wide, one panel at a time, 44px targets. A desk's controls are 32px, under AAA's 44.
 
 ## Gates
 
-None yet. There is no budget for speed or download size.
+`test/contrast.test.ts` holds the colour tokens to WCAG AAA in both themes. There is no budget for speed or download size.
 
 ## Done, here
 

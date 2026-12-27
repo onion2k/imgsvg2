@@ -1,23 +1,11 @@
-/** The page round the core: it reads the controls, hands them over, and shows what comes back. */
-import { sampler, samplePicture, type Pixels } from '../core/image';
-import { makeMosaic, swatch, type Mosaic } from '../core/mosaic';
-import { CORNERS } from '../core/hilbert';
-import { DIRECTIONS } from '../core/paint';
-import { TABS } from '../core/puzzle';
-import {
-  BACKGROUNDS,
-  fromLink,
-  LIMITS,
-  LONGEST_TEXT,
-  SCALINGS,
-  settle,
-  toLink,
-  widestGap,
-  type Settings,
-} from '../core/settings';
-import { SHAPE_IDS, SHAPES } from '../core/shapes';
-import { FALLBACK_TEXT, FONTS } from '../core/words';
+/** The page round the core: it passes the settings and the picture in, and shows what comes back. */
+import { greyPicture, sampler } from '../core/image';
+import { makeMosaic, type Mosaic } from '../core/mosaic';
+import { fromLink, LIMITS, settle, toLink, type Settings } from '../core/settings';
+import { SHAPES } from '../core/shapes';
+import { fillControls, type Changes } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
+import { createView } from './view';
 
 function find<T extends HTMLElement>(id: string, kind: new () => T): T {
   const element = document.getElementById(id);
@@ -27,94 +15,66 @@ function find<T extends HTMLElement>(id: string, kind: new () => T): T {
 
 const form = find('controls', HTMLFormElement);
 const file = find('file', HTMLInputElement);
+const firstFile = find('first-file', HTMLInputElement);
+const empty = find('empty', HTMLDivElement);
+const download = find('download', HTMLButtonElement);
 const preview = find('mosaic', HTMLImageElement);
 const status = find('status', HTMLParagraphElement);
-const shapeHint = find('shape-hint', HTMLParagraphElement);
 const drop = find('drop', HTMLDivElement);
-const sliders = (['across', 'size', 'gap', 'variance', 'tabsize', 'thickness', 'stroke'] as const).map((key) => {
-  return { key, input: find(key, HTMLInputElement), value: find(`${key}-value`, HTMLSpanElement) };
-});
-const selects = {
-  scaling: find('scaling', HTMLSelectElement),
-  background: find('background', HTMLSelectElement),
-  tabs: find('tabs', HTMLSelectElement),
-  font: find('font', HTMLSelectElement),
-  corners: find('corners', HTMLSelectElement),
-  direction: find('direction', HTMLSelectElement),
-};
-const text = find('text', HTMLInputElement);
-text.maxLength = LONGEST_TEXT;
-text.placeholder = FALLBACK_TEXT;
-const optionSets = form.querySelectorAll<HTMLFieldSetElement>('[data-options]');
+const zoomFit = find('zoom-fit', HTMLButtonElement);
+const zoomLevel = find('zoom-level', HTMLParagraphElement);
 
-let picture: Pixels = samplePicture();
+/** Until there is a picture, the settings are shown on this. */
+let picture = greyPicture();
 let sample = sampler(picture);
+let loaded = false;
 let settings: Settings = fromLink(location.hash);
 let mosaic: Mosaic | undefined;
 let shownUrl = '';
 
-// Every word and picture below is the core's own; nothing from outside is put into the page as markup.
-find('shapes', HTMLDivElement).innerHTML = SHAPE_IDS.map(
-  (id) => `<label><input type="radio" name="shape" value="${id}" />${swatch(id)}${SHAPES[id].name}</label>`,
-).join('');
-for (const [select, names] of [
-  [selects.scaling, SCALINGS],
-  [selects.background, BACKGROUNDS],
-  [selects.tabs, TABS],
-  [selects.corners, CORNERS],
-  [selects.direction, DIRECTIONS],
-  [selects.font, Object.fromEntries(Object.entries(FONTS).map(([id, { name }]) => [id, name]))],
-] as const) {
-  select.replaceChildren(...Object.entries(names).map(([id, name]) => new Option(name, id)));
-}
+const showControls = fillControls(form, change);
+const view = createView(find('view', HTMLDivElement), preview, (scale, fitted) => {
+  zoomFit.ariaPressed = String(fitted);
+  zoomLevel.textContent = `${Math.round(scale * 100)}%`;
+});
 
-const UNITS: Partial<Record<string, string>> = {
-  size: ' px',
-  gap: ' px',
-  tabsize: '%',
-  thickness: '%',
-  stroke: ' tiles',
-};
-
-function showSettings(): void {
-  for (const { key, input, value } of sliders) {
-    input.min = String(LIMITS[key].min);
-    input.max = String(key === 'gap' ? widestGap(settings.size) : LIMITS[key].max);
-    input.value = String(settings[key]);
-    value.textContent = `${settings[key]}${UNITS[key] ?? ''}`;
-    // Said by the slider itself; the number beside it is hidden from a screen reader, or it would be said twice.
-    input.setAttribute('aria-valuetext', value.textContent);
-  }
-  selects.scaling.value = settings.scaling;
-  selects.background.value = settings.background;
-  selects.tabs.value = settings.tabs;
-  selects.font.value = settings.font;
-  selects.corners.value = settings.corners;
-  selects.direction.value = settings.direction;
-  // Only when it differs: writing it moves the caret to the end, under whoever is typing.
-  if (text.value !== settings.text) text.value = settings.text;
-  for (const set of optionSets) set.hidden = set.dataset.options !== settings.shape;
-  form.querySelector<HTMLInputElement>(`input[name=shape][value=${settings.shape}]`)!.checked = true;
-  shapeHint.textContent = SHAPES[settings.shape].description;
-}
-
-function say(words: string, problem = false): void {
-  status.textContent = words;
+function say(words: string[], problem = false): void {
+  // Spaced apart by the style, and by a real space for whoever hears it.
+  const parts = words.flatMap((part) => {
+    const span = document.createElement('span');
+    span.textContent = part;
+    return [span, ' '];
+  });
+  status.replaceChildren(...parts.slice(0, -1));
   status.classList.toggle('problem', problem);
+}
+
+function fileSize(bytes: number): string {
+  return bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
 function draw(): void {
   mosaic = makeMosaic(picture, settings, sample);
   // Shown as an image, not as part of the page: thousands of tiles then cost the page one element.
-  const url = URL.createObjectURL(new Blob([mosaic.svg], { type: 'image/svg+xml' }));
+  const blob = new Blob([mosaic.svg], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(blob);
   URL.revokeObjectURL(shownUrl);
   shownUrl = url;
   preview.src = url;
-  preview.alt = `The picture as a mosaic: ${SHAPES[settings.shape].name}, ${mosaic.across} tiles across.`;
-  const fewer = mosaic.across < settings.across ? ` Held to ${mosaic.across} across, because the picture is tall.` : '';
-  say(
-    `${mosaic.tiles.toLocaleString('en')} tiles, ${Math.round(mosaic.width)} × ${Math.round(mosaic.height)} px.${fewer}`,
-  );
+  view.resize(mosaic);
+  const { name } = SHAPES[settings.shape];
+  if (!loaded) {
+    preview.alt = `The ${name} pattern in grey.`;
+    say(['Shown in grey until there is a picture']);
+    return;
+  }
+  preview.alt = `The picture as a mosaic: ${name}, ${mosaic.across} tiles across.`;
+  say([
+    `${mosaic.tiles.toLocaleString('en')} tiles`,
+    `${Math.round(mosaic.width)} × ${Math.round(mosaic.height)} px`,
+    fileSize(blob.size),
+    ...(mosaic.across < settings.across ? [`Held to ${mosaic.across} across, because the picture is tall`] : []),
+  ]);
 }
 
 let waiting = 0;
@@ -125,9 +85,12 @@ function drawSoon(): void {
 }
 
 let linking = 0;
-function change(wanted: Partial<Record<keyof Settings, unknown>>): void {
-  settings = settle({ ...settings, ...wanted });
-  showSettings();
+function change(wanted: Changes): void {
+  const next = settle({ ...settings, ...wanted });
+  const same = toLink(next) === toLink(settings);
+  settings = next;
+  showControls(settings);
+  if (same) return;
   drawSoon();
   // A browser refuses an address that changes too often, so it is written once the user pauses.
   clearTimeout(linking);
@@ -138,36 +101,40 @@ let asked = 0;
 async function use(chosen: File | undefined): Promise<void> {
   if (!chosen) return;
   const ask = ++asked;
-  say(`Reading ${chosen.name}…`);
+  say([`Reading ${chosen.name}…`]);
   try {
-    const loaded = await loadPicture(chosen);
+    const read = await loadPicture(chosen);
     // A bigger picture chosen first can finish last; only the latest one counts.
     if (ask !== asked) return;
-    picture = loaded;
+    picture = read.pixels;
     sample = sampler(picture);
+    loaded = true;
+    find('picture-name', HTMLElement).textContent = chosen.name;
+    find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
+    download.disabled = false;
+    // What was used to choose it is about to go, and the keyboard would be left nowhere.
+    if (empty.contains(document.activeElement)) file.focus();
+    empty.hidden = true;
+    view.fit();
     draw();
   } catch (error) {
     if (ask !== asked) return;
-    say(error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that picture.', true);
+    say([error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that picture.'], true);
     if (!(error instanceof UnreadablePicture)) console.error(error);
   }
 }
 
-form.addEventListener('submit', (event) => event.preventDefault());
-form.addEventListener('input', (event) => {
-  if (event.target === file) return;
-  // A FormData also has the file in it, which settle has no name for and leaves out.
-  change(Object.fromEntries(new FormData(form)));
-});
-file.addEventListener('change', () => {
-  void use(file.files?.[0]);
-  // So that choosing the same file again, once it has been edited, is still a change.
-  file.value = '';
-});
+for (const input of [file, firstFile]) {
+  input.addEventListener('change', () => {
+    void use(input.files?.[0]);
+    // So that choosing the same file again, once it has been edited, is still a change.
+    input.value = '';
+  });
+}
 find('shuffle', HTMLButtonElement).addEventListener('click', () => {
   change({ seed: (settings.seed % LIMITS.seed.max) + 1 });
 });
-find('download', HTMLButtonElement).addEventListener('click', () => {
+download.addEventListener('click', () => {
   // Drawn afresh, in case a change is still waiting for its frame.
   draw();
   const link = document.createElement('a');
@@ -175,9 +142,22 @@ find('download', HTMLButtonElement).addEventListener('click', () => {
   link.download = `imgsvg-${settings.shape}.svg`;
   link.click();
 });
+zoomFit.addEventListener('click', () => view.fit());
+find('zoom-in', HTMLButtonElement).addEventListener('click', () => view.zoom(true));
+find('zoom-out', HTMLButtonElement).addEventListener('click', () => view.zoom(false));
+
+// On a narrow screen one panel shows at a time; on a wide one they all do, and these buttons are not there.
+const panelButtons = form.querySelectorAll<HTMLButtonElement>('[data-show]');
+for (const button of panelButtons) {
+  button.addEventListener('click', () => {
+    form.dataset.panel = button.dataset.show;
+    for (const other of panelButtons) other.ariaPressed = String(other === button);
+  });
+}
+
 window.addEventListener('hashchange', () => {
   settings = fromLink(location.hash);
-  showSettings();
+  showControls(settings);
   drawSoon();
 });
 
@@ -198,5 +178,5 @@ window.addEventListener('drop', (event) => {
   void use(event.dataTransfer?.files[0]);
 });
 
-showSettings();
+showControls(settings);
 draw();

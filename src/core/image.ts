@@ -60,24 +60,15 @@ function range(centre: number, size: number, limit: number): [number, number] {
   return [low, Math.min(limit, Math.max(low + 1, Math.round(centre + size / 2)))];
 }
 
-/** The picture shown before one is chosen: a sun over water, with flat, graded and hard-edged parts to judge by. */
-export function samplePicture(width = 480, height = 320): Pixels {
+/** What the settings are shown on before there is a picture: soft greys, light to dark, so that scaling shows as well. */
+export function greyPicture(width = 480, height = 320): Pixels {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const u = x / width;
       const v = y / height;
-      const sun = Math.hypot(u - 0.64, (v - 0.4) * (height / width)) < 0.15;
-      const sea = v > 0.66 + 0.012 * Math.sin(u * 22);
-      const glint = sea && Math.abs(u - 0.64) < 0.05 + 0.1 * Math.abs(Math.sin(v * 60));
-      const colour = glint
-        ? [255, 170, 92]
-        : sea
-          ? [12 + 30 * u, 52 + 60 * (1 - v), 104 + 50 * (1 - v)]
-          : sun
-            ? [255, 226, 120]
-            : [44 + 260 * v, 34 + 120 * v, 110 + 20 * v];
-      data.set([...colour, 255], (y * width + x) * 4);
+      const grey = 150 + 38 * Math.sin(5 * u + 2.3 * v) + 26 * Math.cos(4.6 * v - 2.3 * u);
+      data.set([grey, grey, grey, 255], (y * width + x) * 4);
     }
   }
   return { width, height, data };

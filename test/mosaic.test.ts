@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sampler, samplePicture, type Pixels } from '../src/core/image';
+import { sampler, greyPicture, type Pixels } from '../src/core/image';
 import { acrossWithin, makeMosaic, MOST_TILES } from '../src/core/mosaic';
 import { DEFAULTS, fromLink, settle, toLink, type Settings } from '../src/core/settings';
 import { SHAPE_IDS } from '../src/core/shapes';
@@ -44,7 +44,7 @@ describe('the mosaic', () => {
   });
 
   it('is the same every time for the same seed, and not for another', () => {
-    const image = samplePicture(60, 40);
+    const image = greyPicture(60, 40);
     const make = (seed: number) => makeMosaic(image, settings({ variance: 40, scaling: 'random', seed })).svg;
     expect(make(3)).toBe(make(3));
     expect(make(3)).not.toBe(make(4));
@@ -71,7 +71,7 @@ describe('the mosaic', () => {
   });
 
   it('puts bigger tiles on top', () => {
-    const scales = uses(makeMosaic(samplePicture(60, 40), settings({ scaling: 'random' })).svg).map((t) => t.scale);
+    const scales = uses(makeMosaic(greyPicture(60, 40), settings({ scaling: 'random' })).svg).map((t) => t.scale);
     expect(scales.length).toBeGreaterThan(500);
     expect(scales).toEqual([...scales].sort((a, b) => a - b));
   });

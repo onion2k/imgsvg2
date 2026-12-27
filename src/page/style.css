@@ -1,272 +1,711 @@
-/* Every colour and size the page uses is a token here. The ground is a plain mid grey, as a print is judged against, so
-   that it neither flatters nor fights the picture. */
+/*
+ * The interface is neutral, so that the only colour on the screen is the picture's. What is chosen is filled in with
+ * the ink; nothing else is. One size of type, one height of control, thin lines and no shadows.
+ *
+ * Every colour is a token, given twice: light, then dark. test/contrast.test.ts holds the pairs to WCAG AAA.
+ */
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+
 :root {
-  --ground: #c9ced3;
-  --panel: #f3f5f7;
-  --ink: #15191d;
-  --quiet: #3c454d;
-  --edge: #66717b;
-  --accent: #0b3d6e;
-  --on-accent: #ffffff;
-  --warning: #7a1500;
-  --gap: 1rem;
-  --font: 'Avenir Next', 'Segoe UI', 'Noto Sans', sans-serif;
-  color-scheme: light;
+  color-scheme: light dark;
+  --panel: #ffffff;
+  --canvas: #d9dbdd;
+  --field: #eef0f1;
+  --line: #c3c6c9;
+  --edge: #74797e;
+  --ink: #17191b;
+  --soft: #44494e;
+  --glyph: #565c61;
+  --on-ink: #ffffff;
+
+  --unit: 4px;
+  --control: 32px;
+  --corner: 3px;
+  --font: 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --panel: #2a2c2f;
+    --canvas: #1a1b1d;
+    --field: #1f2123;
+    --line: #424549;
+    --edge: #8b9197;
+    --ink: #f0f1f2;
+    --soft: #c3c7ca;
+    --glyph: #aeb4b9;
+    --on-ink: #17191b;
+  }
+}
+
+/* A finger needs more room than a pointer does. */
+@media (pointer: coarse), (max-width: 52rem) {
+  :root {
+    --control: 44px;
+  }
 }
 
 * {
   box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 body {
-  margin: 0;
-  background: var(--ground);
+  background: var(--canvas);
   color: var(--ink);
-  font: 1rem/1.5 var(--font);
+  font: 400 0.8125rem/1.125rem var(--font);
+  font-variant-numeric: tabular-nums;
 }
 
-main {
+.app {
   display: grid;
-  grid-template-columns: 23rem minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / 13rem minmax(0, 1fr) 18.5rem;
+  grid-template-areas: 'header header header' 'shapes stage inspector';
   height: 100vh;
   height: 100dvh;
 }
 
-.preview {
-  order: 1;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 0.5rem;
-  padding: var(--gap);
-  min-height: 0;
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 
-#mosaic {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  object-fit: contain;
-}
+/* Header */
 
-#status {
-  margin: 0;
-  min-height: 1.5em;
-}
-
-#status.problem {
-  color: var(--warning);
+header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
   background: var(--panel);
-  padding: 0.25rem 0.5rem;
-  font-weight: 600;
-}
-
-form {
-  overflow-y: auto;
-  padding: var(--gap);
-  background: var(--panel);
-  border-right: 1px solid var(--edge);
 }
 
 h1 {
-  margin: 0 0 0.75rem;
-  font-size: 1.5rem;
-  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(13rem - 12px);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+h1 svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.document {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document b {
+  margin-right: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.zoom {
+  display: flex;
+  gap: 8px;
+}
+
+/* Controls */
+
+button,
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control);
+  min-width: var(--control);
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+button:disabled {
+  border: 1px dashed var(--edge);
+  background: transparent;
+  color: var(--soft);
+  cursor: not-allowed;
+}
+
+/* A real input lies over what is drawn for it, unseen, and takes the click, the drop and the focus itself. */
+:is(.button, .choice label, .shapes label) input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 fieldset {
-  margin: 1.25rem 0 0;
-  padding: 0.75rem 0 0;
+  min-width: 0;
+  padding: 12px 12px 16px;
   border: 0;
-  border-top: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
 }
 
 legend {
   float: left;
   width: 100%;
-  margin-bottom: 0.5rem;
-  padding: 0;
-  font-weight: 700;
+  padding: 0 0 8px;
+  font-weight: 600;
 }
 
 legend + * {
   clear: both;
 }
 
-.hint {
-  margin: 0.5rem 0 0;
-  color: var(--quiet);
-}
-
-.files {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-}
-
-.files .hint {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-button,
-.button,
-select {
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--accent);
-  border-radius: 3px;
-  background: var(--panel);
-  color: var(--accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.button {
-  position: relative;
-  display: grid;
-  place-content: center;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-/* The real file input lies over its label, unseen, so that it takes the click, the drop and the focus itself. */
-.button input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-select {
-  grid-column: 1 / -1;
-  width: 100%;
-  border-color: var(--edge);
-  color: var(--ink);
-  font-weight: 400;
-}
-
-.row input[type='text'] {
-  grid-column: 1 / -1;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-}
-
 .row {
   display: grid;
-  grid-template-columns: 1fr auto;
-  margin-bottom: 0.5rem;
+  grid-template-columns: 4.75rem minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: var(--control);
 }
 
-.row input[type='range'] {
-  grid-column: 1 / -1;
+.row + .row {
+  margin-top: 8px;
+}
+
+.row > :is(label, .name) {
+  color: var(--soft);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  width: 4.75rem;
+  height: var(--control);
+  padding-right: 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: var(--field);
+  color: var(--soft);
+}
+
+.field input {
+  flex: 1;
   width: 100%;
-  height: 1.75rem;
-  margin: 0;
-  accent-color: var(--accent);
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  appearance: textfield;
 }
 
-.row span {
-  font-variant-numeric: tabular-nums;
+.field input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.row:has(#seed-number) .field {
+  width: auto;
+}
+
+.row > :is(select, input[type='text']),
+.choice {
+  grid-column: 2 / -1;
+  width: 100%;
+  height: var(--control);
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* A menu's arrow, drawn here so that it sits where a field's unit does. */
+.row > select {
+  padding-right: 28px;
+  appearance: none;
+}
+
+.row:has(> select) {
+  position: relative;
+}
+
+.row:has(> select)::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 5px);
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--ink);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.hint {
+  margin-top: 8px;
+  color: var(--soft);
+}
+
+/* One of a few: every answer on show. */
+
+.choice {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.choice label {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.choice label + label {
+  border-left: 1px solid var(--edge);
+}
+
+.choice:has(.chip) {
+  height: 48px;
+}
+
+.choice:has(.chip) label {
+  flex-direction: column;
+  font-size: 0.75rem;
+  line-height: 0.875rem;
+}
+
+.chip {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--edge);
+}
+
+.chip[data-id='black'] {
+  background: #000000;
+}
+
+.chip[data-id='grey'] {
+  background: #808080;
+}
+
+.chip[data-id='white'] {
+  background: #ffffff;
+}
+
+.chip[data-id='none'] {
+  background: linear-gradient(to top right, transparent 46%, currentColor 46% 54%, transparent 54%);
+}
+
+:is(.choice, .shapes) label:has(:checked) {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+}
+
+/* Sliders: the part up to the thumb is heavier. --at is written by the page. */
+
+input[type='range'] {
+  --track:
+    linear-gradient(var(--ink), var(--ink)) 0 50% / var(--at, 0%) 4px no-repeat,
+    linear-gradient(var(--edge), var(--edge)) 0 50% / 100% 2px no-repeat;
+  width: 100%;
+  height: var(--control);
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 18px;
+  background: var(--track);
+}
+
+input[type='range']::-moz-range-track {
+  height: 18px;
+  background: var(--track);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  width: 8px;
+  height: 18px;
+  border: 1px solid var(--panel);
+  border-radius: 2px;
+  background: var(--ink);
+  appearance: none;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 6px;
+  height: 16px;
+  border: 1px solid var(--panel);
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+/* Panels */
+
+.shapes,
+.inspector {
+  overflow-y: auto;
+  background: var(--panel);
 }
 
 .shapes {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
-  gap: 0.5rem;
+  grid-area: shapes;
+  padding: 12px 8px 8px;
+  border-right: 1px solid var(--line);
+  border-bottom: 0;
+}
+
+.shapes legend {
+  padding-left: 4px;
 }
 
 .shapes label {
   position: relative;
-  display: block;
-  padding: 0.25rem;
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  text-align: center;
-  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--corner);
 }
 
-.shapes input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.shapes svg {
-  display: block;
-  width: 100%;
-  fill: var(--quiet);
-}
-
-/* Filled in and heavier, not only a different colour. */
-.shapes label:has(:checked) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
+.shapes label svg {
+  flex: none;
+  width: 42px;
+  height: 28px;
+  fill: var(--glyph);
 }
 
 .shapes label:has(:checked) svg {
-  fill: var(--on-accent);
+  fill: var(--on-ink);
 }
 
-:is(button, select, .row input):focus-visible,
-:is(.button, .shapes label):has(:focus-visible) {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
+.inspector {
+  grid-area: inspector;
+  border-left: 1px solid var(--line);
+}
+
+@media (hover: hover) {
+  button:not(:disabled, .primary, [aria-pressed='true']):hover,
+  .button:not(.primary):hover,
+  :is(.shapes, .choice) label:not(:has(:checked)):hover {
+    background: var(--line);
+  }
+}
+
+/* Stage */
+
+.stage {
+  grid-area: stage;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Named for its width, which is what the card over it has to go by. */
+.canvas {
+  container: canvas / inline-size;
+  position: relative;
+  min-height: 0;
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: 32px;
+  overflow: auto;
+}
+
+.view[data-fit] {
+  overflow: hidden;
+}
+
+.view:not([data-fit]) {
+  cursor: grab;
+}
+
+.view.dragging {
+  cursor: grabbing;
+}
+
+/* Auto margins, not centring: a centred picture bigger than its frame cannot be scrolled to its start. */
+#mosaic {
+  display: block;
+  max-width: none;
+  margin: auto;
+}
+
+.empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: min(18rem, 90%);
+  padding: 20px 24px;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: var(--panel);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.empty h2 {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.empty p {
+  color: var(--soft);
+}
+
+/* On a small canvas the words would cover the pattern, so the button stands alone. */
+@container canvas (max-width: 28rem) {
+  .empty {
+    padding: 12px;
+  }
+
+  .empty :is(h2, p) {
+    display: none;
+  }
+}
+
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 28px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--soft);
+}
+
+#status span + span {
+  margin-left: 12px;
+}
+
+/* Turned inside out, and said in words: a problem is not told by a colour. */
+footer:has(.problem) {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+}
+
+.panels {
+  display: none;
 }
 
 .drop {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   place-content: center;
-  border: 6px dashed var(--on-accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 2rem;
-  font-weight: 700;
+  border: 4px solid var(--on-ink);
+  outline: 4px solid var(--ink);
+  outline-offset: -4px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 1.25rem;
+  font-weight: 600;
   pointer-events: none;
 }
 
-.drop[hidden] {
-  display: none;
+/* Focus */
+
+:is(button, select, input, .view):focus-visible,
+:is(.button, .choice label, .shapes label):has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
+/* These have an edge close by that would cut the ring off, so it goes inside, in whichever of the two shows. */
+.view:focus-visible,
+.field input:focus-visible,
+:is(.choice, .shapes) label:has(:focus-visible) {
+  outline-offset: -3px;
+}
+
+:is(.choice, .shapes) label:has(:checked:focus-visible) {
+  outline-color: var(--on-ink);
+}
+
+@media (forced-colors: active) {
+  :is(.choice, .shapes) label:has(:checked),
+  [aria-pressed='true'] {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
+/* A phone, or a desk zoomed in: the canvas stays in sight and one panel shows at a time. */
+
 @media (max-width: 52rem) {
-  main {
+  html {
+    scroll-padding-top: 23rem;
+  }
+
+  body {
+    background: var(--panel);
+    font-size: 0.875rem;
+  }
+
+  .app {
     display: block;
     height: auto;
   }
 
-  /* The picture stays in sight while the controls under it are used. */
-  .preview {
+  header {
+    min-height: 52px;
+  }
+
+  h1 {
+    flex: 1;
+    width: auto;
+  }
+
+  .document,
+  .zoom {
+    display: none;
+  }
+
+  .wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .stage {
     position: sticky;
     top: 0;
     z-index: 1;
-    height: 45vh;
-    background: var(--ground);
-    border-bottom: 1px solid var(--edge);
+    display: block;
   }
 
-  form {
-    border-right: 0;
+  .canvas {
+    height: 17.5rem;
+    background: var(--canvas);
+  }
+
+  .view {
+    padding: 12px;
+  }
+
+  .panels {
+    display: flex;
+    border-block: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .panels button {
+    flex: 1;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .panels button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .panels [aria-pressed='true'] {
+    box-shadow: inset 0 -3px var(--ink);
+  }
+
+  .app[data-panel='shape'] [data-in]:not([data-in='shape']),
+  .app[data-panel='layout'] [data-in]:not([data-in='layout']),
+  .app[data-panel='colour'] [data-in]:not([data-in='colour']) {
+    display: none;
+  }
+
+  .shapes,
+  .inspector {
+    border-inline: 0;
+  }
+
+  /* Its tab has already said it. */
+  .shapes legend {
+    display: none;
+  }
+
+  #shapes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+    gap: 6px;
+  }
+
+  .shapes label {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 72px;
+    padding: 0;
+    border: 1px solid var(--line);
+    font-size: 0.8125rem;
+  }
+
+  /* Smaller than this and a phone zooms the page in when the field is tapped. */
+  .field input,
+  .row > :is(select, input[type='text']) {
+    font-size: 1rem;
   }
 }
 
-/* On a short screen a stuck picture would leave no room for the controls. */
-@media (max-width: 52rem) and (max-height: 30rem) {
-  .preview {
+/* On a short screen a stuck canvas would leave no room for the controls. */
+@media (max-width: 52rem) and (max-height: 36rem) {
+  html {
+    scroll-padding-top: 0;
+  }
+
+  .stage {
     position: static;
-    height: 80vh;
   }
 }

@@ -6,7 +6,14 @@ const LONGEST_SIDE = 1024;
 
 export class UnreadablePicture extends Error {}
 
-export async function loadPicture(file: File): Promise<Pixels> {
+export interface Picture {
+  readonly pixels: Pixels;
+  /** The size of the file's own picture, which may be larger. */
+  readonly width: number;
+  readonly height: number;
+}
+
+export async function loadPicture(file: File): Promise<Picture> {
   const url = URL.createObjectURL(file);
   try {
     // An <img> rather than createImageBitmap, which cannot read an SVG. It also turns a phone photo the right way up.
@@ -25,7 +32,8 @@ export async function loadPicture(file: File): Promise<Pixels> {
       throw new UnreadablePicture('This browser would not give the page a canvas to read the picture with.');
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return context.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    return { pixels, width: image.naturalWidth, height: image.naturalHeight };
   } finally {
     URL.revokeObjectURL(url);
   }

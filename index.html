@@ -8,118 +8,137 @@
       name="description"
       content="Turn a picture into an SVG made of tessellated coloured tiles, in your browser."
     />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2a2c2f" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/page/style.css" />
   </head>
   <body>
-    <main>
-      <section class="preview" aria-label="Preview">
-        <img id="mosaic" alt="" />
-        <p id="status" role="status"></p>
-      </section>
+    <svg hidden>
+      <symbol id="icon-open" viewBox="0 0 16 16"><path d="M2 12.5v-9h4l1.500 2H14v7z" /></symbol>
+      <symbol id="icon-down" viewBox="0 0 16 16"><path d="M8 2v8M4.500 7 8 10.500 11.500 7M2.500 13.500h11" /></symbol>
+      <symbol id="icon-shuffle" viewBox="0 0 16 16">
+        <path d="M2 4.500h2.500L11 11.500h3M2 11.500h2.500L11 4.500h3M12 2.500l2 2-2 2M12 9.500l2 2-2 2" />
+      </symbol>
+      <symbol id="icon-minus" viewBox="0 0 16 16"><path d="M3 8h10" /></symbol>
+      <symbol id="icon-plus" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></symbol>
+    </svg>
 
-      <form id="controls">
-        <h1>imgsvg</h1>
-        <noscript><p>The mosaic is made in your browser, so this page needs JavaScript.</p></noscript>
-
-        <div class="files">
-          <label class="button">
-            Choose a picture
-            <input id="file" type="file" accept="image/*" />
-          </label>
-          <button id="download" type="button">Download SVG</button>
-          <p class="hint">Or drop one anywhere on the page. It stays on your computer.</p>
+    <form id="controls" class="app" data-panel="shape">
+      <header>
+        <h1>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path
+              d="m10 0 4.300 2.500v5L10 10 5.700 7.500v-5zM5.200 8.500l4.300 2.500v5l-4.300 2.500L.9 16v-5zM14.800 8.500l4.300 2.500v5l-4.300 2.500-4.300-2.500v-5z"
+            />
+          </svg>
+          imgsvg
+        </h1>
+        <p class="document"><b id="picture-name">No picture yet</b> <span id="picture-size"></span></p>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button id="zoom-out" type="button" aria-label="Zoom out">
+            <svg class="icon"><use href="#icon-minus" /></svg>
+          </button>
+          <button id="zoom-fit" type="button" aria-pressed="true">Fit</button>
+          <button id="zoom-in" type="button" aria-label="Zoom in">
+            <svg class="icon"><use href="#icon-plus" /></svg>
+          </button>
         </div>
+        <label class="button open">
+          <svg class="icon"><use href="#icon-open" /></svg>
+          <span>Open<span class="wide"> picture</span></span>
+          <input id="file" type="file" accept="image/*" />
+        </label>
+        <button id="download" type="button" class="primary" disabled>
+          <svg class="icon"><use href="#icon-down" /></svg>
+          <span><span class="wide">Download </span>SVG</span>
+        </button>
+      </header>
 
-        <fieldset>
-          <legend>Shape</legend>
-          <div id="shapes" class="shapes"></div>
-          <p id="shape-hint" class="hint"></p>
-        </fieldset>
+      <main class="stage">
+        <div class="canvas">
+          <div id="view" class="view" tabindex="0" role="region" aria-label="Canvas">
+            <img id="mosaic" alt="" draggable="false" />
+          </div>
+          <div id="empty" class="empty">
+            <h2>Drop a picture here</h2>
+            <p>Your settings are ready for it. It stays on your computer.</p>
+            <label class="button primary">
+              <svg class="icon"><use href="#icon-open" /></svg>
+              Choose a picture
+              <input id="first-file" type="file" accept="image/*" />
+            </label>
+          </div>
+        </div>
+        <footer>
+          <p id="status" role="status"></p>
+          <p id="zoom-level"></p>
+        </footer>
+        <div class="panels" role="group" aria-label="Settings to show">
+          <button type="button" data-show="shape" aria-pressed="true">Shape</button>
+          <button type="button" data-show="layout" aria-pressed="false">Layout</button>
+          <button type="button" data-show="colour" aria-pressed="false">Colour</button>
+        </div>
+      </main>
 
-        <fieldset data-options="puzzle" hidden>
+      <fieldset class="shapes" data-in="shape">
+        <legend>Shape</legend>
+        <div id="shapes"></div>
+        <noscript><p>The mosaic is made in your browser, so this page needs JavaScript.</p></noscript>
+      </fieldset>
+
+      <div class="inspector">
+        <fieldset data-in="layout" data-options="puzzle" hidden>
           <legend>Puzzle</legend>
-          <div class="row">
-            <label for="tabs">Tabs</label>
-            <select id="tabs" name="tabs"></select>
-          </div>
-          <div class="row">
-            <label for="tabsize">Tab size</label><span id="tabsize-value" aria-hidden="true"></span>
-            <input id="tabsize" name="tabsize" type="range" />
-          </div>
+          <div data-choice="tabs">Tabs</div>
+          <div data-number="tabsize" data-unit="%">Tab size</div>
+          <p class="hint">A wide gap leaves no room for tabs.</p>
         </fieldset>
-
-        <fieldset data-options="words" hidden>
+        <fieldset data-in="layout" data-options="words" hidden>
           <legend>Words</legend>
           <div class="row">
             <label for="text">Text</label>
             <input id="text" name="text" type="text" autocomplete="off" aria-describedby="text-hint" />
           </div>
-          <div class="row">
-            <label for="font">Font</label>
-            <select id="font" name="font"></select>
-          </div>
+          <div data-menu="font">Font</div>
           <p id="text-hint" class="hint">Set as capitals, with the spaces left out.</p>
         </fieldset>
-
-        <fieldset data-options="hilbert" hidden>
+        <fieldset data-in="layout" data-options="hilbert" hidden>
           <legend>Hilbert</legend>
-          <div class="row">
-            <label for="corners">Corners</label>
-            <select id="corners" name="corners"></select>
-          </div>
-          <div class="row">
-            <label for="thickness">Thickness</label><span id="thickness-value" aria-hidden="true"></span>
-            <input id="thickness" name="thickness" type="range" />
-          </div>
+          <div data-choice="corners">Corners</div>
+          <div data-number="thickness" data-unit="%">Thickness</div>
         </fieldset>
-
-        <fieldset data-options="paint" hidden>
+        <fieldset data-in="layout" data-options="paint" hidden>
           <legend>Paint</legend>
-          <div class="row">
-            <label for="direction">Direction</label>
-            <select id="direction" name="direction"></select>
-          </div>
-          <div class="row">
-            <label for="stroke">Stroke length</label><span id="stroke-value" aria-hidden="true"></span>
-            <input id="stroke" name="stroke" type="range" />
-          </div>
+          <div data-menu="direction">Direction</div>
+          <div data-number="stroke" data-unit="tiles">Stroke</div>
         </fieldset>
-
-        <fieldset>
-          <legend>Size</legend>
-          <div class="row">
-            <label for="across">Tiles across</label><span id="across-value" aria-hidden="true"></span>
-            <input id="across" name="across" type="range" />
-          </div>
-          <div class="row">
-            <label for="size">Tile size</label><span id="size-value" aria-hidden="true"></span>
-            <input id="size" name="size" type="range" />
-          </div>
-          <div class="row">
-            <label for="gap">Gap</label><span id="gap-value" aria-hidden="true"></span>
-            <input id="gap" name="gap" type="range" />
-          </div>
-          <div class="row">
-            <label for="scaling">Scaling</label>
-            <select id="scaling" name="scaling"></select>
-          </div>
+        <fieldset data-in="layout">
+          <legend>Layout</legend>
+          <div data-number="across" data-unit="tiles">Across</div>
+          <div data-number="size" data-unit="px">Tile size</div>
+          <div data-number="gap" data-unit="px">Gap</div>
+          <div data-menu="scaling">Scaling</div>
         </fieldset>
-
-        <fieldset>
+        <fieldset data-in="colour">
           <legend>Colour</legend>
-          <div class="row">
-            <label for="variance">Variance</label><span id="variance-value" aria-hidden="true"></span>
-            <input id="variance" name="variance" type="range" />
-          </div>
-          <div class="row">
-            <label for="background">Background</label>
-            <select id="background" name="background"></select>
-          </div>
-          <button id="shuffle" type="button">Shuffle the random parts</button>
+          <div data-number="variance" data-unit="">Variance</div>
+          <div data-choice="background">Background</div>
         </fieldset>
-      </form>
-    </main>
+        <fieldset data-in="layout">
+          <legend>Randomness</legend>
+          <div class="row">
+            <label for="seed-number">Seed</label>
+            <span class="field"><input id="seed-number" type="number" /></span>
+            <button id="shuffle" type="button">
+              <svg class="icon"><use href="#icon-shuffle" /></svg>
+              Shuffle
+            </button>
+          </div>
+        </fieldset>
+      </div>
+    </form>
+
     <div id="drop" class="drop" hidden>Drop the picture to use it</div>
     <script type="module" src="/src/page/main.ts"></script>
   </body>

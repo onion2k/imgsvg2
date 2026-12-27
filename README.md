@@ -6,8 +6,9 @@ Turns a picture into an SVG of tiled, coloured shapes, in the browser. A new ver
     npm install
     npm run dev
 
-Choose or drop a picture, pick a shape, set the size, gap, scaling, colour variance and background, and download the
-SVG. The settings are kept in the address, so a link or a reload brings them back. The picture never leaves the browser.
+Pick a shape, set the size, gap, scaling, colour variance and background, choose or drop a picture, and download the SVG,
+in any order: until there is a picture, the settings are shown in grey. The canvas zooms with its buttons, a pinch, ctrl and
+the wheel, or `+`, `-` and `0`, and is dragged about. The page is light or dark as the system is. The settings are kept in the address, so a link or a reload brings them back. The picture never leaves the browser.
 
 ## Shapes
 
@@ -33,5 +34,8 @@ Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, 
 - **Random is seeded,** so a link gives the same mosaic each time.
 - **Small ones:** a variance of 0 works; shades stay in range; black tiles shrink when scaled by brightness, where they
   used to come out full size; transparent parts of a picture stay transparent; values in a link are checked.
+
+The page is set in IBM Plex Sans, served with it, under the
+[SIL Open Font License](public/ibm-plex-sans-licence.txt).
 
 The settings in a link are written differently, so links to the first version do not carry over.

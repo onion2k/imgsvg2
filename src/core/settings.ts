@@ -9,14 +9,14 @@ import { SHAPE_IDS, SHAPES, type ShapeId, type ShapeOptions } from './shapes';
 import { FALLBACK_TEXT, FONTS, type Font } from './words';
 
 export const SCALINGS = {
-  none: 'All the same size',
-  soft: 'Brighter is bigger, dark tiles stay visible',
-  strong: 'Brighter is bigger, dark tiles vanish',
-  random: 'Random sizes',
+  none: 'Same size',
+  soft: 'By brightness',
+  strong: 'By brightness, to nothing',
+  random: 'Random',
 } as const;
 export type Scaling = keyof typeof SCALINGS;
 
-export const BACKGROUNDS = { black: 'Black', grey: 'Grey', white: 'White', none: 'None (transparent)' } as const;
+export const BACKGROUNDS = { black: 'Black', grey: 'Grey', white: 'White', none: 'None' } as const;
 export type Background = keyof typeof BACKGROUNDS;
 
 export interface Settings extends ShapeOptions {
