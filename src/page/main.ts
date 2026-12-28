@@ -7,6 +7,7 @@ import { fillControls, type Changes } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
 import { canPreview, createPreview, type Preview } from './preview';
+import { createRebuild, type Rebuild } from './rebuild';
 import { createView } from './view';
 
 function find<T extends HTMLElement>(id: string, kind: new () => T): T {
@@ -41,6 +42,7 @@ let broken: string | undefined;
 
 const showControls = fillControls(form, change);
 let preview: Preview | undefined;
+let rebuild: Rebuild | undefined;
 const view = createView(frame, mosaic, (scale, fitted) => {
   for (const button of zoomButtons) if (button.dataset.zoom === 'fit') button.ariaPressed = String(fitted);
   zoomLevel.textContent = `${Math.round(scale * 100)}%`;
@@ -106,8 +108,10 @@ function draw(): void {
   waiting = 0;
   const measured = measureMosaic(size, settings);
   const { name } = SHAPES[settings.shape];
+  rebuild?.changed(settings.background === 'none');
+  const rebuilt = rebuild?.rebuilt ?? false;
   mosaic.ariaLabel = loaded
-    ? `The picture as a mosaic: ${name}, ${measured.across} tiles across.`
+    ? `The ${rebuilt ? "second picture, made from the first one's tiles" : 'picture as a mosaic'}: ${name}, ${measured.across} tiles across.`
     : `The ${name} pattern in grey.`;
   // Sized at once, without waiting to be drawn.
   view.resize(measured);
@@ -126,15 +130,19 @@ function draw(): void {
   });
   if (!loaded || !preview) return;
   sizing = window.setTimeout(() => {
-    preview!.bytes().then(
-      (found) => {
-        if (drawing !== asked || drawing <= spoken) return;
-        bytes = found;
-        tell();
-      },
-      // Said already, by whatever turned it away.
-      () => {},
-    );
+    const matched = rebuilt ? rebuild!.matched() : Promise.resolve(true);
+    // Where it was not, something has changed, and that will be asked about in its turn.
+    matched
+      .then((done) => (done ? preview!.bytes(rebuilt) : undefined))
+      .then(
+        (found) => {
+          if (found === undefined || drawing !== asked || drawing <= spoken) return;
+          bytes = found;
+          tell();
+        },
+        // Said already, by whatever turned it away.
+        () => {},
+      );
   }, RESTED);
 }
 
@@ -198,6 +206,7 @@ async function use(chosen: File | undefined): Promise<void> {
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
+    rebuild?.ready();
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
     download.disabled = broken !== undefined;
@@ -224,18 +233,21 @@ find('shuffle', HTMLButtonElement).addEventListener('click', () => {
   change({ seed: (settings.seed % LIMITS.seed.max) + 1 });
 });
 let saved = '';
+/** Hands a file over. What was handed over last is let go of, which a browser has long done with. */
+function save(parts: BlobPart, type: string, name: string): void {
+  URL.revokeObjectURL(saved);
+  saved = URL.createObjectURL(new Blob([parts], { type }));
+  const link = document.createElement('a');
+  link.href = saved;
+  link.download = name;
+  link.click();
+}
 download.addEventListener('click', () => {
   // A change still waiting for its frame is asked for first, so that the file is of the newest settings.
   flush();
-  preview?.svg().then(
-    ({ svg, shape }) => {
-      URL.revokeObjectURL(saved);
-      saved = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      const link = document.createElement('a');
-      link.href = saved;
-      link.download = `imgsvg-${shape}.svg`;
-      link.click();
-    },
+  const rebuilt = rebuild?.rebuilt ?? false;
+  preview?.svg(rebuilt).then(
+    ({ svg, shape }) => save(svg, 'image/svg+xml', `imgsvg-${shape}${rebuilt ? '-rebuilt' : ''}.svg`),
     () => {},
   );
 });
@@ -291,6 +303,7 @@ if (canPreview()) {
       fail(FAILED);
     },
   });
+  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), { preview, redraw: drawSoon, save });
 } else fail(CANNOT);
 
 const nextFrame = () => new Promise(requestAnimationFrame);
@@ -306,6 +319,8 @@ window.imgsvg = {
       await nextFrame();
       flush();
       await reach().drawn();
+      // Sooner than it would be, which waits for changes to rest.
+      if (rebuild?.rebuilt) await rebuild.matched();
       // What has been drawn is on the screen a frame or two later.
       await nextFrame();
       await nextFrame();
@@ -313,11 +328,21 @@ window.imgsvg = {
   },
   async svg() {
     flush();
-    return (await reach().svg()).svg;
+    return (await reach().svg(rebuild?.rebuilt ?? false)).svg;
   },
   pixels(scale) {
     flush();
     return reach().pixels(scale);
+  },
+  async rebuild(moment) {
+    flush();
+    await rebuild!.matched();
+    rebuild!.hold(moment);
+    await reach().drawn();
+  },
+  async film() {
+    flush();
+    return (await rebuild!.film()).bytes;
   },
   renderer: () => preview?.renderer(),
   lost: () => preview?.lost() ?? false,

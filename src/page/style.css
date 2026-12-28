@@ -156,7 +156,8 @@ button,
   color: var(--on-ink);
 }
 
-button:disabled {
+button:disabled,
+.button:has(:disabled) {
   border: 1px dashed var(--edge);
   background: transparent;
   color: var(--soft);
@@ -302,6 +303,37 @@ input[type='range']:disabled {
 .hint {
   margin-top: 8px;
   color: var(--soft);
+}
+
+/* Rebuild */
+
+#rebuild-about {
+  margin-bottom: 8px;
+  color: var(--soft);
+}
+
+#second-name {
+  /* The words between it and the heading, which floats, are gone by the time it shows. */
+  clear: both;
+  margin-bottom: 8px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* As wide as each other, so that neither moves as the words on them change. */
+.buttons > * {
+  flex: 1;
+}
+
+#rebuild-options > * {
+  margin-top: 8px;
 }
 
 /* One of a few: every answer on show. */
@@ -766,7 +798,8 @@ footer:has(.problem) {
 
   .app[data-panel='shape'] [data-in]:not([data-in='shape']),
   .app[data-panel='layout'] [data-in]:not([data-in='layout']),
-  .app[data-panel='colour'] [data-in]:not([data-in='colour']) {
+  .app[data-panel='colour'] [data-in]:not([data-in='colour']),
+  .app[data-panel='rebuild'] [data-in]:not([data-in='rebuild']) {
     display: none;
   }
 

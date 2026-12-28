@@ -1,0 +1,134 @@
+/**
+ * The movement as a video: each frame is drawn on a canvas of its own by the renderer the preview has, and encoded by
+ * the browser. It gives way after every frame, so that the preview is still drawn and it can be called off.
+ */
+import { LASTS, momentAt } from '../core/movement';
+import { writeMp4, type Sample } from '../core/mp4';
+import type { Surface, View } from './renderer';
+
+/** Said where the browser has nothing to make a video with. */
+export class CannotFilm extends Error {}
+/** Said where it was called off. */
+export class FilmStopped extends Error {}
+
+export const RATE = 30;
+export const FRAMES = Math.round((LASTS / 1000) * RATE);
+
+const LONGEST = 1080;
+/** An encoder takes nothing smaller. */
+const SHORTEST = 16;
+/** In bits to a second. Thousands of small tiles all moving are hard on it: at half of this they smear. */
+const BITS = 12e6;
+/** How many frames apart a player can start from. */
+const STARTS = 60;
+/** How many frames may wait for the encoder, each of which is some megabytes. */
+const WAITING = 4;
+
+/** H.264 at its best first, and then as it is had on less. */
+const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
+
+/** How large the video is, in the even numbers it has to be in, and how the mosaic is looked at to fill it. */
+export function framing(scene: { readonly width: number; readonly height: number }): View {
+  const scale = LONGEST / Math.max(scene.width, scene.height);
+  const even = (length: number) => Math.max(SHORTEST, 2 * Math.round((length * scale) / 2));
+  const [width, height] = [even(scene.width), even(scene.height)];
+  // Made up to a pixel larger where that is what it takes to leave no line bare. A sliver has the rest left black.
+  const across = width / scene.width;
+  const down = height / scene.height;
+  const [least, most] = [Math.min(across, down), Math.max(across, down)];
+  const fills = most * Math.min(scene.width, scene.height) <= SHORTEST && most > least ? least : most;
+  return {
+    width,
+    height,
+    scale: fills,
+    x: Math.round((width - scene.width * fills) / 2),
+    y: Math.round((height - scene.height * fills) / 2),
+  };
+}
+
+/** Lets whatever else is waiting be done first. A timer would do, but a browser holds those back. */
+const pause = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(undefined);
+  });
+
+async function chooseCodec(size: { width: number; height: number }): Promise<VideoEncoderConfig> {
+  if (typeof VideoEncoder === 'undefined') throw new CannotFilm();
+  for (const codec of CODECS) {
+    const config = { codec, ...size, bitrate: BITS, framerate: RATE, avc: { format: 'avc' as const } };
+    const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({ supported: false }));
+    if (supported) return config;
+  }
+  throw new CannotFilm();
+}
+
+export async function makeFilm({
+  view,
+  draw,
+  progress,
+  stopped,
+}: {
+  readonly view: View;
+  /** Draws a moment, and gives what it is drawn on. */
+  readonly draw: (moment: number) => Surface;
+  /** How much of it is made, from 0 to 1. */
+  readonly progress: (part: number) => void;
+  readonly stopped: () => boolean;
+}): Promise<Uint8Array<ArrayBuffer>> {
+  const { width, height } = view;
+  const config = await chooseCodec({ width, height });
+  // A video has nothing clear in it, so whatever is clear is laid on black.
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('There is no canvas to make the video on.');
+
+  const samples: Sample[] = [];
+  let description: Uint8Array | undefined;
+  let last = -1;
+  let failed: Error | undefined;
+  const encoder = new VideoEncoder({
+    output(chunk, extra) {
+      // The file says nothing of frames that are shown in another order than they are stored in.
+      if (chunk.timestamp <= last) failed ??= new Error('The frames of the video came out of order.');
+      last = chunk.timestamp;
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data, key: chunk.type === 'key' });
+      const given = extra?.decoderConfig?.description;
+      if (given) description = new Uint8Array(ArrayBuffer.isView(given) ? given.buffer.slice(given.byteOffset, given.byteOffset + given.byteLength) : given.slice(0)); // prettier-ignore
+    },
+    error: (error) => (failed ??= error),
+  });
+  const check = () => {
+    if (stopped()) throw new FilmStopped();
+    if (failed) throw failed;
+  };
+  try {
+    encoder.configure(config);
+    for (let i = 0; i < FRAMES; i++) {
+      context.fillStyle = '#000000';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(draw(momentAt((i * 1000) / RATE)), 0, 0);
+      const timing = { timestamp: Math.round((i * 1e6) / RATE), duration: Math.round(1e6 / RATE) };
+      const frame = new VideoFrame(canvas, timing);
+      encoder.encode(frame, { keyFrame: i % STARTS === 0 });
+      frame.close();
+      progress((i + 1) / FRAMES);
+      do {
+        await pause();
+        check();
+      } while (encoder.encodeQueueSize > WAITING);
+    }
+    await encoder.flush();
+    check();
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+  if (!description || samples.length !== FRAMES) throw new Error('The encoder left some of the video out.');
+  return writeMp4({ width, height, rate: RATE, samples, description });
+}

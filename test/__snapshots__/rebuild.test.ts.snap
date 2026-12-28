@@ -1,0 +1,162 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every shape > writes the file it always has: blocks 1`] = `
+[
+  "89f600919089c09d",
+  "c443f8e5422614d6",
+]
+`;
+
+exports[`every shape > writes the file it always has: bricks 1`] = `
+[
+  "4930482884ea05f5",
+  "3721ac664dc54afb",
+]
+`;
+
+exports[`every shape > writes the file it always has: circle 1`] = `
+[
+  "b4f23471b2cfa7e8",
+  "5171b2212e5c4de8",
+]
+`;
+
+exports[`every shape > writes the file it always has: creatures 1`] = `
+[
+  "fe19fb1ac7e2859d",
+  "a830acb863bc5496",
+]
+`;
+
+exports[`every shape > writes the file it always has: cross 1`] = `
+[
+  "f6e149987ae1d2f8",
+  "8a601b0bcfbb98cb",
+]
+`;
+
+exports[`every shape > writes the file it always has: crossstitch 1`] = `
+[
+  "5c0979ffccb76c82",
+  "c53662e3ba630a45",
+]
+`;
+
+exports[`every shape > writes the file it always has: fans 1`] = `
+[
+  "74f70ad367bef633",
+  "1240dc39a6abedf0",
+]
+`;
+
+exports[`every shape > writes the file it always has: flower 1`] = `
+[
+  "5027ae33401a3806",
+  "2a4f3c8c9cb935ca",
+]
+`;
+
+exports[`every shape > writes the file it always has: hat 1`] = `
+[
+  "26d6d49a98865592",
+  "1cfbc9607f7afd44",
+]
+`;
+
+exports[`every shape > writes the file it always has: heart 1`] = `
+[
+  "53709d2f261704fa",
+  "be7d49d8f5948c09",
+]
+`;
+
+exports[`every shape > writes the file it always has: hex 1`] = `
+[
+  "77550e7c21d392dc",
+  "c7cd9ef4f83a751b",
+]
+`;
+
+exports[`every shape > writes the file it always has: hilbert 1`] = `
+[
+  "dec6ad55d2a7d3f4",
+  "2795ad7a638a2f0b",
+]
+`;
+
+exports[`every shape > writes the file it always has: octagon 1`] = `
+[
+  "ac86311e6b3addeb",
+  "1d804aa492b05ab8",
+]
+`;
+
+exports[`every shape > writes the file it always has: paint 1`] = `
+[
+  "5e62cbd7407637ea",
+  "aabb6542c6b85925",
+]
+`;
+
+exports[`every shape > writes the file it always has: penrose 1`] = `
+[
+  "72ab99f69b33acd1",
+  "cde52fd72456bfeb",
+]
+`;
+
+exports[`every shape > writes the file it always has: pentagon 1`] = `
+[
+  "5211d56b86fae521",
+  "a73d77878bc8daba",
+]
+`;
+
+exports[`every shape > writes the file it always has: puzzle 1`] = `
+[
+  "e3a7ab3ec051124e",
+  "d46725d727990b54",
+]
+`;
+
+exports[`every shape > writes the file it always has: spiral 1`] = `
+[
+  "98ab576caccee911",
+  "bf540e9ff01de17b",
+]
+`;
+
+exports[`every shape > writes the file it always has: square 1`] = `
+[
+  "d1e63ca9351b61e9",
+  "98710b8704adb42b",
+]
+`;
+
+exports[`every shape > writes the file it always has: tapestry 1`] = `
+[
+  "0751b2797076a6b1",
+  "b5ee7a10dc502384",
+]
+`;
+
+exports[`every shape > writes the file it always has: triangle 1`] = `
+[
+  "0a8d7c0b63e0a002",
+  "e98a6d3cdc02fd40",
+]
+`;
+
+exports[`every shape > writes the file it always has: truchet 1`] = `
+[
+  "ead684c3799992f7",
+  "5889bbf754e12247",
+]
+`;
+
+exports[`every shape > writes the file it always has: words 1`] = `
+[
+  "c50a83471e2acaeb",
+  "8e0fad2cc0566abf",
+]
+`;

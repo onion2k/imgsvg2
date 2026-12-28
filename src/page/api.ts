@@ -11,6 +11,10 @@ export interface TestApi {
   svg(): Promise<string>;
   /** The scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Promise<Bitmap>;
+  /** Holds the tiles at a moment, from 0 for the first picture to 1 for the second made from them. */
+  rebuild(moment: number): Promise<void>;
+  /** The video, without saving it. */
+  film(): Promise<Uint8Array>;
   /** Which kind is drawing, once one is. */
   renderer(): Kind | undefined;
   /** Whether that one's context is lost just now, so that nothing is being drawn. */

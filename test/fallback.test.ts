@@ -25,7 +25,7 @@ vi.mock('../src/core/mosaic', async (actual) => {
   };
 });
 
-type Step = 'construct' | 'show' | 'look';
+type Step = 'construct' | 'show' | 'move' | 'look';
 
 class Canvas {
   readonly listeners = new Map<string, (event: Event) => void>();
@@ -50,6 +50,9 @@ interface Made {
   kind: Kind;
   on: string;
   shown: Scene | undefined;
+  /** The tiles last put on it, whether with a scene or moved, and how often a scene was shown. */
+  tiles: Scene['tiles'];
+  shows: number;
   view: View | undefined;
   disposed: boolean;
 }
@@ -69,12 +72,18 @@ function rig() {
     if (kind === 'webgl') canvas.webgl = true;
     else if (canvas.webgl) throw new Error('This canvas has been WebGL.');
     trip(kind, 'construct');
-    const one: Made = { kind, on: (surface as unknown as Canvas).name, shown: undefined, view: undefined, disposed: false }; // prettier-ignore
+    const one: Made = { kind, on: (surface as unknown as Canvas).name, shown: undefined, tiles: [], shows: 0, view: undefined, disposed: false }; // prettier-ignore
     made.push(one);
     return {
       show(scene) {
         trip(kind, 'show');
         one.shown = scene;
+        one.tiles = scene.tiles;
+        one.shows++;
+      },
+      move(tiles) {
+        trip(kind, 'move');
+        one.tiles = [...tiles];
       },
       look(view) {
         trip(kind, 'look');
@@ -338,8 +347,8 @@ describe('the worker’s messages', () => {
   const all = (handle: ReturnType<typeof start>['handle'], from: number) => {
     handle({ id: from, type: 'show', settings: settings(from), view: view(1) });
     handle({ id: from + 1, type: 'look', view: view(2) });
-    handle({ id: from + 2, type: 'svg' });
-    handle({ id: from + 3, type: 'size' });
+    handle({ id: from + 2, type: 'svg', rebuilt: false });
+    handle({ id: from + 3, type: 'size', rebuilt: false });
   };
   const answers = (from: number) => [`${from} shown`, `${from + 1} looked`, `${from + 2} svg`, `${from + 3} size`];
 
@@ -379,5 +388,108 @@ describe('the worker’s messages', () => {
     expect(replies()).toEqual([]);
     r.first.fire('webglcontextlost');
     expect(replies()).toEqual(['1 lose']);
+  });
+});
+
+describe('a second picture', () => {
+  const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
+  const at = (moment: number, scale = 1) => ({ ...view(scale), moment, movement: 'scatter' as const });
+  const held = (r: ReturnType<typeof rig>) => {
+    const all = engineOn(r);
+    all.engine.second(second);
+    all.engine.show(settings(1), at(1));
+    while (!all.engine.finish(5));
+    return all;
+  };
+  const places = (tiles: Scene['tiles']) => tiles.map(({ x, y, r }) => `${Math.round(x)} ${Math.round(y)} ${r}`);
+
+  it('is made from the tiles of the first, and the first comes back without its stamps being made again', () => {
+    const r = rig();
+    const { engine } = held(r);
+    const now = drawing(r);
+    const rebuilt = places(now.tiles);
+    const { shows } = now;
+    engine.look(at(0.5));
+    engine.look(at(0));
+    const first = places(now.tiles);
+    expect(first).not.toEqual(rebuilt);
+    expect(first.map((one) => one.split(' ')[2]).sort()).toEqual(rebuilt.map((one) => one.split(' ')[2]).sort());
+    engine.look(at(1));
+    expect(places(now.tiles)).toEqual(rebuilt);
+    expect(now.shows).toBe(shows);
+  });
+
+  it('writes a file of each, the rebuilt one from the finished match', () => {
+    const [r, other] = [rig(), rig()];
+    const { engine } = held(r);
+    const hasty = engineOn(other).engine;
+    hasty.second(second);
+    hasty.show(settings(1), at(1));
+    expect(hasty.svg(true).svg).toBe(engine.svg(true).svg);
+    expect(engine.svg(false).svg).not.toBe(engine.svg(true).svg);
+    // Written unasked for, what is on show is yet to be brought up to it.
+    expect(hasty.finish(0)).toBe(true);
+    expect(places(drawing(other).tiles)).toEqual(places(drawing(r).tiles));
+  });
+
+  it('is forgotten when it is taken away, and nothing is as if it had been', () => {
+    const [r, plain] = [rig(), rig()];
+    const { engine } = held(r);
+    engine.second(undefined);
+    engine.show(settings(1), at(1));
+    const without = engineOn(plain).engine;
+    without.show(settings(1), view(1));
+    expect(drawing(r).tiles).toEqual(drawing(plain).tiles);
+    expect(engine.svg(true)).toEqual(without.svg(false));
+    expect(engine.finish(5)).toBe(true);
+  });
+
+  it('is at the same moment on a context given back, and on the canvas that takes over', () => {
+    const r = rig();
+    const { engine, give } = held(r);
+    engine.look(at(0.4, 3));
+    const before = places(drawing(r).tiles);
+    r.first.fire('webglcontextlost');
+    r.first.fire('webglcontextrestored');
+    expect(places(drawing(r).tiles)).toEqual(before);
+    r.faults.set('webgl move', new Error('put there'));
+    engine.look(at(0.6, 3));
+    give();
+    engine.look(at(0.4, 3));
+    const now = drawing(r);
+    expect([now.kind, now.view!.scale]).toEqual(['canvas', 3]);
+    expect(places(now.tiles)).toEqual(before);
+  });
+
+  it('brings what is on show up to the finished match, still or on its way', () => {
+    const many = settle({ ...settings(1), across: 30 });
+    for (const moment of [1, 0.5]) {
+      const [r, other] = [rig(), rig()];
+      const { engine } = engineOn(r);
+      engine.second(second);
+      engine.show(many, at(moment));
+      const before = places(drawing(r).tiles);
+      while (!engine.finish(5));
+      const after = places(drawing(r).tiles);
+      expect(after).not.toEqual(before);
+      // One that is not looked at until the match is done has nothing old to be left with.
+      const late = engineOn(other).engine;
+      late.second(second);
+      late.show(many, at(0));
+      while (!late.finish(5));
+      late.look(at(moment));
+      expect(places(drawing(other).tiles)).toEqual(after);
+    }
+  });
+
+  it('works on for no longer than it is given, and is asked again', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    engine.second(second);
+    engine.show(settle({ ...settings(1), across: 100 }), at(1));
+    const started = performance.now();
+    expect(engine.finish(5)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(400);
+    while (!engine.finish(40));
   });
 });

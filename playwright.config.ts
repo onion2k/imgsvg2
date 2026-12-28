@@ -7,6 +7,8 @@ const PORT = 5247;
 /** The browser here has no graphics card, so WebGL is done in software. */
 const launchOptions = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 
+const PAGE = ['page.spec.ts', 'rebuild.spec.ts'];
+
 export default defineConfig<{ draw: Kind }>({
   testDir: 'smoke',
   outputDir: 'test-results',
@@ -15,9 +17,9 @@ export default defineConfig<{ draw: Kind }>({
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, screenshot: 'only-on-failure' },
   // The page is worked through once with each renderer.
   projects: [
-    { name: 'webgl', testMatch: 'page.spec.ts', use: { draw: 'webgl', launchOptions } },
+    { name: 'webgl', testMatch: PAGE, use: { draw: 'webgl', launchOptions } },
     // Without those flags, which would have the 2D canvas done through software GL as well, and very slowly.
-    { name: 'canvas', testMatch: 'page.spec.ts', use: { draw: 'canvas' } },
+    { name: 'canvas', testMatch: PAGE, use: { draw: 'canvas' } },
     { name: 'draw', testMatch: 'draw.spec.ts' },
   ],
   webServer: {

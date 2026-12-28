@@ -1,0 +1,64 @@
+/**
+ * Two pictures in the tiles of the first, as the engine needs them: the match, worked at a little at a time, and what
+ * there is to draw at any moment between the one and the other.
+ */
+import type { Sampler, Pixels } from '../core/image';
+import type { DrawnTile, Scene } from '../core/mosaic';
+import { joined, moving, type MovementId } from '../core/movement';
+import { laySecond, matcher, rebuilt, type Rebuilt } from '../core/rebuild';
+import type { Settings } from '../core/settings';
+
+/** Swaps between looks at the clock: well under a millisecond. */
+const TURN = 2000;
+
+export interface Pair {
+  /** The first picture's tiles with the stamps of both, to be shown before any of `at` is drawn. */
+  readonly scene: Scene;
+  /** Goes up whenever what is drawn at a moment comes to differ. */
+  readonly version: number;
+  /** The tiles from 0, the first picture, to 1, the second made from them. Good until it is next asked. */
+  at(moment: number, movement: MovementId): readonly DrawnTile[];
+  /** Works at the match for so long, in milliseconds, and says whether it is finished. */
+  finish(ms: number): boolean;
+  /** The second picture as it is made just now. */
+  still(): Scene;
+}
+
+export function pairOf(
+  from: Scene,
+  { image, sample }: { readonly image: Pixels; readonly sample: Sampler },
+  settings: Settings,
+): Pair {
+  const to = laySecond(image, settings, sample);
+  const both = joined(from, to);
+  const match = matcher(from, to, settings.seed);
+  let finished = false;
+  let version = 0;
+  let made: Rebuilt | undefined;
+  let path: { kind: MovementId; at: (moment: number) => readonly DrawnTile[] } | undefined;
+  const now = () => (made ??= rebuilt(from, to, match.source));
+  return {
+    scene: { ...to, finest: Math.min(from.finest, to.finest), stamps: both.stamps, tiles: from.tiles },
+    get version() {
+      return version;
+    },
+    at(moment, kind) {
+      if (path?.kind !== kind) path = { kind, at: moving(from, now(), both, kind, settings.seed) };
+      return path.at(moment);
+    },
+    finish(ms) {
+      if (finished) return true;
+      const until = performance.now() + ms;
+      do finished = match.work(TURN);
+      while (!finished && performance.now() < until);
+      if (finished) {
+        // Only now, or the picture would seethe while it was worked at.
+        made = undefined;
+        path = undefined;
+        version++;
+      }
+      return finished;
+    },
+    still: () => now().scene,
+  };
+}

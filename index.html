@@ -100,6 +100,7 @@
           <button type="button" data-show="shape" aria-pressed="true">Shape</button>
           <button type="button" data-show="layout" aria-pressed="false">Layout</button>
           <button type="button" data-show="colour" aria-pressed="false">Colour</button>
+          <button type="button" data-show="rebuild" aria-pressed="false">Rebuild</button>
         </div>
       </main>
 
@@ -183,6 +184,41 @@
               Shuffle
             </button>
           </div>
+        </fieldset>
+        <fieldset id="rebuild" data-in="rebuild">
+          <legend>Rebuild</legend>
+          <p id="rebuild-about">Makes a second picture from the tiles of the first.</p>
+          <p id="second-name" class="name" hidden></p>
+          <div class="buttons">
+            <label id="second-choose" class="button">
+              <svg class="icon"><use href="#icon-open" /></svg>
+              <span>Choose second picture</span>
+              <input id="second-file" type="file" accept="image/*" disabled />
+            </label>
+            <button id="second-remove" type="button" hidden>Remove</button>
+          </div>
+          <div id="rebuild-options" hidden>
+            <div class="row">
+              <span class="name" aria-hidden="true">Show</span>
+              <div class="choice" role="radiogroup" aria-label="Show">
+                <label><input type="radio" name="show" value="first" />First</label>
+                <label><input type="radio" name="show" value="rebuilt" />Rebuilt</label>
+              </div>
+            </div>
+            <div class="row">
+              <label for="movement">Movement</label>
+              <select id="movement"></select>
+            </div>
+            <div class="buttons">
+              <button id="play" type="button"><span>Play</span></button>
+              <button id="film" type="button">
+                <svg class="icon"><use href="#icon-down" /></svg>
+                <span>Save video</span>
+              </button>
+            </div>
+            <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
+          </div>
+          <p id="rebuild-word" class="hint" aria-live="polite"></p>
         </fieldset>
       </div>
     </form>

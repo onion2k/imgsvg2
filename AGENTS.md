@@ -38,10 +38,16 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `stamp.ts`: a different tile as data, a path or a letter, and the markup of one. What the file and the preview share.
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
+  - `rebuild.ts`: a second picture from the first's tiles: `croppedLike`, `matcher`, which finds a tile for each place and can be left
+    at any point, and `rebuilt`, a scene like any other. `movement.ts`: the tiles at any moment between the two, and when each moment is.
+    `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
   - `engine.ts`: holds the picture and the scene, chooses the renderer, and carries on when WebGL is refused, fails or is lost.
+  - `pair.ts`: two pictures under the same settings, for the engine: the match so far, and what to draw at a moment. A renderer is
+    shown the stamps of both once, and then only told where the tiles are, by `move`.
+  - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
     large and averages them down, or the whole mosaic comes out too dark or too light.
   - `canvas.ts`: the same in 2D, where there is no WebGL2 worth having.
@@ -51,6 +57,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     time, the newest waiting. `draw.worker.ts` and `handle.ts`: the worker's end. `messages.ts`: what passes between them.
   - The page's own thread lays out, draws and writes nothing, or the controls would stick. `#mosaic` is an empty element
     that is sized and scrolled; the canvas sits still behind it.
+  - `rebuild.ts`: the Rebuild group. What it holds is not in the settings. The moment goes with the view in `look`, so late frames are
+    dropped as late views are. The match is worked at in slices once changes rest, by asking `finish` until it is done.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
   - `view.ts`: the canvas: fit, zoom, pinch and drag.
@@ -75,6 +83,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape whose tiles are one tile at many sizes:** `spiral`: each place says its `scale`, over that of its stamp, its `size`, and
   `fixed` for one that nothing moves or scales. Scaling sorts by the setting's scale alone. `finest` says how small the smallest is, or
   the preview draws small ones too dark.
+- **A movement:** `sweep` in `movement.ts`: when each tile leaves, how long it takes and how far its path bends. It must be there by 1.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
   test, `test/flat.test.ts`, `smoke/draw.spec.ts` and `smoke/page.spec.ts`. Where shrinking would bring a tail up against a
@@ -92,9 +101,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 ## Test API
 
-`window.imgsvg` (`src/page/api.ts`): `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
+`window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles part of the way to a second picture, `film()` is the video,
+`drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
-renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` once with each.
+renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` and
+`rebuild.spec.ts` once with each.
 `DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
 
 The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
@@ -128,6 +139,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   shade moves. Look at every size and gap after changing how it is held back: what goes wrong is a hair wide, and at a few of them.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
+- **Rebuild:** a second picture of other proportions, or a sliver; either part clear, or all of it, where there are too few tiles or too many;
+  shapes whose stamps suit the picture (`suited`), whose tiles change outline halfway; tiles that start outside the picture, which must
+  still arrive in time; a change while the match, the movement or the video is under way; Background at None, which is black in a video.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
@@ -145,7 +159,7 @@ or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL
 
 ## Done, here
 
-A unit test in `test/`, a step in `smoke/page.spec.ts` that works the control, `npm run check` green, and the shape or
+A unit test in `test/`, a step in `smoke/page.spec.ts` or `smoke/rebuild.spec.ts` that works the control, `npm run check` green, and the shape or
 page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
@@ -156,6 +170,7 @@ page looked at in a headless browser at a desk's width and a phone's.
 - Playwright's own WebKit shows nothing of a canvas drawn in a worker, not even a plain one, so its pictures of the
   preview are blank. That is not Safari's doing, nor the page's.
 - Safari before 16.4, and any browser without `OffscreenCanvas` in a worker, is told it cannot draw the preview.
+- The video is played back in Chromium by a test, and its frames held to the preview's. No player, phone or social site has been tried.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
 - With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.

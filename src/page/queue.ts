@@ -4,7 +4,7 @@
  * from the worker itself so that this can be tested without one.
  */
 import type { Settings } from '../core/settings';
-import type { View } from '../draw/renderer';
+import type { Look } from '../draw/engine';
 import type { Question, Reply, Request } from './messages';
 
 type Answer<T extends Reply['type']> = Extract<Reply, { type: T }>;
@@ -35,7 +35,7 @@ export function createQueue({
 }: {
   send: (request: Request) => void;
   /** The view as it is now, read only as it is sent, after every change of the turn has been made. */
-  view: () => View;
+  view: () => Look;
   later?: (task: () => void) => void;
 }): Queue {
   let scene: { settings: Settings; told: (shown: Answer<'shown'>) => void } | undefined;

@@ -8,6 +8,9 @@ import { DEFAULTS, settle, type Settings } from '../src/core/settings';
 import { planAtlas } from '../src/draw/atlas';
 import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
+import { croppedLike } from '../src/core/rebuild';
+import { sampler } from '../src/core/image';
+import { pairOf } from '../src/draw/pair';
 import type { Stamp } from '../src/core/stamp';
 import { readyStamp } from '../src/draw/stamp2d';
 import { webglRenderer } from '../src/draw/webgl';
@@ -27,6 +30,8 @@ export interface Case {
   readonly pan?: [number, number];
   readonly renderer: Kind;
   readonly fault?: Fault;
+  /** The tiles this far on their way to a second picture, from 0 to 1. */
+  readonly moment?: number;
   readonly width?: number;
   readonly height?: number;
 }
@@ -264,6 +269,20 @@ function figures(file: Float32Array, drawn: Float32Array, view: View, scene: Sce
 const lay = (settings: Partial<Settings>, kind: Picture): Scene =>
   layMosaic(picture(kind), settle({ ...DEFAULTS, ...settings }));
 
+/** The scene as it is shown to a renderer, and the tiles then moved on it, as the engine has them. */
+function onTheWay(settings: Partial<Settings>, kind: Picture, moment: number): { start: Scene; scene: Scene } {
+  const [image, all] = [picture(kind), settle({ ...DEFAULTS, ...settings })];
+  const other = croppedLike(picture(kind === 'white' ? 'busy' : 'white'), image);
+  // Its left part darker, or white would be all alike.
+  const data = Uint8ClampedArray.from(other.data, (value, i) =>
+    i % 4 === 3 ? 255 : Math.round((value * ((i >> 2) % other.width)) / other.width),
+  );
+  const second = { ...other, data };
+  const pair = pairOf(layMosaic(image, all), { image: second, sample: sampler(second) }, all);
+  pair.finish(Infinity);
+  return { start: pair.scene, scene: { ...pair.scene, tiles: [...pair.at(moment, 'scatter')] } };
+}
+
 async function drawBoth({
   settings,
   picture: kind = 'busy',
@@ -271,14 +290,17 @@ async function drawBoth({
   pan,
   renderer,
   fault,
+  moment,
   width = 600,
   height = 400,
 }: Case) {
-  const scene = lay(settings, kind);
+  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment);
+  const scene = moved?.scene ?? lay(settings, kind);
   const view = viewOf(scene, zoom, width, height, pan);
   const surface = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
   const drawing = make(renderer, surface);
-  drawing.show(fault ? faulty(scene, view, fault) : scene);
+  drawing.show(moved?.start ?? (fault ? faulty(scene, view, fault) : scene));
+  if (moved) drawing.move(fault ? faulty(scene, view, fault).tiles : scene.tiles);
   // Looked at whole first, so that moving in has to cope with what that left behind.
   drawing.look(viewOf(scene, 'fit', width, height));
   if (pan) drawing.look(viewOf(scene, zoom, width, height));

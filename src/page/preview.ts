@@ -5,14 +5,23 @@
  * can draw no more, a new one takes its place.
  */
 import type { Settings } from '../core/settings';
-import type { Bitmap, Kind, Written } from '../draw/engine';
-import type { View } from '../draw/renderer';
+import type { MovementId } from '../core/movement';
+import type { Bitmap, Film, Kind, Look, Written } from '../draw/engine';
 import type { FromWorker, Picture, ToWorker } from './messages';
 import { createQueue } from './queue';
 
 interface Size {
   readonly width: number;
   readonly height: number;
+}
+
+export class NoFilm extends Error {
+  constructor(
+    readonly why: 'cannot' | 'cut' | 'failed',
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 export interface Preview {
@@ -22,9 +31,20 @@ export interface Preview {
   show(settings: Settings, size: Size, told: (shown: { tiles: number }) => void): void;
   /** The element for the mosaic may have moved. */
   look(): void;
-  svg(): Promise<Written>;
-  /** How large the file is, in bytes. */
-  bytes(): Promise<number>;
+  /** The picture to make from the first one's tiles, handed over like the first, or none. */
+  second(picture: Picture | undefined): void;
+  /** Which moment is looked at from now on, from 0 for the first picture to 1 for the rebuilt one. */
+  at(moment: number, movement: MovementId): void;
+  /** Works a little at which tile goes where, and says whether that is done. */
+  finish(): Promise<boolean>;
+  /** The file of the first picture, or of the rebuilt one. */
+  svg(rebuilt: boolean): Promise<Written>;
+  /** How large that file is, in bytes. */
+  bytes(rebuilt: boolean): Promise<number>;
+  /** A video of the tiles going there and back. It is turned away with a NoFilm, which says why. */
+  film(movement: MovementId, progress: (part: number) => void): Promise<Film>;
+  /** Calls the film off. */
+  cut(): void;
   pixels(scale: number): Promise<Bitmap>;
   drawn(): Promise<void>;
   renderer(): Kind | undefined;
@@ -65,7 +85,10 @@ export function createPreview({
   /** The canvas in the screen's own pixels. */
   let screen: Size = { width: 1, height: 1 };
 
-  const view = (): View => {
+  let time: { moment: number; movement: MovementId } = { moment: 0, movement: 'sweep' };
+  let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
+
+  const view = (): Look => {
     const at = mosaic.getBoundingClientRect();
     const frame = canvas.getBoundingClientRect();
     const ratio = devicePixelRatio;
@@ -76,7 +99,7 @@ export function createPreview({
     // the far end of the longer one a long way out.
     const [from, to, length] =
       size.width >= size.height ? [x, (at.right - frame.left) * ratio, size.width] : [y, (at.bottom - frame.top) * ratio, size.height]; // prettier-ignore
-    return { ...screen, scale: (Math.round(to) - from) / length, x, y };
+    return { ...screen, ...time, scale: (Math.round(to) - from) / length, x, y };
   };
 
   const queue = createQueue({ send: post, view });
@@ -84,6 +107,7 @@ export function createPreview({
   const fail = (message: string) => {
     stopped = true;
     queue.fail(message);
+    filming?.refused(new NoFilm('failed', message));
     worker.terminate();
     failed(message);
   };
@@ -94,6 +118,9 @@ export function createPreview({
       console.warn(`The preview is now drawn in 2D: ${data.reason}`);
       swap();
     } else if (data.type === 'failed') fail(data.message);
+    else if (data.type === 'filming') filming?.progress(data.part);
+    else if (data.type === 'filmed') filming?.done(data);
+    else if (data.type === 'unfilmed') filming?.refused(new NoFilm(data.why, data.message));
     else queue.reply(data);
   };
   worker.onerror = (event) => fail(event.message || 'The worker stopped.');
@@ -160,14 +187,25 @@ export function createPreview({
 
   return {
     picture: (picture) => post({ type: 'picture', picture }, [picture.data.buffer]),
+    second: (picture) => post({ type: 'second', picture }, picture ? [picture.data.buffer] : []),
+    at: (moment, movement) => {
+      time = { moment, movement };
+    },
+    film: (movement, progress) =>
+      new Promise((done, refused) => {
+        filming = { progress, done, refused };
+        post({ type: 'film', movement });
+      }),
+    cut: () => post({ type: 'cut' }),
     show(settings, next, told) {
       // With the scene waiting, the view is read only as the two are sent, so this cannot be read with the old scene.
       size = next;
       queue.show(settings, told);
     },
     look: () => queue.look(),
-    svg: () => queue.ask({ type: 'svg' }),
-    bytes: async () => (await queue.ask({ type: 'size' })).bytes,
+    svg: (rebuilt) => queue.ask({ type: 'svg', rebuilt }),
+    bytes: async (rebuilt) => (await queue.ask({ type: 'size', rebuilt })).bytes,
+    finish: async () => (await queue.ask({ type: 'finish' })).done,
     pixels: (scale) => queue.ask({ type: 'pixels', scale }),
     drawn: () => queue.idle(),
     renderer: () => kind,

@@ -42,6 +42,10 @@ export interface DrawnTile {
   readonly b: number;
   /** 0 to 1. */
   readonly a: number;
+  /** For a tile whose place has a scale of its own: how much of `scale` is the settings' doing. */
+  readonly set?: number | undefined;
+  /** For one that nothing moves or scales, which lies over the rest. */
+  readonly fixed?: true | undefined;
 }
 
 /** A mosaic laid out, in pixels, and not yet drawn or written. */
@@ -55,6 +59,10 @@ export interface Scene {
   readonly stamps: readonly Stamp[];
   /** In drawing order: each lies over those before it. */
   readonly tiles: readonly DrawnTile[];
+  /** Whether they were put in that order by how much they are scaled, and only within a stamp where those are sizes. */
+  readonly stacked?: 'scale' | 'stamp' | undefined;
+  /** Whether a tile's stamp was chosen to suit its place or the picture, and so is not the tile's own. */
+  readonly suited: boolean;
 }
 
 const FILLS: Record<Background, string | null> = { black: '#000000', grey: '#808080', white: '#ffffff', none: null };
@@ -120,8 +128,6 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const reaches = strays ? layout.stamps.map(reachOf) : [];
   let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
   const sorts = settings.scaling !== 'none' || shrink > 0;
-  /** What a tile with a scale of its own is sorted by: how much the settings scale it. */
-  const sortedAs = new Map<DrawnTile, number>();
   for (const [i, { x: ownX, y: ownY, tile: ownTile, turn, size = 1, scale: own, fixed }] of layout.placed.entries()) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const shade = random();
@@ -148,17 +154,15 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       g: channel(colour.g + shift),
       b: channel(colour.b + shift),
       a: colour.a,
+      set: own === undefined ? undefined : set,
+      fixed,
     };
     tiles.push(drawn);
-    if (sorts && (own !== undefined || fixed)) sortedAs.set(drawn, fixed ? HIGHEST : set);
   }
+  const stacked = !sorts || layout.resized ? undefined : shape.sized ? 'stamp' : 'scale';
   // The most scaled go on top. As numbers: the first version sorted them as text.
   if (sorts) {
-    tiles = sortedBy(
-      tiles,
-      // Only among those of a size, where there are several, or the detail would be buried.
-      shape.sized ? ({ stamp, scale }) => stamp * HIGHEST + scale : (tile) => sortedAs.get(tile) ?? tile.scale,
-    );
+    tiles = sortedBy(tiles, stackedBy(stacked));
     // Only once sorted: new stamps are numbered in the order they are asked for.
     if (layout.resized) {
       for (const tile of tiles) {
@@ -169,7 +173,16 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   }
   // Read only now: resizing may have added some.
   const { stamps, finest = 1 } = layout;
-  return { finest, width, height, across, background: FILLS[settings.background], stamps, tiles };
+  const chosen = shape.sized || finest < 1 || (sorts && layout.resized) || (field && layout.steered);
+  const background = FILLS[settings.background];
+  return { finest, width, height, across, background, stamps, tiles, stacked, suited: Boolean(chosen) };
+}
+
+/** What a tile is stacked by, the least lowest. */
+export function stackedBy(stacked: Scene['stacked']): (tile: DrawnTile) => number {
+  // Only among those of a size, where there are several, or the detail would be buried.
+  if (stacked === 'stamp') return ({ stamp, scale }) => stamp * HIGHEST + scale;
+  return ({ fixed, set, scale }) => (fixed ? HIGHEST : (set ?? scale));
 }
 
 /** How far a stamp goes from its centre, in pixels. A letter's reach is not known without its font, so it has no end. */

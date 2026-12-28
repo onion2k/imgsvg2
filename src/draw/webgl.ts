@@ -277,30 +277,50 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     if (times > 1) larger.resolve(region, times, view.height);
   };
 
+  /** Kept from one frame to the next, and longer than is wanted where there are fewer tiles now. */
+  let floats = new Float32Array(0);
+  /** Sends where the tiles are, over the background, and says how many instances that makes. */
+  const put = ({ tiles, background, stamps }: Scene): number => {
+    const under = background ? 1 : 0;
+    const instances = tiles.length + under;
+    if (floats.length < instances * FLOATS) floats = new Float32Array(instances * FLOATS);
+    const bytes = new Uint8Array(floats.buffer);
+    if (background) {
+      const [r, g, b] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16));
+      floats.set([0, 0, 0, 1, stamps.length]);
+      bytes.set([r!, g!, b!, 255], 20);
+    }
+    // One number at a time: a list made for each tile would be most of the work of a frame.
+    let at = under * FLOATS;
+    for (const { x, y, turn = 0, scale, stamp, r, g, b, a } of tiles) {
+      floats[at] = x;
+      floats[at + 1] = y;
+      floats[at + 2] = (turn * Math.PI) / 180;
+      floats[at + 3] = scale;
+      floats[at + 4] = stamp;
+      const colour = at * 4 + 20;
+      bytes[colour] = r;
+      bytes[colour + 1] = g;
+      bytes[colour + 2] = b;
+      bytes[colour + 3] = Math.round(solidAlpha(a) * 255);
+      at += FLOATS;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, data);
+    gl.bufferData(gl.ARRAY_BUFFER, floats, gl.DYNAMIC_DRAW, 0, instances * FLOATS);
+    return instances;
+  };
+
   return {
     show(scene) {
-      const { tiles, background } = scene;
-      const under = background ? 1 : 0;
-      const instances = tiles.length + under;
-      const floats = new Float32Array(instances * FLOATS);
-      const bytes = new Uint8Array(floats.buffer);
-      if (background) {
-        const [r, g, b] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16));
-        floats.set([0, 0, 0, 1, scene.stamps.length]);
-        bytes.set([r!, g!, b!, 255], 20);
-      }
-      let most = 0;
-      tiles.forEach(({ x, y, turn = 0, scale, stamp, r, g, b, a }, i) => {
-        const at = (i + under) * FLOATS;
-        floats.set([x, y, (turn * Math.PI) / 180, scale, stamp], at);
-        bytes.set([r, g, b, Math.round(solidAlpha(a) * 255)], at * 4 + 20);
-        most = Math.max(most, scale);
-      });
-      gl.bindBuffer(gl.ARRAY_BUFFER, data);
-      gl.bufferData(gl.ARRAY_BUFFER, floats, gl.STATIC_DRAW);
-      held = { scene, stamps: scene.stamps.map((stamp) => readyStamp(measure, stamp)), most: most || 1, instances };
+      const most = scene.tiles.reduce((largest, { scale }) => Math.max(largest, scale), 0) || 1;
+      held = { scene, stamps: scene.stamps.map((stamp) => readyStamp(measure, stamp)), most, instances: put(scene) };
       // The stamps may all be others now.
       atlas = undefined;
+    },
+    move(tiles) {
+      if (!held) return;
+      const scene = { ...held.scene, tiles };
+      held = { ...held, scene, instances: put(scene) };
     },
     look(view) {
       // The loss may not have been heard of yet: nothing is drawn, and nothing is thrown for it.

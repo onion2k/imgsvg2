@@ -69,6 +69,19 @@ Hilbert and Truchet only shrink, as their lines would come apart. A flow does st
 turned. In paint, the flow takes the place of the direction. Tiles that turn no longer fit together, so the background shows
 between them.
 
+## Rebuild
+
+A second picture can be made from the tiles of the first. Each is used once and keeps its colour, so an owl made from a parrot is a
+parrot's reds and greens. It goes where it suits the second picture best, by brightness and then by colour. Few colours are enough, and
+it can be made out from about 36 tiles across. The second picture is cropped to the proportions of the first.
+
+Play sends the tiles there and back, as a sweep, a swirl or a scatter. Save video makes that an MP4 of 9.6 seconds, 1080 pixels on its
+longer side, that loops without a jump. It is made in the browser, and neither picture leaves it. Download SVG saves whichever of
+the two is on show. A link cannot hold a picture, so the second is not in it.
+
+A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size
+of where it lands. Where the first picture has too few tiles, some are used twice, and where it has too many, some are left out.
+
 ## What is different from the first version
 
 - **It does not freeze.** The first version showed the SVG itself, and Chrome takes seconds to style thousands of tiles

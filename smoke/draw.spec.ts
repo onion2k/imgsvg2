@@ -421,6 +421,27 @@ for (const [across, scale, motif = 'square'] of [
   }
 }
 
+/** Tiles on their way, against a file with them in the same places. */
+for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
+  'moving creatures': { settings: { shape: 'creatures', creature: 'lizards', across: 24 }, moment: 0.5 },
+  'moving puzzle': { settings: { shape: 'puzzle', across: 20 }, moment: 0.4 },
+  'moving spiral': { settings: { shape: 'spiral', across: 20 }, moment: 0.5 },
+  'moving line': { settings: { shape: 'hilbert', across: 20, scaling: 'soft' }, moment: 0.5 },
+  'moving part clear': {
+    settings: { shape: 'penrose', across: 20, background: 'none' },
+    picture: 'alpha',
+    moment: 0.6,
+  },
+  'moved all the way': { settings: { shape: 'blocks', across: 24 }, moment: 1 },
+  'moving, near': { settings: { shape: 'hex', across: 40, scaling: 'soft' }, zoom: 3, pan: [0.4, 0.6], moment: 0.7 },
+})) {
+  for (const renderer of RENDERERS) {
+    test(`${renderer} draws ${name} as the file is drawn`, async ({ page }) => {
+      close(await compare(page, { ...wanted, renderer }), renderer, name);
+    });
+  }
+}
+
 test('small tiles are still drawn where there is no room to draw them large', async ({ page }) => {
   expect(await page.evaluate(() => window.harness.noRoom())).toBe(0);
 });

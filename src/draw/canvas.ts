@@ -17,12 +17,25 @@ export function canvasRenderer(surface: Surface): Renderer {
   /** Where each tile goes, rounded as the file rounds it: a letter's baseline lands on one pixel or the next by it. */
   let places = new Float64Array(0);
 
+  const put = (tiles: Scene['tiles']) => {
+    fills = tiles.map(({ r, g, b }) => `rgb(${r} ${g} ${b})`);
+    if (places.length < tiles.length * 2) places = new Float64Array(tiles.length * 2);
+    tiles.forEach(({ x, y }, i) => {
+      places[i * 2] = Number(tidy(x));
+      places[i * 2 + 1] = Number(tidy(y));
+    });
+  };
+
   return {
     show(next) {
       scene = next;
       stamps = next.stamps.map((stamp) => readyStamp(context, stamp));
-      fills = next.tiles.map(({ r, g, b }) => `rgb(${r} ${g} ${b})`);
-      places = Float64Array.from(next.tiles.flatMap(({ x, y }) => [Number(tidy(x)), Number(tidy(y))]));
+      put(next.tiles);
+    },
+    move(tiles) {
+      if (!scene) return;
+      scene = { ...scene, tiles };
+      put(tiles);
     },
     look(view: View) {
       fitSurface(surface, view);

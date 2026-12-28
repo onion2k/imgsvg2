@@ -1,0 +1,327 @@
+/** A second picture made from the tiles of the first, worked on the built page: still, moving and as a video. */
+import { readFile } from 'node:fs/promises';
+import { expect, test as base, type Page } from '@playwright/test';
+import type { Kind } from '../src/draw/engine';
+
+const test = base.extend<{ draw: Kind }>({ draw: ['webgl', { option: true }] });
+
+const problems: string[] = [];
+test.beforeEach(({ page }) => {
+  problems.length = 0;
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(message.text());
+  });
+  page.on('pageerror', (error) => problems.push(error.message));
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+const svg = (width: number, height: number, inside: string) => ({
+  mimeType: 'image/svg+xml',
+  buffer: Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${inside}</svg>`,
+  ),
+});
+/** From red to green, and from dark to light. */
+const FIRST = {
+  name: 'first.svg',
+  ...svg(
+    300,
+    200,
+    '<defs><linearGradient id="a"><stop stop-color="#f20"/><stop offset="1" stop-color="#1a4"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect width="300" height="200" fill="url(#a)"/><rect width="300" height="200" fill="url(#b)" opacity=".6"/>',
+  ),
+};
+/** A pale disc on dark, taller than it is wide. */
+const SECOND = {
+  name: 'second.svg',
+  ...svg(200, 400, '<rect width="200" height="400" fill="#123"/><circle cx="100" cy="200" r="45" fill="#fed"/>'),
+};
+
+const drawn = (page: Page) => page.evaluate(() => window.imgsvg.drawn());
+const source = (page: Page) => page.evaluate(() => window.imgsvg.svg());
+const group = (page: Page) => page.locator('#rebuild');
+const word = (page: Page) => page.locator('#rebuild-word');
+const button = (page: Page, name: string) => group(page).getByRole('button', { name, exact: true });
+
+/** How light the drawing is, 0 to 255, at some places in it, each averaged over a small square. */
+const lights = (page: Page, places: [number, number][]) =>
+  page.evaluate(async (at) => {
+    const { width, height, data } = await window.imgsvg.pixels(1);
+    return at.map(([x, y]) => {
+      let sum = 0;
+      for (let dy = -15; dy < 15; dy++)
+        for (let dx = -15; dx < 15; dx++) {
+          const from = (Math.floor(y * height + dy) * width + Math.floor(x * width + dx)) * 4;
+          sum += (data[from]! + data[from + 1]! + data[from + 2]!) / 3;
+        }
+      return sum / 900;
+    });
+  }, places);
+
+async function open(page: Page, draw: Kind, settings = 'across=30&variance=0') {
+  await page.goto(`/?draw=${draw}#${settings}`);
+  await page.locator('#file').setInputFiles(FIRST);
+  await expect(page.locator('#picture-name')).toHaveText('first.svg');
+  await drawn(page);
+}
+async function chooseSecond(page: Page) {
+  await page.getByLabel('Choose second picture').setInputFiles(SECOND);
+  await expect(page.locator('#second-name')).toHaveText('second.svg');
+  await expect(page.locator('#second-name')).toBeVisible();
+  await drawn(page);
+}
+
+test('a second picture is made from the tiles of the first, and taken away again', async ({ page, draw }) => {
+  await page.goto(`/?draw=${draw}#across=30`);
+  await expect(page.getByLabel('Choose second picture')).toBeDisabled();
+  await expect(word(page)).toHaveText('Open a first picture to begin.');
+  await open(page, draw);
+  await expect(word(page)).toBeHidden();
+  await expect(group(page).getByRole('radio', { name: 'Rebuilt' })).toBeHidden();
+  const plain = await source(page);
+  const address = page.url();
+
+  await chooseSecond(page);
+  await expect(group(page).getByRole('radio', { name: 'Rebuilt' })).toBeChecked();
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /^The second picture, made from the first one's/);
+  const [middle, corner] = await lights(page, [
+    [0.5, 0.5],
+    [0.1, 0.15],
+  ]);
+  expect(middle! - corner!).toBeGreaterThan(60);
+  const rebuilt = await source(page);
+  const fills = (file: string) => [...file.matchAll(/fill="(#\w{6})"\/>\n?(?!<use.*<rect)/g)].map(([, fill]) => fill).sort(); // prettier-ignore
+  expect(fills(rebuilt)).toEqual(fills(plain));
+  expect(rebuilt).not.toBe(plain);
+  await expect(page.locator('#status')).toContainText('KB');
+
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('imgsvg-hex-rebuilt.svg');
+  expect(await readFile(await download.path(), 'utf8')).toBe(rebuilt);
+
+  await group(page).getByRole('radio', { name: 'First' }).check();
+  await drawn(page);
+  expect(await source(page)).toBe(plain);
+  await group(page).getByRole('radio', { name: 'Rebuilt' }).check();
+  await drawn(page);
+  expect(await source(page)).toBe(rebuilt);
+
+  await button(page, 'Remove').click();
+  await drawn(page);
+  expect(await source(page)).toBe(plain);
+  await expect(button(page, 'Play')).toBeHidden();
+  await expect(page.locator('#second-file')).toBeFocused();
+  expect(page.url()).toBe(address);
+});
+
+test('settings change what is rebuilt, and end the same however they were come to', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  await page.getByRole('radio', { name: 'Penrose' }).check();
+  const across = page.getByRole('slider', { name: 'Across', exact: true });
+  await across.evaluate(async (input: HTMLInputElement) => {
+    for (const value of [60, 50, 44, 40]) {
+      input.value = String(value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  await drawn(page);
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /second picture.*Penrose, 40 tiles across/);
+  const dragged = await source(page);
+  await page.goto('about:blank');
+  await open(page, draw, 'shape=penrose&across=40&variance=0');
+  await chooseSecond(page);
+  expect(await source(page)).toBe(dragged);
+});
+
+test('a second file that is not a picture is refused, and the last one stays', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const before = await source(page);
+  await page.locator('#second-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); // prettier-ignore
+  await expect(word(page)).toContainText('notes.txt is not a picture');
+  await expect(page.locator('#second-name')).toHaveText('second.svg');
+  expect(await source(page)).toBe(before);
+});
+
+test('the tiles go there and back until they are stopped, by the keyboard too', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const look = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+  const rebuilt = await look();
+  expect(await look()).toBe(rebuilt);
+  await button(page, 'Play').press('Enter');
+  await expect(button(page, 'Stop')).toBeFocused();
+  await expect.poll(look).not.toBe(rebuilt);
+  const seen = await look();
+  await expect.poll(look).not.toBe(seen);
+  await button(page, 'Stop').press('Space');
+  await expect(button(page, 'Play')).toBeFocused();
+  await drawn(page);
+  expect(await look()).toBe(rebuilt);
+
+  // A changed setting stops it as well, and shows what it says.
+  await button(page, 'Play').click();
+  await expect.poll(look).not.toBe(rebuilt);
+  await page.getByRole('slider', { name: 'Gap', exact: true }).fill('3');
+  await expect(button(page, 'Play')).toBeVisible();
+  await drawn(page);
+  const still = await look();
+  await page.waitForTimeout(200);
+  expect(await look()).toBe(still);
+});
+
+test('the ends of the movement are the two pictures', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const at = (moment: number) =>
+    page.evaluate(async (when) => {
+      await window.imgsvg.rebuild(when);
+      return (await window.imgsvg.pixels(0.5)).data.join();
+    }, moment);
+  const [first, last] = [await at(0), await at(1)];
+  await group(page).getByRole('radio', { name: 'First' }).check();
+  await drawn(page);
+  expect(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join())).toBe(first);
+  await group(page).getByRole('radio', { name: 'Rebuilt' }).check();
+  await drawn(page);
+  expect(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join())).toBe(last);
+});
+
+/**
+ * Averages a picture of 1080 by 720 over squares, where the smoothing of edges and the loss in a video tell for little.
+ * A browser asked to shrink a video may do it by leaving pixels out.
+ */
+const averager = () => (data: ArrayLike<number>) => {
+  const sums = new Array<number>(30 * 20 * 3).fill(0);
+  for (let at = 0; at < 1080 * 720; at++) {
+    const square = Math.floor((at % 1080) / 36) + Math.floor(at / 1080 / 36) * 30;
+    for (let c = 0; c < 3; c++) sums[square * 3 + c]! += data[at * 4 + c]! / 36 ** 2;
+  }
+  return sums;
+};
+
+test('a video is saved that a browser plays, with the frames of the preview', async ({ page, draw, context }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=20&variance=0&shape=square');
+  await chooseSecond(page);
+  const downloading = page.waitForEvent('download', { timeout: 60_000 });
+  await button(page, 'Save video').click();
+  await expect(button(page, 'Cancel')).toBeVisible();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('imgsvg-square.mp4');
+  await expect(word(page)).toHaveText('The video is saved.');
+  await expect(button(page, 'Save video')).toBeEnabled();
+  const video = (await readFile(await download.path())).toString('base64');
+
+  // Halfway there is 3 seconds in, and halfway back 7.8.
+  const wanted = await page.evaluate(
+    async (average) => {
+      const found = [];
+      for (const moment of [0, 0.5, 1, 0.5]) {
+        await window.imgsvg.rebuild(moment);
+        // As large as the video is.
+        found.push(average((await window.imgsvg.pixels(1080 / (20 * 13))).data));
+      }
+      return found;
+    },
+    await page.evaluateHandle(averager),
+  );
+  // The page's own headers would not have a video on it.
+  const player = await context.newPage();
+  const found = await player.evaluate(
+    async ([base64, averages, average]) => {
+      const film = document.createElement('video');
+      film.muted = true;
+      film.src = `data:video/mp4;base64,${base64}`;
+      await new Promise((resolve, reject) => {
+        film.onloadeddata = resolve;
+        film.onerror = () => reject(new Error(film.error?.message));
+      });
+      const off = [];
+      for (const [i, time] of [0.5, 3.01, 5.4, 7.81].entries()) {
+        film.currentTime = time;
+        await new Promise((resolve) => (film.onseeked = resolve));
+        const canvas = Object.assign(document.createElement('canvas'), { width: 1080, height: 720 });
+        const context = canvas.getContext('2d', { willReadFrequently: true })!;
+        context.drawImage(film, 0, 0);
+        const [a, b] = [average(context.getImageData(0, 0, 1080, 720).data), averages[i]!];
+        off.push(a.reduce((sum, value, j) => sum + Math.abs(value - b[j]!), 0) / a.length);
+      }
+      return { size: [film.videoWidth, film.videoHeight], lasts: film.duration, off };
+    },
+    [video, wanted, await player.evaluateHandle(averager)] as const,
+  );
+  console.log(`film: ${JSON.stringify(found)}`);
+  expect(found.size).toEqual([1080, 720]);
+  expect(found.lasts).toBeCloseTo(9.6, 2);
+  for (const off of found.off) expect(off).toBeLessThan(1.5);
+});
+
+test('a video is called off, by its button and by a change', async ({ page, draw }) => {
+  await open(page, draw, 'across=60');
+  await chooseSecond(page);
+  let saved = 0;
+  page.on('download', () => saved++);
+  await button(page, 'Save video').click();
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Save video')).toBeVisible();
+  await expect(word(page)).toBeHidden();
+  await button(page, 'Save video').click();
+  await page.getByRole('slider', { name: 'Gap', exact: true }).fill('3');
+  await expect(button(page, 'Save video')).toBeVisible();
+  await drawn(page);
+  await page.waitForTimeout(500);
+  expect(saved).toBe(0);
+  await expect(word(page)).toBeHidden();
+});
+
+test('a browser that makes no video says so, and does the rest', async ({ page, draw }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'VideoEncoder'));
+  await open(page, draw);
+  await chooseSecond(page);
+  await expect(button(page, 'Save video')).toBeDisabled();
+  await expect(word(page)).toHaveText('This browser cannot make a video.');
+  await expect(button(page, 'Play')).toBeEnabled();
+});
+
+test('a clear background is said to be black in a video', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&background=none');
+  await chooseSecond(page);
+  await expect(page.locator('#clear-hint')).toBeVisible();
+  await page.getByRole('radio', { name: 'White' }).check();
+  await expect(page.locator('#clear-hint')).toBeHidden();
+});
+
+test('what moves goes on after the graphics context is lost and given back', async ({ page, draw }) => {
+  test.skip(draw === 'canvas', 'It has none to lose.');
+  await open(page, draw);
+  await chooseSecond(page);
+  await button(page, 'Play').click();
+  expect(await page.evaluate(() => window.imgsvg.loseContext(200))).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.imgsvg.lost())).toBe(false);
+  await expect(button(page, 'Stop')).toBeVisible();
+  const look = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+  const seen = await look();
+  await expect.poll(look).not.toBe(seen);
+  expect(await page.evaluate(() => window.imgsvg.renderer())).toBe('webgl');
+});
+
+for (const width of [375, 320]) {
+  test(`all of it is worked on a phone ${width} wide`, async ({ page, draw }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, draw);
+    await page.getByRole('button', { name: 'Rebuild' }).click();
+    await chooseSecond(page);
+    for (const control of await group(page).locator('button:visible, .button:visible, select, .choice label').all()) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(42);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await button(page, 'Play').click();
+    await button(page, 'Stop').click();
+  });
+}

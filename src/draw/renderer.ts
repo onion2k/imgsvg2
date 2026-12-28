@@ -17,6 +17,8 @@ export interface View {
 
 export interface Renderer {
   show(scene: Scene): void;
+  /** Puts other tiles in place of the scene's own, of the same stamps. It is quick, for tiles that are moving. */
+  move(tiles: Scene['tiles']): void;
   /** Draws the scene as it is seen from here. */
   look(view: View): void;
   dispose(): void;

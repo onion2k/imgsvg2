@@ -9,16 +9,34 @@
  */
 import { sampler, type Pixels, type Sampler } from '../core/image';
 import { layMosaic, writeSvg, type Scene } from '../core/mosaic';
+import type { MovementId } from '../core/movement';
+import { croppedLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 import { canvasRenderer } from './canvas';
+import { framing, makeFilm } from './film';
+import { pairOf, type Pair } from './pair';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
 import { webglRenderer } from './webgl';
 
 export type Kind = 'webgl' | 'canvas';
 
+/** Where the mosaic is looked at from, and when. */
+export interface Look extends View {
+  /** From 0, the first picture, which it is where this is left out, to 1, the second made from its tiles. */
+  readonly moment?: number;
+  /** How the tiles get from the one to the other. */
+  readonly movement?: MovementId;
+}
+
 /** The file of a scene, and the shape it was made with, which names the download. */
 export interface Written {
   readonly svg: string;
+  readonly shape: Settings['shape'];
+}
+
+/** A video, and the shape it was made with. */
+export interface Film {
+  readonly bytes: Uint8Array<ArrayBuffer>;
   readonly shape: Settings['shape'];
 }
 
@@ -55,9 +73,22 @@ export interface Engine {
    */
   loseContext(restoreAfter: number | undefined, done: (lost: boolean) => void): void;
   picture(pixels: Pixels): void;
-  show(settings: Settings, view: View): { tiles: number };
-  look(view: View): void;
-  svg(): Written;
+  /** The picture to make from the first one's tiles, or none. It is seen once there is a scene laid after it. */
+  second(pixels: Pixels | undefined): void;
+  show(settings: Settings, view: Look): { tiles: number };
+  look(view: Look): void;
+  /**
+   * Works at which tile goes where in the second picture, for so many milliseconds, and says whether that is done. It
+   * begins from a quick guess, and what is on show is brought up to date only once it is done.
+   */
+  finish(ms: number): boolean;
+  /** The file of the first picture or, where there is a second, of that made from its tiles. */
+  svg(rebuilt?: boolean): Written;
+  /**
+   * A video of the tiles going there and back, of the pictures and settings as they are now, whatever they become
+   * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
+   */
+  film(movement: MovementId, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Bitmap;
 }
@@ -89,10 +120,17 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   /** What was wrong with WebGL, to be said if 2D will not do either. */
   let cause: Error | undefined;
   let held: { image: Pixels; sample: Sampler } | undefined;
-  let scene: { laid: Scene; shape: Settings['shape'] } | undefined;
+  let other: Pixels | undefined;
+  /** The second picture cropped to suit the first, which is slow, and so is kept until either changes. */
+  let cropped: { like: Pixels; image: Pixels; sample: Sampler } | undefined;
+  let scene: { laid: Scene; settings: Settings; image: Pixels } | undefined;
+  /** The two pictures under the present settings, once anything but the first has been wanted. */
+  let pair: Pair | undefined;
   /** The newest view asked for, whether or not it could be drawn. */
-  let view: View | undefined;
-  let written: Written | undefined;
+  let view: Look | undefined;
+  /** What the renderer has been shown: which scene, and which of its moments. */
+  let shown: { scene: Scene; at: string } | undefined;
+  let written: { first?: Written; rebuilt?: Written } = {};
   let apart: { kind: Kind; surface: OffscreenCanvas; renderer: Renderer } | undefined;
   /** A loss asked for by a test, until it is heard of. */
   let asked: { restore: () => void; after: number | undefined; done: (lost: boolean) => void } | undefined;
@@ -115,14 +153,39 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   const drop = () => {
     discard(renderer);
     renderer = undefined;
+    shown = undefined;
     discard(apart?.renderer);
     apart = undefined;
   };
 
+  const pairNow = (): Pair => {
+    const { laid, settings, image } = present();
+    if (cropped?.like !== image) {
+      const fitted = croppedLike(other!, image);
+      cropped = { like: image, image: fitted, sample: sampler(fitted) };
+    }
+    return (pair ??= pairOf(laid, cropped, settings));
+  };
+
+  /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
+  const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
+    const { laid } = present();
+    const { movement = 'sweep' } = look;
+    const moment = other ? (look.moment ?? 0) : 0;
+    // One that has the stamps of both keeps them for the first picture too, as it comes round again and again.
+    const both = moment > 0 || (pair && had?.scene === pair.scene) ? pairNow() : undefined;
+    const now = both?.scene ?? laid;
+    const at = both ? `${moment} ${movement} ${both.version}` : '';
+    const fresh = had?.scene !== now;
+    if (fresh) to.show(now);
+    if (both && (fresh || had.at !== at)) to.move(both.at(moment, movement));
+    to.look(look);
+    return { scene: now, at };
+  };
+
   const redraw = () => {
-    if (!renderer) return;
-    if (scene) renderer.show(scene.laid);
-    if (view) renderer.look(view);
+    if (renderer && scene && view) shown = drawOn(renderer, shown, view);
+    else if (renderer && view) renderer.look(view);
   };
 
   const onLost = (event: Event) => {
@@ -142,6 +205,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     // Everything that was on the card has gone, so all of it is made again.
     attempt(() => {
       renderer = hooks.make('webgl', surface, !force);
+      shown = undefined;
       redraw();
     });
     if (state === 'drawing') hooks.drawing(kind, false);
@@ -221,6 +285,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       kind = 'canvas';
       try {
         renderer = hooks.make('canvas', surface, false);
+        shown = undefined;
         redraw();
       } catch {
         throw cause!;
@@ -236,26 +301,69 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     picture(image) {
       held = { image, sample: sampler(image) };
     },
+    second(image) {
+      other = image;
+      cropped = undefined;
+    },
     show(settings, next) {
       if (!held) throw new Error('There is no picture to draw from.');
       // Outside the attempt, since a fault here is not WebGL's and another canvas would not mend it.
       const laid = layMosaic(held.image, settings, held.sample);
-      scene = { laid, shape: settings.shape };
-      written = undefined;
+      scene = { laid, settings, image: held.image };
+      pair = undefined;
+      written = {};
       view = next;
-      attempt(() => {
-        renderer?.show(laid);
-        renderer?.look(next);
-      });
-      return { tiles: laid.tiles.length };
+      const rebuilt = other && next.moment === 1 ? pairNow().still() : undefined;
+      attempt(redraw);
+      return { tiles: (rebuilt ?? laid).tiles.length };
     },
     look(next) {
       view = next;
-      attempt(() => renderer?.look(next));
+      attempt(redraw);
     },
-    svg() {
-      const { laid, shape } = present();
-      return (written ??= { svg: writeSvg(laid), shape });
+    finish(ms) {
+      if (!other || !scene) return true;
+      const both = pairNow();
+      if (!both.finish(ms)) return false;
+      // Only where it is older: the match may have been finished for a file.
+      if (shown?.scene === both.scene) attempt(redraw);
+      return true;
+    },
+    svg(rebuilt = false) {
+      const { laid, settings } = present();
+      const { shape } = settings;
+      if (!rebuilt || !other) return (written.first ??= { svg: writeSvg(laid), shape });
+      if (written.rebuilt) return written.rebuilt;
+      const both = pairNow();
+      both.finish(Infinity);
+      return (written.rebuilt = { svg: writeSvg(both.still()), shape });
+    },
+    async film(movement, progress, stopped) {
+      const { settings } = present();
+      if (!other) throw new Error('There is no second picture to film.');
+      const both = pairNow();
+      const surface = new OffscreenCanvas(1, 1);
+      // Heard of here, or the rest of the film would be black.
+      let lost = false;
+      surface.addEventListener('webglcontextlost', () => (lost = true));
+      const by = hooks.make(state === 'drawing' ? kind : 'canvas', surface, false);
+      try {
+        const seen = framing(both.scene);
+        // The whole of the match is not much beside the film.
+        both.finish(Infinity);
+        by.show(both.scene);
+        const draw = (moment: number) => {
+          if (lost) throw new LostContext();
+          by.move(both.at(moment, movement));
+          by.look(seen);
+          return surface;
+        };
+        return { bytes: await makeFilm({ view: seen, draw, progress, stopped }), shape: settings.shape };
+      } finally {
+        discard(by);
+        // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.
+        by.lose?.();
+      }
     },
     pixels(scale) {
       const { laid } = present();
@@ -269,8 +377,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       }
       const width = Math.max(1, Math.round(laid.width * scale));
       const height = Math.max(1, Math.round(laid.height * scale));
-      apart.renderer.show(laid);
-      apart.renderer.look({ width, height, scale, x: 0, y: 0 });
+      drawOn(apart.renderer, undefined, { ...view, width, height, scale, x: 0, y: 0 });
       // Copied in this same turn: a WebGL canvas is emptied once it has been shown.
       const copy = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
       copy.drawImage(apart.surface, 0, 0);
