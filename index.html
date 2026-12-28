@@ -47,11 +47,11 @@
         </h1>
         <p class="document"><b id="picture-name">No picture yet</b> <span id="picture-size"></span></p>
         <div class="zoom" role="group" aria-label="Zoom">
-          <button id="zoom-out" type="button" aria-label="Zoom out">
+          <button data-zoom="out" type="button" aria-label="Zoom out">
             <svg class="icon"><use href="#icon-minus" /></svg>
           </button>
-          <button id="zoom-fit" type="button" aria-pressed="true">Fit</button>
-          <button id="zoom-in" type="button" aria-label="Zoom in">
+          <button data-zoom="fit" type="button" aria-pressed="true">Fit</button>
+          <button data-zoom="in" type="button" aria-label="Zoom in">
             <svg class="icon"><use href="#icon-plus" /></svg>
           </button>
         </div>
@@ -86,6 +86,15 @@
         <footer>
           <p id="status" role="status"></p>
           <p id="zoom-level"></p>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button data-zoom="out" type="button" aria-label="Zoom out">
+              <svg class="icon"><use href="#icon-minus" /></svg>
+            </button>
+            <button data-zoom="fit" type="button" aria-pressed="true">Fit</button>
+            <button data-zoom="in" type="button" aria-label="Zoom in">
+              <svg class="icon"><use href="#icon-plus" /></svg>
+            </button>
+          </div>
         </footer>
         <div class="panels" role="group" aria-label="Settings to show">
           <button type="button" data-show="shape" aria-pressed="true">Shape</button>

@@ -40,7 +40,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     that is sized and scrolled; the canvas sits still behind it.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
-  - `view.ts`: the canvas: fit, zoom and drag.
+  - `view.ts`: the canvas: fit, zoom, pinch and drag.
   - `style.css`: the design. The interface is neutral, so the only colour is the picture's; what is chosen is filled with the
     ink; one size of type, one height of control, no shadows. Every colour is a token, given for light and for dark.
 
@@ -85,7 +85,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   renderers and the file, and `smoke/draw.spec.ts` holds them together.
 - **Small tiles:** a few pixels each, where part covers add up wrongly. Look at 200 across, not only at 24.
 - **WebGL:** refused, failing once started, lost and given back, lost for good, lost while a slider moves.
-- **Phone:** 375 and 320 wide, one panel at a time, 44px targets. A desk's controls are 32px, under AAA's 44.
+- **Phone:** 375 and 320 wide, one panel at a time, 44px targets. The zoom buttons are there twice, in the header and, where it
+  is narrow, under the canvas; one set is ever on show. A desk's controls are 32px, under AAA's 44.
 
 ## Gates
 

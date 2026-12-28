@@ -24,7 +24,8 @@ const mosaic = find('mosaic', HTMLDivElement);
 const frame = find('view', HTMLDivElement);
 const status = find('status', HTMLParagraphElement);
 const drop = find('drop', HTMLDivElement);
-const zoomFit = find('zoom-fit', HTMLButtonElement);
+/** Two sets, one of them on show: in the header, or under the canvas where the screen is narrow. */
+const zoomButtons = document.querySelectorAll<HTMLButtonElement>('[data-zoom]');
 const zoomLevel = find('zoom-level', HTMLParagraphElement);
 
 const CANNOT = 'This browser cannot draw the preview, so there is nothing to download.';
@@ -41,7 +42,7 @@ let broken: string | undefined;
 const showControls = fillControls(form, change);
 let preview: Preview | undefined;
 const view = createView(frame, mosaic, (scale, fitted) => {
-  zoomFit.ariaPressed = String(fitted);
+  for (const button of zoomButtons) if (button.dataset.zoom === 'fit') button.ariaPressed = String(fitted);
   zoomLevel.textContent = `${Math.round(scale * 100)}%`;
   preview?.look();
 });
@@ -238,9 +239,12 @@ download.addEventListener('click', () => {
     () => {},
   );
 });
-zoomFit.addEventListener('click', () => view.fit());
-find('zoom-in', HTMLButtonElement).addEventListener('click', () => view.zoom(true));
-find('zoom-out', HTMLButtonElement).addEventListener('click', () => view.zoom(false));
+for (const button of zoomButtons) {
+  button.addEventListener('click', () => {
+    if (button.dataset.zoom === 'fit') view.fit();
+    else view.zoom(button.dataset.zoom === 'in');
+  });
+}
 
 // On a narrow screen one panel shows at a time; on a wide one they all do, and these buttons are not there.
 const panelButtons = form.querySelectorAll<HTMLButtonElement>('[data-show]');

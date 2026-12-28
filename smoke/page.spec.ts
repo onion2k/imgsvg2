@@ -378,6 +378,114 @@ test('a phone shows one panel at a time, with the canvas in sight and room for a
   await expect(slider(page, 'Across')).toBeHidden();
 });
 
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+  test('a phone zooms with buttons under the canvas, and a finger moves it about', async ({ page, draw }) => {
+    await open(page, draw);
+    await choosePicture(page);
+    const view = page.locator('#view');
+    const place = () => view.evaluate((element) => [element.scrollLeft, element.scrollTop]);
+    const width = async () => (await page.locator('#mosaic').boundingBox())!.width;
+    const fitted = await width();
+    const zoom = page.getByRole('group', { name: 'Zoom' });
+    await expect(zoom).toHaveCount(1);
+    for (const button of await zoom.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    for (let i = 0; i < 3; i++) await zoom.getByRole('button', { name: 'Zoom in' }).tap();
+    await expect(page.locator('#zoom-level')).toHaveText('150%');
+    await expect(zoom.getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-pressed', 'false');
+    expect(await width()).toBeGreaterThan(fitted * 2);
+
+    const [left, top] = await place();
+    const at = (await view.boundingBox())!;
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send('Input.synthesizeScrollGesture', {
+      x: at.x + 200,
+      y: at.y + 140,
+      xDistance: -60,
+      yDistance: -40,
+      gestureSourceType: 'touch',
+    });
+    const [nowLeft, nowTop] = await place();
+    expect(nowLeft! + nowTop!).toBeGreaterThan(left! + top! + 30);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+
+    await zoom.getByRole('button', { name: 'Zoom out' }).tap();
+    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    await zoom.getByRole('button', { name: 'Fit' }).tap();
+    expect(await width()).toBeCloseTo(fitted, 0);
+  });
+});
+
+test.describe('with two fingers', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+  test('a pinch zooms the picture where the fingers are, and not the page', async ({ page, draw }) => {
+    await open(page, draw);
+    await choosePicture(page);
+    const image = page.locator('#mosaic');
+    const at = (await page.locator('#view').boundingBox())!;
+    const devtools = await page.context().newCDPSession(page);
+    type Finger = [x: number, y: number];
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...fingers: Finger[]) =>
+      devtools.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: fingers.map(([x, y], id) => ({ x: at.x + x, y: at.y + y, id })),
+      });
+    /** Two fingers put down and moved, in steps, to somewhere else. */
+    const pinch = async (from: [Finger, Finger], to: [Finger, Finger]) => {
+      await touch('touchStart', from[0]);
+      await touch('touchStart', ...from);
+      for (let step = 1; step <= 8; step++) {
+        const [a, b] = from.map((f, i) => f.map((v, axis) => v + ((to[i]![axis]! - v) * step) / 8) as Finger);
+        await touch('touchMove', a!, b!);
+      }
+    };
+    /** Where in the picture a place on the canvas is, 0 to 1 each way. */
+    const under = async ([x, y]: Finger) => {
+      const box = (await image.boundingBox())!;
+      return [(at.x + x - box.x) / box.width, (at.y + y - box.y) / box.height] as const;
+    };
+    const width = async () => (await image.boundingBox())!.width;
+
+    const fitted = await width();
+    await pinch([[160, 140], [210, 140]], [[85, 140], [285, 140]]); // prettier-ignore
+    await touch('touchEnd');
+    expect((await width()) / fitted).toBeCloseTo(4, 1);
+    await expect(page.locator('footer').getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-pressed', 'false');
+
+    // Moved as well as spread: what was between the fingers is still between them.
+    const [u, v] = await under([150, 120]);
+    await pinch([[100, 120], [200, 120]], [[110, 160], [230, 160]]); // prettier-ignore
+    const [nowU, nowV] = await under([170, 160]);
+    expect(nowU).toBeCloseTo(u, 2);
+    expect(nowV).toBeCloseTo(v, 2);
+    expect((await width()) / fitted).toBeCloseTo(4.8, 1);
+
+    // One finger lifted: the other goes on moving the picture, which does not jump.
+    const before = (await image.boundingBox())!;
+    await devtools.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      // The one that is lifted, not those still down.
+      touchPoints: [{ x: at.x + 230, y: at.y + 160, id: 1 }],
+    });
+    await touch('touchMove', [100, 150]);
+    await touch('touchMove', [90, 140]);
+    const after = (await image.boundingBox())!;
+    expect([after.x - before.x, after.y - before.y, after.width - before.width].map(Math.round)).toEqual([-20, -20, 0]);
+    await touch('touchEnd');
+
+    // Closed up as far as it goes, it stops at the least, and the page itself never moved.
+    for (let i = 0; i < 2; i++) {
+      await pinch([[20, 140], [350, 140]], [[180, 140], [184, 140]]); // prettier-ignore
+      await touch('touchEnd');
+    }
+    await expect(page.locator('#zoom-level')).toHaveText('5%');
+    expect(await page.evaluate(() => [visualViewport!.scale, scrollX, scrollY])).toEqual([1, 0, 0]);
+  });
+});
+
 for (const [name, width, height] of [
   ['a desk', 1280, 800],
   ['a small window', 840, 600],

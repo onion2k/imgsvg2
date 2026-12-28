@@ -468,6 +468,8 @@ input[type='range']::-moz-range-thumb {
   overflow: auto;
   /* Dragging the canvas about would otherwise select the words round it. */
   user-select: none;
+  /* One finger scrolls; two are the canvas's own, and would otherwise zoom the page. */
+  touch-action: pan-x pan-y;
 }
 
 .view[data-fit] {
@@ -538,8 +540,14 @@ footer {
   color: var(--soft);
 }
 
-#status span + span {
-  margin-left: 12px;
+footer .zoom {
+  display: none;
+}
+
+/* Each is kept whole where the line has to be broken. */
+#status span {
+  display: inline-block;
+  margin-right: 12px;
 }
 
 /* Turned inside out, and said in words: a problem is not told by a colour. */
@@ -626,7 +634,7 @@ footer:has(.problem) {
 
 @media (max-width: 52rem) {
   html {
-    scroll-padding-top: 23rem;
+    scroll-padding-top: 24.5rem;
   }
 
   body {
@@ -649,8 +657,45 @@ footer:has(.problem) {
   }
 
   .document,
-  .zoom {
+  header .zoom {
     display: none;
+  }
+
+  footer {
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 0 12px;
+  }
+
+  #status {
+    flex: 1;
+    padding: 4px 0;
+  }
+
+  footer .zoom {
+    display: flex;
+    align-self: stretch;
+    gap: 0;
+  }
+
+  /* In the strip's own colours, which a problem turns inside out. */
+  footer .zoom button {
+    height: auto;
+    min-height: var(--control);
+    padding: 0;
+    border-width: 0 0 0 1px;
+    border-color: var(--line);
+    border-radius: 0;
+    color: inherit;
+  }
+
+  footer:has(.problem) .zoom button:hover {
+    background: transparent;
+  }
+
+  footer .zoom button:focus-visible {
+    outline-color: currentColor;
+    outline-offset: -3px;
   }
 
   .wide {
@@ -733,6 +778,13 @@ footer:has(.problem) {
   .field input,
   .row > :is(select, input[type='text']) {
     font-size: 1rem;
+  }
+}
+
+/* No room for the tiles, their size and the zoom's on two lines. */
+@media (max-width: 22rem) {
+  #zoom-level {
+    display: none;
   }
 }
 

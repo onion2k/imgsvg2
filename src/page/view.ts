@@ -52,19 +52,29 @@ export function createView(
     onChange(scale, fitted);
   };
 
+  /** What part of the picture is at a point of the window, 0 to 1 each way. */
+  const partAt = (x: number, y: number) => {
+    const box = image.getBoundingClientRect();
+    return { u: (x - box.left) / box.width, v: (y - box.top) / box.height };
+  };
+
+  /** Zooms, and scrolls so that a part of the picture is at a point of the window, as near as the edges allow. */
+  const hold = ({ u, v }: { u: number; v: number }, x: number, y: number, wanted: number) => {
+    fitted = false;
+    scale = wanted;
+    place();
+    const box = image.getBoundingClientRect();
+    frame.scrollLeft += box.left + u * box.width - x;
+    frame.scrollTop += box.top + v * box.height - y;
+  };
+
   /** Zooms about a point of the window, so that what is under it stays there. */
   const zoomTo = (wanted: number, x?: number, y?: number) => {
     const box = frame.getBoundingClientRect();
     const [px, py] = [x ?? box.left + box.width / 2, y ?? box.top + box.height / 2];
-    const before = image.getBoundingClientRect();
-    const [u, v] = [(px - before.left) / before.width, (py - before.top) / before.height];
-    fitted = false;
-    scale = wanted;
-    place();
-    const after = image.getBoundingClientRect();
-    frame.scrollLeft += after.left + u * after.width - px;
-    frame.scrollTop += after.top + v * after.height - py;
+    hold(partAt(px, py), px, py, wanted);
   };
+  const within = (wanted: number) => Math.min(mostZoom(size), Math.max(STEPS[0]!, wanted));
 
   const step = (inward: boolean) => zoomTo(nextZoom(scale, inward, mostZoom(size)));
   const fit = () => {
@@ -83,7 +93,7 @@ export function createView(
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       const by = Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) / 100);
-      zoomTo(Math.min(mostZoom(size), Math.max(STEPS[0]!, scale * by)), event.clientX, event.clientY);
+      zoomTo(within(scale * by), event.clientX, event.clientY);
     },
     { passive: false },
   );
@@ -95,6 +105,40 @@ export function createView(
     else return;
     event.preventDefault();
   });
+
+  // One finger scrolls by itself. Two hold on to the picture where they were put down, and so does the one left when
+  // the other is lifted. It is worked from where they began, not from move to move, or rounding would let it slip.
+  const spread = (touches: TouchList) => {
+    const [a, b = a] = [...touches];
+    return {
+      x: (a!.clientX + b!.clientX) / 2,
+      y: (a!.clientY + b!.clientY) / 2,
+      // Fingers all but touching would make any move a great one.
+      apart: b === a ? 1 : Math.max(10, Math.hypot(a!.clientX - b!.clientX, a!.clientY - b!.clientY)),
+    };
+  };
+  let pinch: { part: { u: number; v: number }; apart: number; scale: number } | undefined;
+  const takeHold = (event: TouchEvent) => {
+    if (event.touches.length === 0) pinch = undefined;
+    if (event.touches.length < (pinch ? 1 : 2)) return;
+    if (event.cancelable) event.preventDefault();
+    const { x, y, apart } = spread(event.touches);
+    pinch = { part: partAt(x, y), apart, scale };
+  };
+  for (const name of ['touchstart', 'touchend', 'touchcancel'] as const) {
+    frame.addEventListener(name, takeHold, { passive: false });
+  }
+  frame.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!pinch) return;
+      if (event.cancelable) event.preventDefault();
+      const { x, y, apart } = spread(event.touches);
+      hold(pinch.part, x, y, within((pinch.scale * apart) / pinch.apart));
+    },
+    { passive: false },
+  );
+
   // A finger already scrolls; this is for a mouse.
   frame.addEventListener('pointerdown', (event) => {
     if (fitted || event.pointerType !== 'mouse' || event.button !== 0) return;

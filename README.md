@@ -6,9 +6,11 @@ Turns a picture into an SVG of tiled, coloured shapes, in the browser. A new ver
     npm install
     npm run dev
 
-Pick a shape, set the size, gap, scaling, colour variance and background, choose or drop a picture, and download the SVG,
-in any order: until there is a picture, the settings are shown in grey. The canvas zooms with its buttons, a pinch, ctrl and
-the wheel, or `+`, `-` and `0`, and is dragged about. The page is light or dark as the system is. The settings are kept in the address, so a link or a reload brings them back. The picture never leaves the browser.
+Pick a shape, set the size, gap, scaling, colour variance and background, choose or drop a picture, and download the
+SVG, in any order: until there is a picture, the settings are shown in grey. The canvas zooms with its buttons, a
+pinch on a trackpad or a touch screen, ctrl and the wheel, or `+`, `-` and `0`, and is dragged about. The page is
+light or dark as the system is. The settings are kept in the address, so a link or a reload brings them back. The
+picture never leaves the browser.
 
 The preview is drawn by WebGL2 in a worker, or by a 2D canvas where there is no WebGL2, so the controls stay quick with
 30,000 tiles. The SVG is written only to be downloaded and to say its size. It needs a browser with `OffscreenCanvas`:
