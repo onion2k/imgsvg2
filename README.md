@@ -14,6 +14,8 @@ The preview is drawn by WebGL2 in a worker, or by a 2D canvas where there is no 
 30,000 tiles. The SVG is written only to be downloaded and to say its size. It needs a browser with `OffscreenCanvas`:
 Safari 16.4 or later, or any recent Chrome, Edge or Firefox.
 
+It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml` says.
+
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,

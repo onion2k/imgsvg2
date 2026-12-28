@@ -44,6 +44,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `style.css`: the design. The interface is neutral, so the only colour is the picture's; what is chosen is filled with the
     ink; one size of type, one height of control, no shadows. Every colour is a token, given for light and for dark.
 
+- `netlify.toml` is how it is built and served at https://imgsvg.ooer.com: every push to `main` goes live. It holds the
+  security headers, and `vite.config.ts` reads them from it, so the browser tests run under the live ones. They refuse
+  inline scripts and styles, `data:` pictures and every connection; what needs one is changed before they are loosened.
+- `404.html` is the page for an address with nothing at it. `public/share.png` is the picture a shared link shows.
+
 ## Model features
 
 - **A pattern:** `crossTiling` for one made of polygons, `fansTiling` for one with curves. A tile has an area of 1. Add it

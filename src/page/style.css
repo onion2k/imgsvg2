@@ -569,9 +569,35 @@ footer:has(.problem) {
   pointer-events: none;
 }
 
+/* The page for an address with nothing at it. */
+
+.missing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.missing h1 {
+  width: auto;
+}
+
+.missing p {
+  color: var(--soft);
+}
+
+.missing a {
+  text-decoration: none;
+}
+
 /* Focus */
 
-:is(button, select, input, .view):focus-visible,
+:is(button, select, input, .view, a):focus-visible,
 :is(.button, .choice label, .shapes label):has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;

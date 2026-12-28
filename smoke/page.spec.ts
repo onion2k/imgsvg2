@@ -482,7 +482,8 @@ async function againstFile(page: Page): Promise<Apart> {
       const [a, b] = await Promise.all(
         shots.map(async (shot) => {
           const image = new Image();
-          image.src = `data:image/png;base64,${shot}`;
+          // A blob, since the page's own headers let in no data: address.
+          image.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))]));
           await image.decode();
           const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
           const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -872,7 +873,8 @@ for (const [name, width, height] of [
     const shot = (await page.locator('#view').screenshot()).toString('base64');
     const found = await page.evaluate(async (data) => {
       const image = new Image();
-      image.src = `data:image/png;base64,${data}`;
+      // A blob, since the page's own headers let in no data: address.
+      image.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
       await image.decode();
       const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
       const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -1155,3 +1157,59 @@ for (const [name, args, wanted, card] of [
     }
   });
 }
+
+test("the live site's own headers are the ones tested under, and nothing outside is asked for", async ({ page }) => {
+  const outside: string[] = [];
+  page.on('request', (request) => {
+    if (/^http/.test(request.url()) && new URL(request.url()).hostname !== 'localhost') outside.push(request.url());
+  });
+  const response = await page.goto('/');
+  expect(response!.headers()['content-security-policy']).toContain("default-src 'none'; script-src 'self';");
+  await choosePicture(page);
+  const refused = await page.evaluate(() => fetch('/favicon.svg').then(() => false, () => true)); // prettier-ignore
+  expect(refused).toBe(true);
+  expect(outside).toEqual([]);
+  // The browser says so when it refuses, which is what was wanted here and nowhere else.
+  expect(problems.every((problem) => problem.includes('Content Security Policy') || problem.includes('Fetch API'))).toBe(true); // prettier-ignore
+  problems.length = 0;
+});
+
+test('an address with nothing at it says so, however deep, and leads back', async ({ page }) => {
+  const missing = await (await page.request.get('/404.html')).text();
+  await page.route('**/some/where/deep', (route) => route.fulfill({ contentType: 'text/html', body: missing }));
+  await page.goto('/some/where/deep');
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  expect(await page.evaluate(() => document.fonts.ready.then((fonts) => [...fonts].some((f) => f.status === 'loaded')))).toBe(true); // prettier-ignore
+  const link = page.getByRole('link', { name: 'Open imgsvg' });
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  await link.click();
+  await expect(page.getByRole('radio', { name: 'Hexagon' })).toBeVisible();
+});
+
+test('what a shared link shows is there', async ({ page }) => {
+  await page.goto('/');
+  const image = await page.locator('meta[property="og:image"]').getAttribute('content');
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  for (const path of [new URL(image!).pathname, touch!, '/robots.txt', '/favicon.svg']) {
+    const response = await page.request.get(path);
+    expect(response.headers()['content-type'], path).toMatch(/^(image|text\/plain)/);
+  }
+});
+
+test('an SVG with styles and a picture inside it is read whole, for all that the headers refuse', async ({ page }) => {
+  await page.goto('/#across=20&size=10&gap=0&variance=0&shape=square');
+  const inner = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 10, height: 10 });
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#ff0000';
+    context.fillRect(0, 0, 10, 10);
+    return canvas.toDataURL('image/png');
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><style>rect{fill:#0000ff}</style>
+    <rect width="200" height="100"/><image href="${inner}" width="100" height="100" preserveAspectRatio="none"/></svg>`;
+  await page
+    .getByLabel('Choose a picture')
+    .setInputFiles({ name: 'whole.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await expect(page.getByText('whole.svg', { exact: true })).toBeVisible();
+  await expect.poll(() => painted(page, [[0.25, 0.5], [0.75, 0.5]])).toEqual([[255, 0, 0, 255], [0, 0, 255, 255]]); // prettier-ignore
+});
