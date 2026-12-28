@@ -2,7 +2,9 @@
  * What the user can choose, its limits, and how it is written in a link. This is the only shape that outlives the page,
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
+import { FLOWS, type Flow } from './flow';
 import { CORNERS, type Corners } from './hilbert';
+import type { JitterOptions } from './jitter';
 import { DIRECTIONS, type Direction } from './paint';
 import { TABS, type Tabs } from './puzzle';
 import { SHAPE_IDS, SHAPES, type ShapeId, type ShapeOptions } from './shapes';
@@ -19,7 +21,7 @@ export type Scaling = keyof typeof SCALINGS;
 export const BACKGROUNDS = { black: 'Black', grey: 'Grey', white: 'White', none: 'None' } as const;
 export type Background = keyof typeof BACKGROUNDS;
 
-export interface Settings extends ShapeOptions {
+export interface Settings extends ShapeOptions, JitterOptions {
   shape: ShapeId;
   /** Tiles across the picture. */
   across: number;
@@ -31,7 +33,9 @@ export interface Settings extends ShapeOptions {
   variance: number;
   scaling: Scaling;
   background: Background;
-  /** What the random shades and sizes grow from. */
+  /** Which way the tiles lie. */
+  flow: Flow;
+  /** What the random shades, sizes and strays grow from. */
   seed: number;
 }
 
@@ -52,6 +56,10 @@ export const DEFAULTS: Readonly<Settings> = {
   thickness: 60,
   direction: 'around',
   stroke: 6,
+  scatter: 0,
+  twist: 0,
+  shrink: 0,
+  flow: 'none',
 };
 
 export const LIMITS = {
@@ -64,6 +72,10 @@ export const LIMITS = {
   tabsize: { min: 9, max: 14 },
   thickness: { min: 10, max: 90 },
   stroke: { min: 2, max: 8 },
+  scatter: { min: 0, max: 100 },
+  twist: { min: 0, max: 180 },
+  // Past this, too little of the picture is left to make out.
+  shrink: { min: 0, max: 70 },
 } as const;
 
 /** The most text kept, so that a link stays one that can be sent. */
@@ -102,16 +114,27 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     thickness: number('thickness'),
     direction: choice('direction', Object.keys(DIRECTIONS) as Direction[], DEFAULTS.direction),
     stroke: number('stroke'),
+    scatter: number('scatter'),
+    twist: number('twist'),
+    shrink: number('shrink'),
+    flow: choice('flow', Object.keys(FLOWS) as Flow[], DEFAULTS.flow),
   };
 }
 
-const OPTION_KEYS: readonly string[] = SHAPE_IDS.flatMap((id) => SHAPES[id].options);
+/** Left out of a link at their defaults: another shape's options, and settings that came after links were given out. */
+const QUIET_KEYS: readonly string[] = [
+  ...SHAPE_IDS.flatMap((id) => SHAPES[id].options),
+  'scatter',
+  'twist',
+  'shrink',
+  'flow',
+];
 
 export function toLink(settings: Settings): string {
-  // Another shape's option is left out while it is at its default, to keep the link short and lose nothing.
+  // To keep the link short, and lose nothing.
   const own: readonly string[] = SHAPES[settings.shape].options;
   const told = Object.entries(settings).filter(
-    ([key, value]) => !OPTION_KEYS.includes(key) || own.includes(key) || value !== DEFAULTS[key as keyof Settings],
+    ([key, value]) => !QUIET_KEYS.includes(key) || own.includes(key) || value !== DEFAULTS[key as keyof Settings],
   );
   return new URLSearchParams(told.map(([key, value]) => [key, String(value)])).toString();
 }

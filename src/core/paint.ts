@@ -26,9 +26,12 @@ export function strokeStamp(length: number): Stamp {
   };
 }
 
-/** Which way a stroke at (x, y) lies, in degrees clockwise from level, in a picture whose middle is given. */
+/**
+ * Which way a stroke at (x, y) lies, in degrees clockwise from level, in a picture whose middle is given. In a flow it
+ * lies level but for a little chance, and the flow turns it.
+ */
 export function strokeAngle(
-  direction: Direction,
+  direction: Direction | 'flow',
   x: number,
   y: number,
   middle: { x: number; y: number },
@@ -37,6 +40,8 @@ export function strokeAngle(
   // Always drawn, so that each stroke uses as much chance whichever way it is told to lie.
   const luck = random() - 0.5;
   switch (direction) {
+    case 'flow':
+      return luck * 20;
     case 'around':
       return (Math.atan2(y - middle.y, x - middle.x) * 180) / Math.PI + 90 + luck * 20;
     case 'slant':

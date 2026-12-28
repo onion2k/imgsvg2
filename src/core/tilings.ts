@@ -374,33 +374,78 @@ export interface Placed extends Point {
   readonly turn?: number;
 }
 
+/** The furthest a tile may be moved from its place, across and down, in tiles. */
+const FURTHEST = 1;
+
 /**
  * Every tile that could show in a width by height rectangle whose corner is at the origin, `grown` times its size.
  * Nothing here depends on the shape: for each step down, it works out how far along the row can matter.
+ *
+ * Where tiles stray from their places, those that could stray into sight are added after the rest. The first are the
+ * same tiles in the same order either way, since each takes its shade from the seed in turn.
  */
-export function cover(tiling: Tiling, width: number, height: number, grown = 1): Placed[] {
+export function cover(tiling: Tiling, width: number, height: number, grown = 1, strays = false): Placed[] {
   const [a, b] = tiling.steps;
-  const determinant = a.x * b.y - a.y * b.x;
   const placed: Placed[] = [];
-  tiling.tiles.forEach(({ at, box }, tile) => {
-    // A tile that only touches the edge does not show; the sliver keeps rounding from letting it in.
-    const sliver = 1e-9;
-    const left = sliver - box.right * grown - at.x;
-    const right = width - sliver - box.left * grown - at.x;
-    const top = sliver - box.bottom * grown - at.y;
-    const bottom = height - sliver - box.top * grown - at.y;
-    const rows = [point(left, top), point(right, top), point(left, bottom), point(right, bottom)].map(
-      (p) => (a.x * p.y - a.y * p.x) / determinant,
-    );
-    for (let row = Math.ceil(Math.min(...rows)); row <= Math.max(...rows); row++) {
-      const [x0, x1] = span(a.x, row * b.x, left, right);
-      const [y0, y1] = span(a.y, row * b.y, top, bottom);
-      for (let i = Math.ceil(Math.max(x0, y0)); i <= Math.min(x1, y1); i++) {
-        placed.push({ x: at.x + i * a.x + row * b.x, y: at.y + i * a.y + row * b.y, tile });
+  const put = ({ at }: Tile, tile: number, row: number, from: number, to: number) => {
+    for (let i = Math.ceil(from); i <= to; i++) {
+      placed.push({ x: at.x + i * a.x + row * b.x, y: at.y + i * a.y + row * b.y, tile });
+    }
+  };
+  const shown = tiling.tiles.map(({ at, box }) => rowsIn(tiling, at, scaled(box, grown), width, height));
+  tiling.tiles.forEach((it, tile) => {
+    const { first, last, along } = shown[tile]!;
+    for (let row = first; row <= last; row++) put(it, tile, row, ...along(row));
+  });
+  if (!strays) return placed;
+  tiling.tiles.forEach((it, tile) => {
+    const { box, at } = it;
+    // As far as it goes whichever way it is turned.
+    const reach = grown * Math.hypot(Math.max(-box.left, box.right), Math.max(-box.top, box.bottom)) + FURTHEST;
+    const wide = rowsIn(tiling, at, { left: -reach, right: reach, top: -reach, bottom: reach }, width, height);
+    const inner = shown[tile]!;
+    for (let row = wide.first; row <= wide.last; row++) {
+      const [from, to] = wide.along(row);
+      const [low, high] = row < inner.first || row > inner.last ? [Infinity, -Infinity] : inner.along(row);
+      if (Math.ceil(low) > high) {
+        put(it, tile, row, from, to);
+        continue;
       }
+      put(it, tile, row, from, Math.ceil(low) - 1);
+      put(it, tile, row, Math.floor(high) + 1, to);
     }
   });
   return placed;
+}
+
+const scaled = ({ left, right, top, bottom }: Box, by: number): Box => ({
+  left: left * by,
+  right: right * by,
+  top: top * by,
+  bottom: bottom * by,
+});
+
+/** Which rows of a tile, and how far along each, put this box about its centre in the rectangle. */
+function rowsIn({ steps: [a, b] }: Tiling, at: Point, box: Box, width: number, height: number) {
+  const determinant = a.x * b.y - a.y * b.x;
+  // A tile that only touches the edge does not show; the sliver keeps rounding from letting it in.
+  const sliver = 1e-9;
+  const left = sliver - box.right - at.x;
+  const right = width - sliver - box.left - at.x;
+  const top = sliver - box.bottom - at.y;
+  const bottom = height - sliver - box.top - at.y;
+  const rows = [point(left, top), point(right, top), point(left, bottom), point(right, bottom)].map(
+    (p) => (a.x * p.y - a.y * p.x) / determinant,
+  );
+  return {
+    first: Math.ceil(Math.min(...rows)),
+    last: Math.max(...rows),
+    along: (row: number): [number, number] => {
+      const [x0, x1] = span(a.x, row * b.x, left, right);
+      const [y0, y1] = span(a.y, row * b.y, top, bottom);
+      return [Math.max(x0, y0), Math.min(x1, y1)];
+    },
+  };
 }
 
 /** The range of i for which i * step + offset lies between low and high. */

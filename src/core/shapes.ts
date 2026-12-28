@@ -39,6 +39,10 @@ export interface Space extends ShapeOptions {
   readonly inward: number;
   /** The most any tile will be scaled by. */
   readonly grown: number;
+  /** Whether tiles will be moved or turned from where they are put, so that more are wanted round the edge. */
+  readonly strays: boolean;
+  /** Whether a flow will turn the tiles, for a shape that has a direction of its own to give up. */
+  readonly flowing: boolean;
   /** Pixels to a tile. */
   readonly pitch: number;
   readonly seed: number;
@@ -61,6 +65,8 @@ export interface Shape {
   readonly description: string;
   /** Whether tiles with no gap meet along their whole edges. */
   readonly tessellates: boolean;
+  /** For a shape that would come apart if its tiles were moved or turned: they are left where they are put. */
+  readonly joined?: true;
   readonly options: readonly (keyof ShapeOptions)[];
   /** Options its button is drawn with, where the usual ones cannot be made out in one colour. */
   readonly swatch?: Partial<ShapeOptions>;
@@ -80,9 +86,9 @@ function repeated(tiling: Tiling): Shape {
     description,
     tessellates,
     options: [],
-    layOut: ({ across, down, inward, grown, pitch }) => ({
+    layOut: ({ across, down, inward, grown, strays, pitch }) => ({
       stamps: tiles.map((tile) => pathStamp(tile.outline(inward), pitch)),
-      placed: cover(tiling, across, down, grown),
+      placed: cover(tiling, across, down, grown, strays),
     }),
   };
 }
@@ -149,6 +155,7 @@ const hilbert: Shape = {
   name: 'Hilbert',
   description: 'One unbroken line that visits every part of the picture.',
   tessellates: false,
+  joined: true,
   options: ['corners', 'thickness'],
   layOut: ({ across, down, inward, pitch, corners, thickness }) => {
     const grid = wholeGrid(across, down, 1, 1, 2);
@@ -185,17 +192,20 @@ const paint: Shape = {
   tessellates: false,
   options: ['direction', 'stroke'],
   swatch: { direction: 'slant', stroke: 2 },
-  layOut: ({ across, down, inward, pitch, direction, stroke, seed }) => {
+  layOut: ({ across, down, inward, pitch, direction, stroke, flowing, seed }) => {
     const grid = wholeGrid(across, down, 1, 1);
     const random = seeded(seed);
     const middle = { x: across / 2, y: down / 2 };
     const strokes: Placed[] = [];
+    // How much of its cell a stroke may be put down in. Where a flow bends, strokes fan out, and ones as loosely placed
+    // as the rest would leave slits of bare canvas between them.
+    const stray = flowing ? 0.4 : 0.8;
     // One row more on every side, so that the canvas is covered up to its edges.
     for (let row = -1; row <= grid.rows; row++) {
       for (let column = -1; column <= grid.columns; column++) {
-        const x = (column + 0.1 + 0.8 * random()) * grid.width;
-        const y = (row + 0.1 + 0.8 * random()) * grid.height;
-        strokes.push({ x, y, tile: 0, turn: strokeAngle(direction, x, y, middle, random) });
+        const x = (column + 0.5 + stray * (random() - 0.5)) * grid.width;
+        const y = (row + 0.5 + stray * (random() - 0.5)) * grid.height;
+        strokes.push({ x, y, tile: 0, turn: strokeAngle(flowing ? 'flow' : direction, x, y, middle, random) });
       }
     }
     const length = stroke * pitch * (1 - 2 * inward);

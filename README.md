@@ -6,7 +6,7 @@ Turns a picture into an SVG of tiled, coloured shapes, in the browser. A new ver
     npm install
     npm run dev
 
-Pick a shape, set the size, gap, scaling, colour variance and background, choose or drop a picture, and download the
+Pick a shape, set the size, gap, scaling, flow, colour variance, background and randomness, choose or drop a picture, and download the
 SVG, in any order: until there is a picture, the settings are shown in grey. The canvas zooms with its buttons, a
 pinch on a trackpad or a touch screen, ctrl and the wheel, or `+`, `-` and `0`, and is dragged about. The page is
 light or dark as the system is. The settings are kept in the address, so a link or a reload brings them back. The
@@ -28,6 +28,15 @@ SVG are text in a common fixed-width font, not outlines, so they look a little d
 
 Hilbert is one unbroken line through the whole picture, whatever its proportions, with a choice of corners and thickness.
 Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, with a choice of direction and length.
+
+## Loose tiles
+
+Tiles need not sit exactly on their pattern. Position, Turn and Shrink let each stray by chance, up to as far as is set, and
+Shuffle has them stray another way. Flow turns them all to lie along something: the edges in the picture, a swirl round
+its middle, or waves drawn from the seed. A tile takes the colour of where it lands, so the picture stays as it was.
+
+Hilbert only shrinks, as its line would come apart. In paint, the flow takes the place of the direction. Tiles that turn no
+longer fit together, so the background shows between them.
 
 ## What is different from the first version
 

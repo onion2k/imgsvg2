@@ -224,6 +224,112 @@ test('Hilbert and paint each show and use their own options', async ({ page, dra
   await expect(page).toHaveURL(/direction=random&stroke=8/);
 });
 
+const menu = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
+
+test('tiles are loosened with their sliders, boxes and the keyboard, and a reload keeps it', async ({ page, draw }) => {
+  await open(page, draw, 'shape=square&across=20');
+  await choosePicture(page);
+  let before = await source(page);
+  const changed = async () => {
+    await expect.poll(() => source(page)).not.toBe(before);
+    before = await source(page);
+  };
+  expect(before).not.toContain('rotate');
+  await slider(page, 'Position').fill('30');
+  await changed();
+  await box(page, 'Turn, as a number').fill('45');
+  await changed();
+  expect(before).toContain('rotate(');
+  await slider(page, 'Shrink').focus();
+  await page.keyboard.press('ArrowRight');
+  await changed();
+  expect(before).toContain('scale(');
+  await menu(page, 'Flow').selectOption('Contours');
+  await changed();
+  await expect(page).toHaveURL(/scatter=30&twist=45&shrink=1&flow=contours/);
+  // What the controls say, the core itself makes of the same link and picture.
+  const link = new URL(page.url()).hash;
+  expect(makeMosaic(halves(), fromLink(link)).svg).toBe(before);
+  await page.getByRole('button', { name: 'Shuffle' }).click();
+  await changed();
+  await page.reload();
+  await expect(slider(page, 'Position')).toHaveValue('30');
+  await expect(slider(page, 'Turn')).toHaveValue('45');
+  await expect(menu(page, 'Flow')).toHaveValue('contours');
+  await box(page, 'Shrink, as a number').fill('99');
+  await expect(slider(page, 'Shrink')).toHaveValue('70');
+});
+
+test('a joined line cannot be loosened but for its thickness, and says why', async ({ page, draw }) => {
+  await open(page, draw, 'shape=square&across=20&scatter=30&twist=40&flow=waves');
+  const held = [slider(page, 'Position'), box(page, 'Position'), slider(page, 'Turn'), box(page, 'Turn'), menu(page, 'Flow')]; // prettier-ignore
+  const hints = page.getByText('Hilbert is one line');
+  for (const control of held) await expect(control).toBeEnabled();
+  await expect(hints).toHaveCount(2);
+  for (const hint of await hints.all()) await expect(hint).toBeHidden();
+  await page.getByRole('radio', { name: 'Hilbert' }).check();
+  for (const control of held) await expect(control).toBeDisabled();
+  for (const hint of await hints.all()) await expect(hint).toBeVisible();
+  await drawn(page);
+  const before = await source(page);
+  expect(before).not.toContain('rotate');
+  await slider(page, 'Shrink').fill('60');
+  await expect.poll(() => source(page)).not.toBe(before);
+  // They are only set aside.
+  await page.locator('#shapes').getByRole('radio', { name: 'Square' }).check();
+  for (const control of held) await expect(control).toBeEnabled();
+  await expect(slider(page, 'Position')).toHaveValue('30');
+  await expect.poll(() => source(page)).toContain('rotate');
+});
+
+test('a flow takes the place of the direction of the paint', async ({ page, draw }) => {
+  await open(page, draw, 'shape=paint&across=20&direction=slant');
+  await expect(menu(page, 'Direction')).toBeEnabled();
+  await expect(page.getByText('The flow sets the direction')).toBeHidden();
+  const before = await source(page);
+  await menu(page, 'Flow').selectOption('Swirl');
+  await expect.poll(() => source(page)).not.toBe(before);
+  await expect(menu(page, 'Direction')).toBeDisabled();
+  await expect(page.getByText('The flow sets the direction')).toBeVisible();
+  await menu(page, 'Flow').selectOption('None');
+  await expect(menu(page, 'Direction')).toBeEnabled();
+  await expect(menu(page, 'Direction')).toHaveValue('slant');
+  await expect.poll(() => source(page)).toBe(before);
+});
+
+test('strokes in a flow leave no slits of bare canvas between them', async ({ page, draw }) => {
+  for (const flow of ['contours', 'waves']) {
+    // On the grey picture, no part of which is near to the black behind it.
+    await open(page, draw, `shape=paint&across=60&flow=${flow}&background=black`);
+    const bare = await page.evaluate(async () => {
+      const { data } = await window.imgsvg.pixels(1);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! < 30) dark++;
+      return dark / (data.length / 4);
+    });
+    // As loosely placed as strokes are without a flow, some 0.00015 of it is.
+    expect(bare, flow).toBeLessThan(0.00006);
+  }
+});
+
+for (const width of [375, 320]) {
+  test(`tiles are loosened on a phone ${width} wide`, async ({ page, draw }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await open(page, draw, 'shape=hilbert&across=20');
+    await page.getByRole('button', { name: 'Layout' }).click();
+    await slider(page, 'Shrink').scrollIntoViewIfNeeded();
+    await slider(page, 'Shrink').fill('50');
+    await menu(page, 'Flow').scrollIntoViewIfNeeded();
+    await expect(menu(page, 'Flow')).toBeInViewport({ ratio: 1 });
+    await expect(menu(page, 'Flow')).toBeDisabled();
+    for (const name of ['Position', 'Turn', 'Shrink']) {
+      const { height } = (await box(page, name).locator('..').boundingBox())!;
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page).toHaveURL(/shrink=50/);
+  });
+}
+
 test('a brush stroke is laid about its own middle', async ({ page, draw }) => {
   await open(page, draw, 'shape=paint&across=4&size=20&gap=0&seed=3');
   const off = await page.evaluate(async () => {

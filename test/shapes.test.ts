@@ -15,6 +15,8 @@ const space = (some: Partial<Space>): Space => ({
   down: 5,
   inward: 0,
   grown: 1,
+  strays: false,
+  flowing: false,
   pitch: PITCH,
   ...some,
 });

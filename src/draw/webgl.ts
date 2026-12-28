@@ -64,8 +64,9 @@ void main() {
   float c = cos(turnScale.x), n = sin(turnScale.x);
   vec2 q = (vec2(c * p.x - n * p.y, n * p.x + c * p.y) + at) * view.x + view.yz;
   // The file's letters stand on whole pixels of the canvas, of which "times" of these make one, so they are moved to
-  // stand on the same ones.
-  if (what.z > 0.5) {
+  // stand on the same ones. A turned letter stands where it falls. One turned by less than the file writes, which is a
+  // tenth of a degree, is upright there.
+  if (what.z > 0.5 && abs(turnScale.x) < radians(0.05)) {
     float base = at.y * view.x + view.z + ceil(what.w * turnScale.y * view.x / times * 64.0) / 64.0 * times;
     q.y += floor(base / times + 0.5) * times - base;
   }

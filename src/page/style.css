@@ -200,7 +200,8 @@ legend + * {
   min-height: var(--control);
 }
 
-.row + .row {
+/* Not only the row straight after: a hint may stand between two, shown or not. */
+.row ~ .row {
   margin-top: 8px;
 }
 
@@ -252,6 +253,27 @@ legend + * {
   background: var(--field);
   color: var(--ink);
   font: inherit;
+}
+
+/* Set aside: shown as a button that cannot be pressed is, with what it was left at still to be read. */
+.row > select:disabled,
+.field:has(:disabled) {
+  border-style: dashed;
+  background: transparent;
+  color: var(--soft);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.field input:disabled {
+  color: var(--soft);
+  cursor: not-allowed;
+  -webkit-text-fill-color: currentcolor;
+}
+
+input[type='range']:disabled {
+  --ink: var(--edge);
+  cursor: not-allowed;
 }
 
 /* A menu's arrow, drawn here so that it sits where a field's unit does. */

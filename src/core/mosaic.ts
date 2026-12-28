@@ -2,9 +2,12 @@
  * A picture and some settings in, an SVG out. It is laid out first as a scene, which a renderer can draw as it is, and
  * the file is written from that scene, so that what is seen and what is saved cannot differ.
  */
+import { flowField } from './flow';
 import { sampler, type Colour, type Pixels, type Sampler } from './image';
+import { jitter } from './jitter';
 import { tidy } from './outline';
 import { seeded, type Random } from './random';
+import { sortedBy } from './sort';
 import { DEFAULTS, type Background, type Scaling, type Settings } from './settings';
 import { SHAPES } from './shapes';
 import { stampMarkup, type Stamp } from './stamp';
@@ -91,27 +94,40 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const random = seeded(settings.seed);
 
   const inward = (settings.gap === 0 && shape.tessellates ? -OVERLAP : settings.gap / 2) / pitch;
+  const { shrink } = settings;
+  const [scatter, twist] = shape.joined ? [0, 0] : [settings.scatter, settings.twist];
+  const flow = shape.joined ? 'none' : settings.flow;
+  const strays = scatter > 0 || twist > 0 || flow !== 'none';
+  const stray = scatter > 0 || twist > 0 || shrink > 0 ? jitter({ scatter, twist, shrink }, settings.seed) : undefined;
   const layout = shape.layOut({
     ...settings,
     across,
     down,
     inward,
     grown: GROWN[settings.scaling],
+    strays,
+    flowing: flow !== 'none',
     pitch,
   });
-  const tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
-  for (const { x, y, tile, turn } of layout.placed) {
+  const field = flow === 'none' ? undefined : flowField(flow, { sample, across, down, perTile, seed: settings.seed });
+  const reaches = strays ? layout.stamps.map(reachOf) : [];
+  let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
+  for (const { x: ownX, y: ownY, tile, turn } of layout.placed) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const shade = random();
     const luck = random();
+    const by = stray?.();
+    const x = ownX + (by?.x ?? 0);
+    const y = ownY + (by?.y ?? 0);
     const colour = sample(x * perTile, y * perTile, perTile);
-    const scale = scaleOf(settings.scaling, colour, () => luck);
+    const scale = scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
     if (colour.a < 1 / 255 || scale < TOO_SMALL) continue;
+    if (strays && !inSight(x * pitch, y * pitch, reaches[tile]! * scale, width, height)) continue;
     const shift = (shade - 0.5) * settings.variance;
     tiles.push({
       x: x * pitch,
       y: y * pitch,
-      turn,
+      turn: field || twist > 0 ? (turn ?? 0) + (by?.turn ?? 0) + (field?.(x, y) ?? 0) : turn,
       scale,
       stamp: tile,
       r: channel(colour.r + shift),
@@ -121,8 +137,8 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     });
   }
   // The biggest go on top. As numbers: the first version sorted them as text.
-  if (settings.scaling !== 'none') {
-    tiles.sort((a, b) => a.scale - b.scale);
+  if (settings.scaling !== 'none' || shrink > 0) {
+    tiles = sortedBy(tiles, ({ scale }) => scale);
     // Only once sorted: new stamps are numbered in the order they are asked for.
     if (layout.resized) {
       for (const tile of tiles) {
@@ -135,6 +151,16 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const { stamps } = layout;
   return { width, height, across, background: FILLS[settings.background], stamps, tiles };
 }
+
+/** How far a stamp goes from its centre, in pixels. A letter's reach is not known without its font, so it has no end. */
+function reachOf(stamp: Stamp): number {
+  if (stamp.kind === 'text') return Infinity;
+  const { x, y, width, height } = stamp.box;
+  return Math.hypot(Math.max(-x, x + width), Math.max(-y, y + height));
+}
+
+const inSight = (x: number, y: number, reach: number, width: number, height: number): boolean =>
+  x + reach > 0 && y + reach > 0 && x - reach < width && y - reach < height;
 
 export function writeSvg({ width, height, background, stamps, tiles }: Scene): string {
   const uses = tiles.map(({ x, y, turn, scale, stamp, r, g, b, a }) => {
@@ -188,6 +214,8 @@ export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16):
     pitch,
     inward: 0.05,
     grown: 1,
+    strays: false,
+    flowing: false,
   });
   const tiles = placed.map(({ x, y, tile, turn = 0 }) =>
     stampMarkup(stamps[tile]!, `transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)}) rotate(${tidy(turn)})"`),

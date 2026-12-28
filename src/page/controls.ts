@@ -2,6 +2,7 @@
  * The settings panels. The page marks where each control goes and what it is called; this fills it in from the core's
  * own names and limits, shows the settings in it, and says when one is changed.
  */
+import { FLOWS } from '../core/flow';
 import { CORNERS } from '../core/hilbert';
 import { swatch } from '../core/mosaic';
 import { DIRECTIONS } from '../core/paint';
@@ -11,7 +12,7 @@ import { SHAPE_IDS, SHAPES } from '../core/shapes';
 import { FALLBACK_TEXT, FONTS } from '../core/words';
 
 type NumberKey = keyof typeof LIMITS;
-type ListKey = 'tabs' | 'corners' | 'background' | 'font' | 'direction' | 'scaling';
+type ListKey = 'tabs' | 'corners' | 'background' | 'font' | 'direction' | 'scaling' | 'flow';
 
 const LISTS: Record<ListKey, Record<string, string>> = {
   tabs: TABS,
@@ -19,7 +20,14 @@ const LISTS: Record<ListKey, Record<string, string>> = {
   background: BACKGROUNDS,
   direction: DIRECTIONS,
   scaling: SCALINGS,
+  flow: FLOWS,
   font: Object.fromEntries(Object.entries(FONTS).map(([id, { name }]) => [id, name])),
+};
+
+/** Why some settings can do nothing just now, by the name its hint has in the page, and which they are. */
+const IDLE: Record<string, { readonly keys: readonly (keyof Settings)[]; when: (settings: Settings) => boolean }> = {
+  joined: { keys: ['scatter', 'twist', 'flow'], when: ({ shape }) => SHAPES[shape].joined ?? false },
+  flowing: { keys: ['direction'], when: ({ flow }) => flow !== 'none' },
 };
 
 export type Changes = Partial<Record<keyof Settings, unknown>>;
@@ -126,6 +134,17 @@ export function fillControls(
     if (text.value !== settings.text) text.value = settings.text;
     for (const set of optionSets) set.hidden = set.dataset.options !== settings.shape;
   });
+
+  for (const [reason, { keys, when }] of Object.entries(IDLE)) {
+    const places = keys.map((key) => `:is([data-number='${key}'], [data-menu='${key}']) :is(input, select)`);
+    const controls = form.querySelectorAll<HTMLInputElement | HTMLSelectElement>(places.join());
+    const hints = form.querySelectorAll<HTMLElement>(`[data-hint='${reason}']`);
+    showers.push((settings) => {
+      const idle = when(settings);
+      for (const control of controls) control.disabled = idle;
+      for (const hint of hints) hint.hidden = !idle;
+    });
+  }
 
   form.addEventListener('submit', (event) => event.preventDefault());
   form.addEventListener('input', (event) => {

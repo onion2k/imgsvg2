@@ -21,6 +21,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `shapes.ts`: every shape there is to choose, and how each fills a rectangle: its different tiles, and where they go.
   - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
+  - `jitter.ts`: how far each tile strays by chance. `flow.ts`: which way tiles lie. Both are put on in `mosaic.ts`, and a
+    shape that is `joined` only shrinks. `sort.ts`: a quicker sort by size, in exactly the built-in one's order.
   - `outline.ts`: a tile's outline, its inset for the gap, its SVG path and its bounds.
   - `stamp.ts`: a different tile as data, a path or a letter, and the markup of one. What the file and the preview share.
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
@@ -56,8 +58,10 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
   fieldset with that shape's `data-options`.
-- **A setting:** `variance`, through `settings.ts`, `mosaic.ts` and `index.html`; one with a list goes in `LISTS` in
-  `controls.ts` too.
+- **A setting:** `shrink`, or `flow` for one with a list. A new one is left out of a link at its default, by `QUIET_KEYS`, and
+  draws its chance from a stream of its own, or every link given out changes: `test/plain.test.ts`. It goes
+  through `settings.ts`, `mosaic.ts` and `index.html`; one with a list goes in `LISTS` in `controls.ts` too, and one that
+  can do nothing with some shape in `IDLE`.
 
 ## Test API
 
@@ -75,6 +79,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   every scaling; every background; a link with anything in it.
 - **Puzzle:** a gap with no room for tabs, one wider than a tab's crook, a picture one piece tall.
 - **Words:** no letters, markup, accents, wide scripts and emoji, characters that cannot be written in XML.
+- **Loose tiles:** each limit; the edges, which need tiles laid outside to stray in; letters, which stand on whole pixels only
+  while upright; flat pictures, which have no contours; paint in a flow, whose strokes fan out and can leave slits.
 - **Hilbert:** its grid must be even both ways, or the line needs a slanting step; scaling must not take it apart.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.

@@ -134,6 +134,7 @@
           <legend>Paint</legend>
           <div data-menu="direction">Direction</div>
           <div data-number="stroke" data-unit="tiles">Stroke</div>
+          <p class="hint" data-hint="flowing" hidden>The flow sets the direction.</p>
         </fieldset>
         <fieldset data-in="layout">
           <legend>Layout</legend>
@@ -141,6 +142,8 @@
           <div data-number="size" data-unit="px">Tile size</div>
           <div data-number="gap" data-unit="px">Gap</div>
           <div data-menu="scaling">Scaling</div>
+          <div data-menu="flow">Flow</div>
+          <p class="hint" data-hint="joined" hidden>Hilbert is one line, so its pieces cannot turn.</p>
         </fieldset>
         <fieldset data-in="colour">
           <legend>Colour</legend>
@@ -149,6 +152,10 @@
         </fieldset>
         <fieldset data-in="layout">
           <legend>Randomness</legend>
+          <div data-number="scatter" data-unit="%">Position</div>
+          <div data-number="twist" data-unit="°">Turn</div>
+          <div data-number="shrink" data-unit="%">Shrink</div>
+          <p class="hint" data-hint="joined" hidden>Hilbert is one line, so its pieces cannot move or turn.</p>
           <div class="row">
             <label for="seed-number">Seed</label>
             <span class="field"><input id="seed-number" type="number" /></span>

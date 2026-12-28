@@ -1,0 +1,129 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`writes the file it always has: bricks 1`] = `
+[
+  "279d7362a705c438",
+  "f4f8fe30885c1a65",
+  "bef4c0b0eff66e90",
+]
+`;
+
+exports[`writes the file it always has: circle 1`] = `
+[
+  "aabee64e01307d12",
+  "3453c1072a25e1f1",
+  "4e64ceb99864857c",
+]
+`;
+
+exports[`writes the file it always has: cross 1`] = `
+[
+  "9a68a843a4e50ebd",
+  "42ae0b7ee8d9e184",
+  "23660d1b25b58527",
+]
+`;
+
+exports[`writes the file it always has: crossstitch 1`] = `
+[
+  "76a24164853a42ea",
+  "16b0cb8e4c0d3d10",
+  "2f2404a80558a692",
+]
+`;
+
+exports[`writes the file it always has: fans 1`] = `
+[
+  "228b8744c57d7643",
+  "1e8f2691ac2f6b2c",
+  "8389bfe8fe24ecdb",
+]
+`;
+
+exports[`writes the file it always has: flower 1`] = `
+[
+  "02c13db9583b88f3",
+  "1d60f2b4345c5ed9",
+  "8368bd5cb993c8e2",
+]
+`;
+
+exports[`writes the file it always has: heart 1`] = `
+[
+  "36ed2498edf18886",
+  "dd23b26fb2737aae",
+  "503339f6a5e5cbd7",
+]
+`;
+
+exports[`writes the file it always has: hex 1`] = `
+[
+  "c93d940ace8e1906",
+  "d2b833b60dcc5b1c",
+  "c5709b4ae42c6a0c",
+]
+`;
+
+exports[`writes the file it always has: hilbert 1`] = `
+[
+  "d2de7b579b55eb6c",
+  "6ea3b09b94310da6",
+  "d66f79cc0b2ae174",
+]
+`;
+
+exports[`writes the file it always has: paint 1`] = `
+[
+  "b5fcad6f16f6ca31",
+  "1f735179592e0648",
+  "af35fbd6b3f6b7c2",
+]
+`;
+
+exports[`writes the file it always has: pentagon 1`] = `
+[
+  "e13c18eb35eb4909",
+  "77f64dfb1c5b7853",
+  "afcdc9349907b46a",
+]
+`;
+
+exports[`writes the file it always has: puzzle 1`] = `
+[
+  "e5da30e64f893808",
+  "54367bef124c9b26",
+  "ce301ec79e90c816",
+]
+`;
+
+exports[`writes the file it always has: square 1`] = `
+[
+  "4ce6d2c392e57e22",
+  "dbce9b1eed72b47d",
+  "79691bd9590e12b0",
+]
+`;
+
+exports[`writes the file it always has: tapestry 1`] = `
+[
+  "25cffecf0deb6695",
+  "39478ef7f362c1aa",
+  "a0a23ba2e274977d",
+]
+`;
+
+exports[`writes the file it always has: triangle 1`] = `
+[
+  "72c1b40c8f4f4d55",
+  "bc73449f91574455",
+  "27b4091d50b9ea0d",
+]
+`;
+
+exports[`writes the file it always has: words 1`] = `
+[
+  "e4b511f9286b494c",
+  "c40cc91b93972ae7",
+  "274573d6cf78d634",
+]
+`;

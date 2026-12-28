@@ -95,6 +95,11 @@ const WEBGL_WORSE: Record<string, Limits> = {
   // An emoji's proportions change with the size it is laid out at, and the atlas is not drawn at the size on screen.
   'emoji and a letter': { block: 105, mean: 6 }, // 94 and 5.3.
   'part clear emoji': { block: 55 }, // 46.
+  // The browser smooths a turned letter otherwise than an upright one, and the atlas holds only the upright. Each is
+  // under what it was while turned letters were wrongly stood on whole pixels: 56, 4.7 and 103.
+  'turned letters, near': { block: 52 }, // 48.
+  'small turned letters': { mean: 4.2 }, // 3.7.
+  'turned emoji and a letter': { block: 95, mean: 5.5 }, // 88 and 5.1.
 };
 
 function limitsFor(renderer: Kind, name: string): Required<Limits> {
@@ -161,6 +166,18 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
   ['square corners', { zoom: 1, settings: { shape: 'hilbert', corners: 'square', thickness: 90, gap: 0 } }],
   ['widest gap, smallest tiles', { settings: { shape: 'fans', size: 2, gap: 1, across: 100 } }],
   ['whole numbers of nothing', { zoom: 1, settings: { shape: 'flower', scaling: 'strong', gap: 20, size: 40 } }],
+  // Turned, as nothing but a stroke was before tiles could stray.
+  ['turned letters', { zoom: 1, settings: { shape: 'words', text: 'imgsvg', twist: 180, across: 20, size: 24 } }],
+  ['turned letters, near', { zoom: 4, settings: { shape: 'words', text: 'É<漢g', twist: 180, across: 20 } }],
+  ['small turned letters', { settings: { shape: 'words', text: 'imgsvg', twist: 180, across: 60, size: 24 } }],
+  ['letters turned a very little', { zoom: 1, settings: { shape: 'words', text: 'imgsvg', twist: 1, across: 20 } }],
+  [
+    'turned emoji and a letter',
+    { zoom: 1, settings: { shape: 'words', text: 'A😀', twist: 90, across: 20, size: 24 } },
+  ],
+  ['turned hearts', { zoom: 1, settings: { shape: 'heart', scatter: 60, twist: 180, shrink: 50, across: 24 } }],
+  ['strokes in a flow', { zoom: 1, settings: { shape: 'paint', flow: 'contours', scatter: 40, across: 20 } }],
+  ['a loose puzzle', { zoom: 1, settings: { shape: 'puzzle', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
 ];
 
 for (const renderer of RENDERERS) {
