@@ -38,9 +38,12 @@ describe('the mosaic', () => {
     const quarters = picture(80, 80, (x, y) => [x < 40 ? 0 : 255, y < 40 ? 0 : 255, 0, 255]);
     const made = makeMosaic(quarters, settings({ shape, across: 24, size: 10, gap: 0 }));
     const middle = made.width / 2;
-    const clear = uses(made.svg).filter((t) => Math.abs(t.x - middle) > 12 && Math.abs(t.y - middle) > 12);
+    // The furthest of a spiral's tiles are some four times as large, and many of the rest are about the middle.
+    const reach = shape === 'spiral' ? 22 : 12;
+    const clear = uses(made.svg).filter((t) => Math.abs(t.x - middle) > reach && Math.abs(t.y - middle) > reach);
     // A flat picture takes only the largest blocks.
-    expect(clear.length).toBeGreaterThan(shape === 'blocks' ? 30 : 300);
+    const enough: Partial<Record<typeof shape, number>> = { blocks: 30, spiral: 120 };
+    expect(clear.length).toBeGreaterThan(enough[shape] ?? 300);
     for (const t of clear) expect(t.fill).toBe(`#${t.x < middle ? '00' : 'ff'}${t.y < middle ? '00' : 'ff'}00`);
   });
 

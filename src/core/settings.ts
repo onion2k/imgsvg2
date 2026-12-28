@@ -63,6 +63,9 @@ export const DEFAULTS: Readonly<Settings> = {
   shrink: 0,
   flow: 'none',
   soft: 0,
+  centrex: 50,
+  centrey: 50,
+  winding: 30,
 };
 
 export const LIMITS = {
@@ -80,6 +83,9 @@ export const LIMITS = {
   // Past this, too little of the picture is left to make out.
   shrink: { min: 0, max: 70 },
   soft: { min: 0, max: 100 },
+  centrex: { min: 0, max: 100 },
+  centrey: { min: 0, max: 100 },
+  winding: { min: 0, max: 90 },
 } as const;
 
 /** The most text kept, so that a link stays one that can be sent. */
@@ -124,6 +130,9 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     shrink: number('shrink'),
     flow: choice('flow', Object.keys(FLOWS) as Flow[], DEFAULTS.flow),
     soft: number('soft'),
+    centrex: number('centrex'),
+    centrey: number('centrey'),
+    winding: number('winding'),
   };
 }
 

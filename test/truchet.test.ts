@@ -218,7 +218,8 @@ describe('which way a square is turned', () => {
     for (let angle = -180; angle <= 180; angle += 15) {
       for (const start of [0, 1, 2, 3]) expect(apart(followed(angle, start), angle), `${angle}°`).toBeLessThan(22.5);
     }
-  });
+    // Some three seconds of work, which a busy machine makes more than the five a test is given.
+  }, 20_000);
 
   it('is left to chance where a flow has no direction', () => {
     expect(writeSvg(lay({ flow: 'contours' }))).toBe(writeSvg(lay({})));

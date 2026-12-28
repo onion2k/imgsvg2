@@ -21,7 +21,7 @@ import {
 } from './renderer';
 import { build } from './shader';
 import { readyStamp, type ReadyStamp } from './stamp2d';
-import { chooseTimes, enlarged, MOST_TIMES, type Region } from './supersample';
+import { chooseTimes, enlarged, timesFor, MOST_TIMES, type Region } from './supersample';
 
 export interface WebglOptions {
   /** Refuse a WebGL that is done in software, where the 2D canvas would be the faster. */
@@ -239,8 +239,12 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     if (!held) return;
     const { scene } = held;
     const region = regionOf(edgesOf(scene, view), view);
-    const pitch = (scene.width / scene.across) * view.scale;
-    let times = chooseTimes(pitch, region.width, region.height, largest, mostTimes);
+    // By the smallest, or the centre of a spiral comes out dark.
+    const pitch = (scene.width / scene.across) * scene.finest * view.scale;
+    // Where only some are that small, no larger than they need, as the stamps of the rest are large to draw as it is.
+    const uneven = scene.finest < 1;
+    const enough = uneven ? Math.min(mostTimes, timesFor(pitch)) : mostTimes;
+    let times = chooseTimes(pitch, region.width, region.height, largest, enough);
     if (times > 1 && !larger.begin(region.width * times, region.height * times)) times = 1;
     // Zoomed in, or with no room, the frame is not wanted and is given back.
     if (times === 1) larger.free();
@@ -256,7 +260,9 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
             y: (view.y - region.y) * times,
           };
     // A power of two, two to four times as fine as what is drawn into, so that it is drawn again only now and then.
-    const wanted = 2 ** (Math.ceil(Math.log2(onto.scale * held.most)) + 1);
+    // Those drawn large and averaged down are fine enough at half that.
+    const finer = uneven && times > 1 ? 0 : 1;
+    const wanted = 2 ** (Math.ceil(Math.log2(onto.scale * held.most)) + finer);
     const stale =
       !atlas || atlas.wanted !== wanted || (!atlas.whole && seen(held, onto).some((s) => !atlas!.members.has(s)));
     if (stale) stampAtlas(held, onto, wanted);

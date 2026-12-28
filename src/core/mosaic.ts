@@ -46,6 +46,8 @@ export interface DrawnTile {
 
 /** A mosaic laid out, in pixels, and not yet drawn or written. */
 export interface Scene {
+  /** The side of the smallest tile, next to the average one's, for drawing it well. */
+  readonly finest: number;
   readonly width: number;
   readonly height: number;
   readonly across: number;
@@ -65,6 +67,9 @@ const GROWN: Record<Scaling, number> = { none: 1, soft: 1.75, strong: 1.75, rand
  * smoothed against what is behind them, and the background shows through as a hairline round every tile.
  */
 const OVERLAP = 0.5;
+
+/** More than the settings scale any tile by. */
+const HIGHEST = 2;
 
 /** Tiles smaller than this are not worth a line in the file. */
 const TOO_SMALL = 0.02;
@@ -114,21 +119,26 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const field = flow === 'none' ? undefined : flowField(flow, { sample, across, down, perTile, seed: settings.seed });
   const reaches = strays ? layout.stamps.map(reachOf) : [];
   let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
-  for (const [i, { x: ownX, y: ownY, tile: ownTile, turn, size = 1 }] of layout.placed.entries()) {
+  const sorts = settings.scaling !== 'none' || shrink > 0;
+  /** What a tile with a scale of its own is sorted by: how much the settings scale it. */
+  const sortedAs = new Map<DrawnTile, number>();
+  for (const [i, { x: ownX, y: ownY, tile: ownTile, turn, size = 1, scale: own, fixed }] of layout.placed.entries()) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const shade = random();
     const luck = random();
-    const by = stray?.();
+    const chance = stray?.();
+    const by = fixed ? undefined : chance;
     const x = ownX + (by?.x ?? 0) * size;
     const y = ownY + (by?.y ?? 0) * size;
     const way = field?.(x, y);
     const tile = field && layout.steered ? layout.steered(i, way) : ownTile;
     const colour = sample(x * perTile, y * perTile, perTile * size);
-    const scale = scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
-    if (colour.a < 1 / 255 || scale < TOO_SMALL) continue;
+    const set = fixed ? 1 : scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
+    if (colour.a < 1 / 255 || set < TOO_SMALL) continue;
+    const scale = own === undefined ? set : set * own;
     if (strays && !inSight(x * pitch, y * pitch, reaches[tile]! * scale, width, height)) continue;
     const shift = (shade - 0.5) * settings.variance;
-    tiles.push({
+    const drawn = {
       x: x * pitch,
       y: y * pitch,
       turn: strays && (field || twist > 0) ? (turn ?? 0) + (by?.turn ?? 0) + (way ?? 0) : turn,
@@ -138,12 +148,17 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       g: channel(colour.g + shift),
       b: channel(colour.b + shift),
       a: colour.a,
-    });
+    };
+    tiles.push(drawn);
+    if (sorts && (own !== undefined || fixed)) sortedAs.set(drawn, fixed ? HIGHEST : set);
   }
   // The most scaled go on top. As numbers: the first version sorted them as text.
-  if (settings.scaling !== 'none' || shrink > 0) {
-    // Only among those of a size, where there are several, or the detail would be buried. No scale comes to 2.
-    tiles = sortedBy(tiles, shape.sized ? ({ stamp, scale }) => stamp * 2 + scale : ({ scale }) => scale);
+  if (sorts) {
+    tiles = sortedBy(
+      tiles,
+      // Only among those of a size, where there are several, or the detail would be buried.
+      shape.sized ? ({ stamp, scale }) => stamp * HIGHEST + scale : (tile) => sortedAs.get(tile) ?? tile.scale,
+    );
     // Only once sorted: new stamps are numbered in the order they are asked for.
     if (layout.resized) {
       for (const tile of tiles) {
@@ -153,8 +168,8 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     }
   }
   // Read only now: resizing may have added some.
-  const { stamps } = layout;
-  return { width, height, across, background: FILLS[settings.background], stamps, tiles };
+  const { stamps, finest = 1 } = layout;
+  return { finest, width, height, across, background: FILLS[settings.background], stamps, tiles };
 }
 
 /** How far a stamp goes from its centre, in pixels. A letter's reach is not known without its font, so it has no end. */
@@ -226,8 +241,10 @@ export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16):
     strays: false,
     flowing: false,
   });
-  const tiles = placed.map(({ x, y, tile, turn = 0 }) =>
-    stampMarkup(stamps[tile]!, `transform="translate(${tidy(x * each)} ${tidy(y * each)}) rotate(${tidy(turn)})"`),
-  );
+  const tiles = placed.map(({ x, y, tile, turn = 0, scale }) => {
+    const grow = scale === undefined ? '' : ` scale(${tidy(scale)})`;
+    const place = `translate(${tidy(x * each)} ${tidy(y * each)}) rotate(${tidy(turn)})${grow}`;
+    return stampMarkup(stamps[tile]!, `transform="${place}"`);
+  });
   return `<svg viewBox="0 0 ${across * pitch} ${down * pitch}" aria-hidden="true">${tiles.join('')}</svg>`;
 }

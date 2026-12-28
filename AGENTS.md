@@ -24,6 +24,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
     served from `public/`.
   - `blocks.ts`: squares split where the picture differs most from their average, found once for a picture and a detail.
+  - `spiral.ts`: a grid of squares wound into a centre by the complex exponential, so that one tile does for all, turned and
+    scaled; how many go round for the average tile to have an area of 1; and the dot in the middle.
   - `soft.ts`: straight sides bent into curves that still fit, cut for the gap, and held back where it is too wide for them.
   - `truchet.ts`: the lines through a square, and which way to turn it for them to run along a flow.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
@@ -68,6 +70,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape whose lines join from tile to tile:** `truchet`: `joined`, with `resized` for thickness and `steered` for a flow.
 - **A shape the picture lays out:** `blocks`: it reads `Space.picture`, and is `sized`: a stamp to each size, largest first, and
   each place says its `size`.
+- **A shape whose tiles are one tile at many sizes:** `spiral`: each place says its `scale`, over that of its stamp, its `size`, and
+  `fixed` for one that nothing moves or scales. Scaling sorts by the setting's scale alone. `finest` says how small the smallest is, or
+  the preview draws small ones too dark. Fish or birds would take the place of `woundSquare`.
 - **A shape that can be softened:** `square`: `softens`, and each tile's `corners`, with any corner of a neighbour that lies along a
   side, as in `bricksTiling`. Add it to the fieldset named Edges, and to the lists in `test/soft.test.ts` and `smoke/page.spec.ts`.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
@@ -102,6 +107,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   picture is none, where chance decides; past 100 across its lines can be thinner than a pixel, and the file is drawn too light.
 - **Blocks:** never more than Square's tiles, even where every square differs alike; a flat picture has only the largest; the edge
   of a cut-out counts as detail; small lie over large. Moving Across finds them again, which with all else on takes a little longer than Hilbert.
+- **Spiral:** its centre in a corner; a picture 2 tiles across, where 3 go round; a very long one, whose far tiles are nine times the
+  average and show little; the dot, which must leave nothing bare and stay put; no gap at the centre, where half a pixel is much of a
+  tile; what shows must be the same whether or not tiles stray, or their shades move.
 - **Softness:** 0 must write what was always written; a point at 100%, where sides meet like a needle; the widest gap, and the
   waist of the thin diamond, whose sides can pass each other; tiles that bulge in from outside, which come after the rest so that no
   shade moves. Look at every size and gap after changing how it is held back: what goes wrong is a hair wide, and at a few of them.

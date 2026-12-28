@@ -21,8 +21,8 @@ It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
-Hilbert, paint: every shape the first version had. And five it did not: Penrose, eightfold, hat, Truchet and
-blocks.
+Hilbert, paint: every shape the first version had. And six it did not: Penrose, eightfold, hat, Truchet,
+blocks and spiral.
 
 A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
 SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
@@ -32,6 +32,10 @@ Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, 
 
 Blocks are squares or circles of four sizes, small where the picture has detail and large where it has none. There are never more
 than Square would have at the same detail, and fewer for a plain picture, so more of the picture is seen for as many tiles.
+
+Spiral is squares that wind into a centre and shrink as they go, as in Escher's whirlpools. The centre goes wherever you set it, and
+Winding goes from rings, through a spiral, to an even weave. There are about as many tiles as Square would have, so what the centre
+gains in detail the edges lose. They would shrink for ever, so at a tenth of the usual size a plain dot takes over.
 
 Truchet is squares with two lines through each, which join up into a maze of loops, round or slanted. It shares its corners and
 thickness with Hilbert. Its lines never touch, so round ones cover at most some three fifths of the picture.
@@ -69,8 +73,9 @@ between them.
   factor per shape first, which put it out of proportion.
 - **Tiles run to every edge.** The first version began with half a row and half a column cut off.
 - **Tiles have the same area on average whatever the shape,** so changing shape keeps the level of detail. Penrose and
-  eightfold have tiles of two sizes. Blocks have four, and are larger on average only where a picture is plain.
-- **The gap is the same along every edge,** for every shape.
+  eightfold have tiles of two sizes. Blocks have four, and are larger on average only where a picture is plain. Those of
+  a spiral run from a tenth of the average side to several times it.
+- **The gap is the same along every edge,** for every shape but the spiral, where it grows and shrinks with the tiles.
 - **Random is seeded,** so a link gives the same mosaic each time.
 - **Small ones:** a variance of 0 works; shades stay in range; black tiles shrink when scaled by brightness, where they
   used to come out full size; transparent parts of a picture stay transparent; values in a link are checked.

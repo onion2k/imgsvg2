@@ -215,6 +215,7 @@ describe('a scene', () => {
   it('is written as the file, from what it holds and nothing else', () => {
     const tile = { x: 1.23456, y: 2, turn: undefined, scale: 1, stamp: 0, r: 0, g: 10, b: 255, a: 1 };
     const scene: Scene = {
+      finest: 1,
       width: 10.00001,
       height: 5,
       across: 1,

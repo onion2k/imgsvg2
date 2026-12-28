@@ -94,7 +94,11 @@ function viewOf(scene: Scene, zoom: Zoom, width: number, height: number, [across
 }
 
 /** What the browser makes of the file, seen from the view: the file nested whole inside a canvas-sized one. */
-async function ofFile(scene: Scene, { width, height, scale, x, y }: View): Promise<HTMLCanvasElement> {
+async function ofFile(
+  scene: Scene,
+  { width, height, scale, x, y }: View,
+  canvas = Object.assign(document.createElement('canvas'), { width, height }),
+): Promise<HTMLCanvasElement> {
   const outer = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
     `<g transform="translate(${x} ${y}) scale(${scale})">${writeSvg(scene)}</g></svg>`,
@@ -103,7 +107,6 @@ async function ofFile(scene: Scene, { width, height, scale, x, y }: View): Promi
   const image = new Image();
   image.src = url;
   await image.decode();
-  const canvas = Object.assign(document.createElement('canvas'), { width, height });
   canvas.getContext('2d')!.drawImage(image, 0, 0);
   URL.revokeObjectURL(url);
   return canvas;
@@ -346,6 +349,44 @@ export const harness = {
     });
     drawings.forEach(({ drawing }) => drawing.dispose());
     return { truth: fileAt(LARGE).red, widths: found };
+  },
+
+  /**
+   * The average red of a flat picture in a square of the screen about the middle of a spiral, where tiles are a tenth as
+   * large as the rest. The truth is the file drawn eight times as large.
+   */
+  async centre(
+    settings: Partial<Settings>,
+    scale: number,
+    side: number,
+  ): Promise<Record<'truth' | 'file' | Kind, number>> {
+    const flat = new Uint8ClampedArray(120 * 80 * 4);
+    for (let i = 0; i < flat.length; i += 4) flat.set([200, 170, 120, 255], i);
+    const scene = layMosaic(
+      { width: 120, height: 80, data: flat },
+      settle({ ...DEFAULTS, shape: 'spiral', ...settings }),
+    );
+    const about = (times: number): View => ({
+      width: side * times,
+      height: side * times,
+      scale: scale * times,
+      x: ((side - scene.width * scale) / 2) * times,
+      y: ((side - scene.height * scale) / 2) * times,
+    });
+    const file = async (times: number) => {
+      const wide = side * times;
+      return redOf(seenOn(await ofFile(scene, about(times), inSoftware(wide, wide)), wide, wide), wide, wide);
+    };
+    const drawn = (kind: Kind) => {
+      const surface = kind === 'canvas' ? inSoftware(1, 1) : document.createElement('canvas');
+      const drawing = make(kind, surface);
+      drawing.show(scene);
+      drawing.look(about(1));
+      const red = redOf(seenOn(surface, side, side), side, side);
+      drawing.dispose();
+      return red;
+    };
+    return { truth: await file(8), file: await file(1), canvas: drawn('canvas'), webgl: drawn('webgl') };
   },
 
   /** A view drawn where no frame to draw large in can be had: how far it is from one drawn with none asked for. */

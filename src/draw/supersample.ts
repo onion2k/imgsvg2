@@ -25,6 +25,9 @@ export function chooseTimes(pitch: number, width: number, height: number, larges
   return Math.max(1, Math.min(most, within, Math.floor(largest / Math.max(width, height))));
 }
 
+/** How many times larger makes tiles this many pixels apart large enough. */
+export const timesFor = (pitch: number): number => Math.max(1, Math.ceil(SMALL / pitch));
+
 /** Whole canvas pixels, from the top left. */
 export interface Region {
   readonly x: number;

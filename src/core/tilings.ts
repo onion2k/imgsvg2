@@ -400,6 +400,10 @@ export interface Placed extends Point {
   readonly turn?: number;
   /** The side of the square of the picture it stands for, in tiles: 1 where it is left out. */
   readonly size?: number;
+  /** How much larger it is drawn than its stamp, where one stamp does for several sizes. */
+  readonly scale?: number;
+  /** For one that keeps its place and its size, over the rest, whatever is done to them. */
+  readonly fixed?: true;
 }
 
 /** The furthest a tile may be moved from its place, across and down, in tiles. */

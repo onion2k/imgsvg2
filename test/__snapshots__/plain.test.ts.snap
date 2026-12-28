@@ -128,6 +128,14 @@ exports[`writes the file it always has: puzzle 1`] = `
 ]
 `;
 
+exports[`writes the file it always has: spiral 1`] = `
+[
+  "3bfb0fdc368032f5",
+  "56fafc7054842f22",
+  "cbc192ca9da325a7",
+]
+`;
+
 exports[`writes the file it always has: square 1`] = `
 [
   "4ce6d2c392e57e22",

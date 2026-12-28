@@ -120,7 +120,7 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page, draw }) => {
   await open(page, draw);
   const shapes = page.locator('#shapes').getByRole('radio');
-  await expect(shapes).toHaveCount(21);
+  await expect(shapes).toHaveCount(22);
   const seen = new Set<string>();
   for (const label of await page.locator('#shapes label').all()) {
     const name = (await label.evaluate((element) => element.lastChild!.textContent))!.trim();
@@ -128,7 +128,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
     await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
     seen.add(await source(page));
   }
-  expect(seen.size).toBe(21);
+  expect(seen.size).toBe(22);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await slider(page, 'Across').fill('30');
@@ -315,6 +315,41 @@ test('Blocks suit the picture, square or round, and are never more than the squa
   await page.reload();
   await expect(page.getByRole('radiogroup', { name: 'Block' }).getByRole('radio', { name: 'Round' })).toBeChecked();
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Blocks pattern in grey.');
+});
+
+test('Spiral winds the tiles into where its sliders say, and keeps that while others are chosen', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw, 'shape=square&across=20');
+  await expect(page).toHaveURL(/shape=square/);
+  expect(page.url()).not.toMatch(/centre|winding/);
+  const sliders = ['Centre across', 'Centre down', 'Winding'].map((name) => slider(page, name));
+  for (const one of sliders) await expect(one).toBeHidden();
+  const square = await source(page);
+
+  await page.getByRole('radio', { name: 'Spiral' }).check();
+  await expect.poll(() => source(page)).toMatch(/scale\(/);
+  for (const one of sliders) await expect(one).toBeVisible();
+  const files = [square, await source(page)];
+  for (const [i, value] of ['20', '70', '0'].entries()) {
+    await sliders[i]!.fill(value);
+    await expect.poll(() => source(page)).not.toBe(files.at(-1));
+    files.push(await source(page));
+  }
+  expect(new Set(files).size).toBe(5);
+  await expect(page).toHaveURL(/shape=spiral.*centrex=20&centrey=70&winding=0/);
+
+  await page.getByRole('radio', { name: 'Square', exact: true }).first().check();
+  await expect.poll(() => source(page)).toBe(square);
+  for (const one of sliders) await expect(one).toBeHidden();
+  await page.getByRole('radio', { name: 'Spiral' }).check();
+  await expect.poll(() => source(page)).toBe(files.at(-1));
+
+  await page.reload();
+  await expect(sliders[1]!).toHaveValue('70');
+  await expect.poll(() => source(page)).toBe(files.at(-1));
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Spiral pattern in grey.');
 });
 
 test('Softness bends the sides of the shapes that have it, and is kept for the next', async ({ page, draw }) => {
@@ -730,7 +765,7 @@ for (const [name, width, height] of [
 ] as const) {
   test(`nothing runs off the side at ${name}'s width`, async ({ page, draw }) => {
     await page.setViewportSize({ width, height });
-    for (const shape of ['puzzle', 'words', 'hilbert', 'paint', 'blocks']) {
+    for (const shape of ['puzzle', 'words', 'hilbert', 'paint', 'blocks', 'spiral']) {
       await open(page, draw, `shape=${shape}`);
       for (const panel of ['Shape', 'Layout', 'Colour']) {
         const button = page.getByRole('button', { name: panel });

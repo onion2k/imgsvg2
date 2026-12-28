@@ -110,8 +110,10 @@ describe('jitter', () => {
   it.each(SHAPE_IDS.filter((id) => id !== 'blocks'))('takes the colour of where a tile lands: %s', (shape) => {
     const halves = picture(80, 60, (x) => (x < 40 ? [255, 0, 0, 255] : [0, 0, 255, 255]));
     const { tiles, width } = lay({ shape, scatter: 100, twist: 180, variance: 0 }, halves);
-    const clear = tiles.filter(({ x }) => Math.abs(x - width / 2) > 0.6 * PITCH);
-    expect(clear.length).toBeGreaterThan(250);
+    // The furthest of a spiral's tiles are over four times as large, and many of the rest are about the middle.
+    const [reach, enough] = shape === 'spiral' ? [2.5, 80] : [0.6, 250];
+    const clear = tiles.filter(({ x }) => Math.abs(x - width / 2) > reach * PITCH);
+    expect(clear.length).toBeGreaterThan(enough);
     for (const { x, r, b } of clear) expect([r, b]).toEqual(x < width / 2 ? [255, 0] : [0, 255]);
   });
 

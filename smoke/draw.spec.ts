@@ -193,6 +193,16 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
     'loose blocks',
     { zoom: 1, settings: { shape: 'blocks', flow: 'swirl', scatter: 30, twist: 20, shrink: 30, across: 40 } },
   ],
+  ['a spiral, near its centre', { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', across: 24 } }],
+  ['a spiral, very near', { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', size: 60, across: 24 } }],
+  ['a small spiral', { settings: { shape: 'spiral', across: 100 } }],
+  ['a spiral with no gap', { zoom: 4, settings: { shape: 'spiral', gap: 0, winding: 45, across: 24 } }],
+  ['a part clear spiral', { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', background: 'none', across: 24 } }],
+  ['a spiral from a corner', { settings: { shape: 'spiral', centrex: 0, centrey: 100, winding: 0, across: 24 } }],
+  [
+    'a loose spiral',
+    { zoom: 1, settings: { shape: 'spiral', flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
+  ],
   ['soft squares, near', { zoom: 4, settings: { shape: 'square', soft: 100, across: 24 } }],
   ['soft stones', { zoom: 1, settings: { shape: 'penrose', soft: 100, across: 24 } }],
   ['soft stones, very near', { zoom: 10, settings: { shape: 'penrose', soft: 100, size: 60, gap: 6, across: 12 } }],
@@ -234,7 +244,7 @@ for (const renderer of RENDERERS) {
       expect.soft(darkest, shape).toBeGreaterThan(250);
       compared++;
     }
-    expect(compared).toBe(13);
+    expect(compared).toBe(14);
   });
 
   test(`${renderer} leaves no background showing between soft tiles that touch`, async ({ page }) => {
@@ -286,6 +296,7 @@ for (const [shape, soft] of [
   ['hilbert', 0],
   ['truchet', 0],
   ['blocks', 0],
+  ['spiral', 0],
   ['words', 0],
 ] as const) {
   for (const gap of [0, 1]) {
@@ -306,6 +317,32 @@ for (const [shape, soft] of [
         expect.soft(Math.abs(canvas - file), `canvas at ${width}`).toBeLessThanOrEqual(BRIGHT.canvas);
         expect.soft(Math.abs(webgl - found.truth), `webgl at ${width}`).toBeLessThanOrEqual(limit);
       }
+    });
+  }
+}
+
+// Where the average tile is large enough to be drawn as it is, those about the centre are still a pixel or two.
+for (const [across, scale] of [
+  [24, 0.95],
+  [24, 1.6],
+  [24, 4],
+  [100, 1],
+  [100, 2],
+] as const) {
+  for (const gap of [0, 1, 3]) {
+    test(`the centre of a spiral ${across} across with a gap of ${gap} is as bright at ${scale} as the file`, async ({
+      page,
+    }) => {
+      // Wide enough to be mostly tiles, and not the dot.
+      const side = Math.round((across === 24 ? 90 : 160) * scale);
+      const found = await page.evaluate(([settings, ...rest]) => window.harness.centre(settings, ...rest), [
+        { across, gap, size: 13, variance: 0 },
+        scale,
+        side,
+      ] as const);
+      console.log(`centre ${across} gap ${gap} at ${scale}: ${JSON.stringify(found)}`);
+      expect.soft(Math.abs(found.canvas - found.file), 'canvas').toBeLessThanOrEqual(BRIGHT.canvas);
+      expect.soft(Math.abs(found.webgl - found.truth), 'webgl').toBeLessThanOrEqual(BRIGHT.webgl);
     });
   }
 }
