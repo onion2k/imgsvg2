@@ -18,6 +18,13 @@ export interface Outline {
   readonly segments: readonly Segment[];
 }
 
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export const point = (x: number, y: number): Point => ({ x, y });
 
 export function polygon(points: readonly Point[]): Outline {
@@ -74,6 +81,55 @@ export function inset(points: readonly Point[], distance: number): Point[] {
 
 /** Rounded to a thousandth of a pixel, which no eye can see and which keeps the file small. */
 export const tidy = (n: number): string => String(Math.round(n * 1000) / 1000 + 0);
+
+/**
+ * The points furthest along each axis that the arc passes through between its ends. The centre is found as a browser
+ * finds it: of the two circles through both ends, the one on which the way round asked for is the short one.
+ */
+function arcExtremes(from: Point, { to, radius, clockwise }: Segment & { kind: 'arc' }): Point[] {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const chord = Math.hypot(dx, dy);
+  if (chord === 0) return [];
+  // A radius too small to reach across is taken as half the way across.
+  const r = Math.max(radius, chord / 2);
+  const way = clockwise ? 1 : -1;
+  const rise = Math.sqrt(Math.max(0, r * r - (chord / 2) ** 2)) * way;
+  const centre = point((from.x + to.x) / 2 - (dy / chord) * rise, (from.y + to.y) / 2 + (dx / chord) * rise);
+  const angleOf = (p: Point) => Math.atan2(p.y - centre.y, p.x - centre.x);
+  const begin = angleOf(from);
+  /** How far round from the start, going the arc's way. */
+  const along = (angle: number) => ((((angle - begin) * way) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const turn = along(angleOf(to));
+  const quarters = [
+    point(centre.x + r, centre.y),
+    point(centre.x, centre.y + r),
+    point(centre.x - r, centre.y),
+    point(centre.x, centre.y - r),
+  ];
+  return quarters.filter((_, i) => along((i * Math.PI) / 2) <= turn);
+}
+
+/**
+ * The box round the outline once scaled. Exact for lines and arcs. A curve is taken by its handles, which it never goes
+ * past, so the box may be larger than the shape but is never smaller.
+ */
+export function boundsOf({ start, segments }: Outline, scale: number): Box {
+  let [left, top, right, bottom] = [start.x, start.y, start.x, start.y];
+  const take = ({ x, y }: Point) => {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  };
+  let from = start;
+  for (const s of segments) {
+    take(s.to);
+    if (s.kind === 'arc') arcExtremes(from, s).forEach(take);
+    if (s.kind === 'curve') [s.c1, s.c2].forEach(take);
+    from = s.to;
+  }
+  return { x: left * scale, y: top * scale, width: (right - left) * scale, height: (bottom - top) * scale };
+}
 
 export function toPath(outline: Outline, scale: number): string {
   const at = (p: Point) => `${tidy(p.x * scale)} ${tidy(p.y * scale)}`;

@@ -4,12 +4,13 @@
  */
 import { wholeGrid } from './grid';
 import { lineThrough, strandOutline, wayTo, type Corners, type Way } from './hilbert';
-import { toPath } from './outline';
-import { shuffled, strokeAngle, strokeMarkup, type Direction } from './paint';
+import { boundsOf, toPath, type Outline } from './outline';
+import { shuffled, strokeAngle, strokeStamp, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
+import type { Stamp } from './stamp';
 import { cover, TILING_IDS, TILINGS, type Placed, type Tiling, type TilingId } from './tilings';
-import { LETTER, letterMarkup, lettersOf, type Font } from './words';
+import { LETTER, letterStamp, lettersOf, type Font } from './words';
 
 /** Settings that belong to one shape and mean nothing to the rest. */
 export interface ShapeOptions {
@@ -45,7 +46,7 @@ export interface Space extends ShapeOptions {
 
 export interface Layout {
   /** Each different tile there is, about its own centre, in pixels. */
-  readonly stamps: readonly ((attributes: string) => string)[];
+  readonly stamps: readonly Stamp[];
   /** Where they go, in tiles. `tile` says which stamp. */
   readonly placed: readonly Placed[];
   /**
@@ -66,7 +67,11 @@ export interface Shape {
   readonly layOut: (space: Space) => Layout;
 }
 
-const pathStamp = (d: string) => (attributes: string) => `<path ${attributes} d="${d}"/>`;
+const pathStamp = (outline: Outline, pitch: number): Stamp => ({
+  kind: 'path',
+  d: toPath(outline, pitch),
+  box: boundsOf(outline, pitch),
+});
 
 function repeated(tiling: Tiling): Shape {
   const { name, description, tessellates, tiles } = tiling;
@@ -76,7 +81,7 @@ function repeated(tiling: Tiling): Shape {
     tessellates,
     options: [],
     layOut: ({ across, down, inward, grown, pitch }) => ({
-      stamps: tiles.map((tile) => pathStamp(toPath(tile.outline(inward), pitch))),
+      stamps: tiles.map((tile) => pathStamp(tile.outline(inward), pitch)),
       placed: cover(tiling, across, down, grown),
     }),
   };
@@ -111,9 +116,7 @@ const puzzle: Shape = {
       y: (Math.floor(i / grid.columns) + 0.5) * grid.height,
       tile: book.number(sides),
     }));
-    const stamps = book.things.map((sides) =>
-      pathStamp(toPath(pieceOutline(sides, grid, tabsize / 100, inward), pitch)),
-    );
+    const stamps = book.things.map((sides) => pathStamp(pieceOutline(sides, grid, tabsize / 100, inward), pitch));
     return { stamps, placed };
   },
 };
@@ -134,9 +137,7 @@ const words: Shape = {
     }));
     const width = Math.max(grid.width / 4, grid.width - 2 * inward) * pitch;
     const height = Math.max(grid.height / 4, grid.height - 2 * inward) * pitch;
-    const stamps = book.things.map(
-      (letter) => (attributes: string) => letterMarkup(letter, font, width, height, attributes),
-    );
+    const stamps = book.things.map((letter) => letterStamp(letter, font, width, height));
     return { stamps, placed };
   },
 };
@@ -156,7 +157,7 @@ const hilbert: Shape = {
     const usual = Math.max(most / 10, most - 2 * inward) * (thickness / 100);
     const steps = (scale: number) => Math.max(1, Math.round((usual * scale * THICKNESSES) / most));
     const outline = (ways: readonly Way[], thick: number) =>
-      pathStamp(toPath(strandOutline(ways, { width, height, corners, thickness: thick, past: 0.5 / pitch }), pitch));
+      pathStamp(strandOutline(ways, { width, height, corners, thickness: thick, past: 0.5 / pitch }), pitch);
 
     const book = stampBook<{ ways: Way[]; step?: number }>(({ ways, step }) => `${ways.join()} ${step}`);
     const cells = lineThrough(grid.columns, grid.rows);
@@ -198,7 +199,7 @@ const paint: Shape = {
       }
     }
     const length = stroke * pitch * (1 - 2 * inward);
-    return { stamps: [(attributes) => strokeMarkup(length, attributes)], placed: shuffled(strokes, random) };
+    return { stamps: [strokeStamp(length)], placed: shuffled(strokes, random) };
   },
 };
 

@@ -1,0 +1,128 @@
+/**
+ * What is sent to the worker, and when. One request is in flight at a time and only the newest of what is wanted waits,
+ * so that a slider dragged fast does not leave the worker drawing what nobody is looking for any more. It is apart
+ * from the worker itself so that this can be tested without one.
+ */
+import type { Settings } from '../core/settings';
+import type { View } from '../draw/renderer';
+import type { Question, Reply, Request } from './messages';
+
+type Answer<T extends Reply['type']> = Extract<Reply, { type: T }>;
+
+export interface Queue {
+  /** A new scene. It goes with whatever view suits it when it is sent, and `told` is called once it is drawn. */
+  show(settings: Settings, told: (shown: Answer<'shown'>) => void): void;
+  /** The view has changed. */
+  look(): void;
+  /** Asked once every scene wanted has been drawn, so that the answer is about the newest one. */
+  ask<T extends Question['type']>(question: Extract<Question, { type: T }>): Promise<Answer<T>>;
+  /** Resolves once nothing is wanted and nothing is awaited. */
+  idle(): Promise<void>;
+  reply(reply: Reply): void;
+  /** Nothing more will be drawn: what waits is turned away. */
+  fail(message: string): void;
+}
+
+interface Waiting {
+  readonly done: (reply: Reply) => void;
+  readonly refused: (error: Error) => void;
+}
+
+export function createQueue({
+  send,
+  view,
+  later = queueMicrotask,
+}: {
+  send: (request: Request) => void;
+  /** The view as it is now, read only as it is sent, after every change of the turn has been made. */
+  view: () => View;
+  later?: (task: () => void) => void;
+}): Queue {
+  let scene: { settings: Settings; told: (shown: Answer<'shown'>) => void } | undefined;
+  let looking = false;
+  const questions: (Waiting & { question: Question })[] = [];
+  const idlers: Waiting[] = [];
+  let flight: (Waiting & { id: number }) | undefined;
+  let numbered = 0;
+  let pending = false;
+  let broken: Error | undefined;
+
+  const nothing = () => {};
+
+  const next = () => {
+    pending = false;
+    if (broken || flight) return;
+    const id = numbered + 1;
+    let request: Request;
+    let waiting: Waiting;
+    if (scene) {
+      const { settings, told } = scene;
+      scene = undefined;
+      looking = false;
+      request = { id, type: 'show', settings, view: view() };
+      waiting = { done: (reply) => told(reply as Answer<'shown'>), refused: nothing };
+    } else if (looking) {
+      looking = false;
+      request = { id, type: 'look', view: view() };
+      waiting = { done: nothing, refused: nothing };
+    } else if (questions.length) {
+      const { question, ...rest } = questions.shift()!;
+      request = { id, ...question };
+      waiting = rest;
+    } else {
+      idlers.splice(0).forEach(({ done }) => done(undefined as never));
+      return;
+    }
+    numbered = id;
+    flight = { id, ...waiting };
+    send(request);
+  };
+
+  /** After the turn, so that all that is wanted in it goes together. */
+  const soon = () => {
+    if (pending || broken) return;
+    pending = true;
+    later(next);
+  };
+
+  return {
+    show(settings, told) {
+      scene = { settings, told };
+      soon();
+    },
+    look() {
+      looking = true;
+      soon();
+    },
+    ask<T extends Question['type']>(question: Extract<Question, { type: T }>) {
+      return new Promise<Answer<T>>((resolve, refused) => {
+        if (broken) return refused(broken);
+        questions.push({ question, done: (reply) => resolve(reply as Answer<T>), refused });
+        soon();
+      });
+    },
+    idle() {
+      return new Promise<void>((resolve, refused) => {
+        if (broken) return refused(broken);
+        idlers.push({ done: () => resolve(), refused });
+        soon();
+      });
+    },
+    reply(reply) {
+      // A reply to anything but what is awaited is out of date.
+      if (flight?.id !== reply.id) return;
+      const { done } = flight;
+      flight = undefined;
+      done(reply);
+      soon();
+    },
+    fail(message) {
+      if (broken) return;
+      broken = new Error(message);
+      const turnedAway = [...(flight ? [flight] : []), ...questions.splice(0), ...idlers.splice(0)];
+      flight = undefined;
+      scene = undefined;
+      turnedAway.forEach(({ refused }) => refused(broken!));
+    },
+  };
+}

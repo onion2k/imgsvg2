@@ -1,0 +1,69 @@
+/**
+ * Draws a scene with the 2D canvas, the way the browser itself draws the SVG: every tile is filled from its outline
+ * afresh at each view, so it is sharp at any zoom. It is what is used where WebGL2 is not to be had.
+ */
+import type { Scene } from '../core/mosaic';
+import { tidy } from '../core/outline';
+import { edgesOf, fitSurface, inSight, solidAlpha, type Renderer, type Surface, type View } from './renderer';
+import { readyStamp, type ReadyStamp } from './stamp2d';
+
+export function canvasRenderer(surface: Surface): Renderer {
+  // Either kind of canvas gives the same context, which the types of the two together do not say.
+  const context = (surface as OffscreenCanvas).getContext('2d');
+  if (!context) throw new Error('This canvas cannot be drawn on in 2D.');
+  let scene: Scene | undefined;
+  let stamps: ReadyStamp[] = [];
+  let fills: string[] = [];
+  /** Where each tile goes, rounded as the file rounds it: a letter's baseline lands on one pixel or the next by it. */
+  let places = new Float64Array(0);
+
+  return {
+    show(next) {
+      scene = next;
+      stamps = next.stamps.map((stamp) => readyStamp(context, stamp));
+      fills = next.tiles.map(({ r, g, b }) => `rgb(${r} ${g} ${b})`);
+      places = Float64Array.from(next.tiles.flatMap(({ x, y }) => [Number(tidy(x)), Number(tidy(y))]));
+    },
+    look(view: View) {
+      fitSurface(surface, view);
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, view.width, view.height);
+      if (!scene) return;
+      const edges = edgesOf(scene, view);
+      context.save();
+      context.beginPath();
+      context.rect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+      context.clip();
+      if (scene.background) {
+        context.fillStyle = scene.background;
+        context.fillRect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+      }
+      const { tiles } = scene;
+      for (let i = 0; i < tiles.length; i++) {
+        const tile = tiles[i]!;
+        const stamp = stamps[tile.stamp]!;
+        if (!inSight(tile, stamp.reach, view, edges)) continue;
+        const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180;
+        const size = Number(tidy(tile.scale)) * view.scale;
+        const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size];
+        context.setTransform(
+          cos,
+          sin,
+          -sin,
+          cos,
+          places[i * 2]! * view.scale + view.x,
+          places[i * 2 + 1]! * view.scale + view.y,
+        );
+        context.fillStyle = fills[i]!;
+        stamp.draw(context, solidAlpha(tile.a), size);
+      }
+      context.restore();
+    },
+    dispose() {
+      scene = undefined;
+      stamps = [];
+      fills = [];
+      places = new Float64Array(0);
+    },
+  };
+}

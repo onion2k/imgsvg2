@@ -1,0 +1,177 @@
+/**
+ * The preview as the page has it: a canvas the size of the frame, sitting still behind what scrolls, and a worker that
+ * draws on it. The page's own element for the mosaic is empty; wherever it is put, the worker is told to draw there,
+ * so that scrolling, zooming and fitting are the page's and the drawing is not. Where the worker finds that its canvas
+ * can draw no more, a new one takes its place.
+ */
+import type { Settings } from '../core/settings';
+import type { Bitmap, Kind, Written } from '../draw/engine';
+import type { View } from '../draw/renderer';
+import type { FromWorker, Picture, ToWorker } from './messages';
+import { createQueue } from './queue';
+
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Preview {
+  /** The picture to draw from, which is handed over and is the worker's from then on. */
+  picture(picture: Picture): void;
+  /** Draws these settings, whose mosaic is this large, where the element for it is by then. */
+  show(settings: Settings, size: Size, told: (shown: { tiles: number }) => void): void;
+  /** The element for the mosaic may have moved. */
+  look(): void;
+  svg(): Promise<Written>;
+  /** How large the file is, in bytes. */
+  bytes(): Promise<number>;
+  pixels(scale: number): Promise<Bitmap>;
+  drawn(): Promise<void>;
+  renderer(): Kind | undefined;
+  /** Whether the context is lost just now. */
+  lost(): boolean;
+  /** Loses the context, for a test, and resolves once it is lost: false where there is none to lose. */
+  loseContext(restoreAfter?: number): Promise<boolean>;
+}
+
+/** Whether this browser has what drawing away from the page takes. */
+export const canPreview = (): boolean =>
+  typeof Worker === 'function' &&
+  typeof OffscreenCanvas === 'function' &&
+  'transferControlToOffscreen' in HTMLCanvasElement.prototype;
+
+export function createPreview({
+  canvas: first,
+  mosaic,
+  force,
+  failed,
+}: {
+  canvas: HTMLCanvasElement;
+  /** The element that stands where the mosaic is, as large as it is shown. */
+  mosaic: HTMLElement;
+  /** A renderer asked for by name, for the tests. */
+  force: Kind | undefined;
+  /** Nothing more will be drawn. */
+  failed: (message: string) => void;
+}): Preview {
+  const worker = new Worker(new URL('./draw.worker.ts', import.meta.url), { type: 'module' });
+  const post = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
+
+  let canvas = first;
+  let size: Size = { width: 1, height: 1 };
+  let kind: Kind | undefined;
+  let lost = false;
+  let stopped = false;
+  /** The canvas in the screen's own pixels. */
+  let screen: Size = { width: 1, height: 1 };
+
+  const view = (): View => {
+    const at = mosaic.getBoundingClientRect();
+    const frame = canvas.getBoundingClientRect();
+    const ratio = devicePixelRatio;
+    // Taken to whole pixels, as the browser takes a picture: half a pixel out, every edge would be drawn soft.
+    const x = Math.round((at.left - frame.left) * ratio);
+    const y = Math.round((at.top - frame.top) * ratio);
+    // There is one scale, taken from the longer side: a pixel's rounding of the shorter side of a sliver would put
+    // the far end of the longer one a long way out.
+    const [from, to, length] =
+      size.width >= size.height ? [x, (at.right - frame.left) * ratio, size.width] : [y, (at.bottom - frame.top) * ratio, size.height]; // prettier-ignore
+    return { ...screen, scale: (Math.round(to) - from) / length, x, y };
+  };
+
+  const queue = createQueue({ send: post, view });
+
+  const fail = (message: string) => {
+    stopped = true;
+    queue.fail(message);
+    worker.terminate();
+    failed(message);
+  };
+  worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+    if (data.type === 'drawing') [kind, lost] = [data.renderer, data.lost];
+    else if (data.type === 'spent') {
+      // Said for whoever wonders why the drawing has become slower.
+      console.warn(`The preview is now drawn in 2D: ${data.reason}`);
+      swap();
+    } else if (data.type === 'failed') fail(data.message);
+    else queue.reply(data);
+  };
+  worker.onerror = (event) => fail(event.message || 'The worker stopped.');
+  worker.onmessageerror = () => fail('A message from the worker could not be read.');
+
+  const hand = (make: (offscreen: OffscreenCanvas) => ToWorker) => {
+    const offscreen = canvas.transferControlToOffscreen();
+    post(make(offscreen), [offscreen]);
+  };
+  hand((offscreen) => ({ type: 'start', canvas: offscreen, force }));
+
+  const measure = (entry?: ResizeObserverEntry) => {
+    // One last word may be had of a canvas that has been taken away.
+    if (entry && entry.target !== canvas) entry = undefined;
+    const { width, height } = canvas.getBoundingClientRect();
+    const rounded = { width: Math.round(width * devicePixelRatio), height: Math.round(height * devicePixelRatio) };
+    // Exact where the browser says it, but not believed where it is far from what was worked out, as it is where a
+    // screen is only emulated.
+    const exact = entry?.devicePixelContentBoxSize?.[0];
+    const near =
+      exact && Math.abs(exact.inlineSize - rounded.width) <= 1 && Math.abs(exact.blockSize - rounded.height) <= 1;
+    screen = near ? { width: exact.inlineSize, height: exact.blockSize } : rounded;
+    queue.look();
+  };
+  const resized = new ResizeObserver(([entry]) => measure(entry));
+  const observe = () => {
+    try {
+      resized.observe(canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      // Not every browser knows that box.
+      resized.observe(canvas);
+    }
+  };
+  observe();
+  // A window moved to another screen, or zoomed, changes the pixels to one without changing any size in CSS.
+  const watchRatio = () => {
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      'change',
+      () => {
+        measure();
+        watchRatio();
+      },
+      { once: true },
+    );
+  };
+  watchRatio();
+  // At once, so that the first scene has a canvas to be drawn on.
+  measure();
+
+  /** A canvas like the old one, in its place, for the worker to draw on instead. */
+  function swap(): void {
+    if (stopped) return;
+    const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+    // The old one's size, which is the worker's to set.
+    fresh.removeAttribute('width');
+    fresh.removeAttribute('height');
+    resized.unobserve(canvas);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    hand((offscreen) => ({ type: 'canvas', canvas: offscreen }));
+    observe();
+    measure();
+  }
+
+  return {
+    picture: (picture) => post({ type: 'picture', picture }, [picture.data.buffer]),
+    show(settings, next, told) {
+      // With the scene waiting, the view is read only as the two are sent, so this cannot be read with the old scene.
+      size = next;
+      queue.show(settings, told);
+    },
+    look: () => queue.look(),
+    svg: () => queue.ask({ type: 'svg' }),
+    bytes: async () => (await queue.ask({ type: 'size' })).bytes,
+    pixels: (scale) => queue.ask({ type: 'pixels', scale }),
+    drawn: () => queue.idle(),
+    renderer: () => kind,
+    lost: () => lost,
+    loseContext: async (restoreAfter) => (await queue.ask({ type: 'lose', restoreAfter })).done,
+  };
+}

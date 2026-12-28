@@ -1,5 +1,5 @@
 /** Turns a file the user handed over into pixels, or says in plain words why it could not. */
-import type { Pixels } from '../core/image';
+import type { Picture as Pixels } from './messages';
 
 /** Finer than any tile needs: at the most tiles across, each still has five pixels a side to average. */
 const LONGEST_SIDE = 1024;
@@ -32,7 +32,8 @@ export async function loadPicture(file: File): Promise<Picture> {
       throw new UnreadablePicture('This browser would not give the page a canvas to read the picture with.');
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = { width: canvas.width, height: canvas.height, data };
     return { pixels, width: image.naturalWidth, height: image.naturalHeight };
   } finally {
     URL.revokeObjectURL(url);

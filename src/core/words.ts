@@ -2,7 +2,7 @@
  * Text set as a grid of single letters. The letters stay text, in a font the viewer already has: that way any alphabet
  * works and nothing is fetched, at the price that a computer with other fonts draws them a little differently.
  */
-import { tidy } from './outline';
+import type { Stamp } from './stamp';
 
 const MONO = `Menlo, Consolas, 'DejaVu Sans Mono', monospace`;
 const TYPEWRITER = `'Courier New', Courier, monospace`;
@@ -38,17 +38,13 @@ export function lettersOf(text: string): string[] {
   return letters.length ? letters : split(FALLBACK_TEXT);
 }
 
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escaped = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
-
 /** Letters drawn on a square, which are too wide for the cell at full size. */
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u;
 
-/** A letter as SVG, centred on the origin in a cell this many pixels wide and tall. */
-export function letterMarkup(letter: string, font: Font, width: number, height: number, attributes: string): string {
+/** A letter centred on the origin, to fit a cell this many pixels wide and tall. */
+export function letterStamp(letter: string, font: Font, width: number, height: number): Stamp {
   const { family, weight } = FONTS[font];
   const plain = /\d/.test(letter) || !WIDE.test(letter);
   const size = Math.min(width / (plain ? ADVANCE : 1), height / CAPITAL);
-  const style = `font-family="${family}" font-weight="${weight}" font-size="${tidy(size)}" text-anchor="middle"`;
-  return `<text ${attributes} ${style} y="${tidy((size * CAPITAL) / 2)}">${escaped(letter)}</text>`;
+  return { kind: 'text', letter, family, weight, size, y: (size * CAPITAL) / 2 };
 }

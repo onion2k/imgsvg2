@@ -4,6 +4,7 @@ import { makeMosaic } from '../src/core/mosaic';
 import { seeded } from '../src/core/random';
 import { DEFAULTS, fromLink, LIMITS, LONGEST_TEXT, settle, toLink } from '../src/core/settings';
 import { SHAPES, type Space } from '../src/core/shapes';
+import { stampMarkup } from '../src/core/stamp';
 import { lettersOf } from '../src/core/words';
 import { area, contains, distanceToEdge, flatten, shifted, type P } from './path';
 
@@ -20,7 +21,7 @@ const space = (some: Partial<Space>): Space => ({
 
 function pieces(some: Partial<Space> = {}): { shape: P[]; x: number; y: number }[] {
   const { stamps, placed } = SHAPES.puzzle.layOut(space(some));
-  const outlines = stamps.map((stamp) => flatten(/ d="([^"]+)"/.exec(stamp(''))![1]!));
+  const outlines = stamps.map((stamp) => flatten(/ d="([^"]+)"/.exec(stampMarkup(stamp, ''))![1]!));
   return placed.map(({ x, y, tile }) => ({ shape: shifted(outlines[tile]!, x * PITCH, y * PITCH), x, y }));
 }
 
@@ -148,7 +149,7 @@ describe('the words', () => {
 describe('the Hilbert line', () => {
   const strands = (some: Partial<Space>) => {
     const { stamps, placed } = SHAPES.hilbert.layOut(space(some));
-    const outlines = stamps.map((stamp) => flatten(/ d="([^"]+)"/.exec(stamp(''))![1]!));
+    const outlines = stamps.map((stamp) => flatten(/ d="([^"]+)"/.exec(stampMarkup(stamp, ''))![1]!));
     return placed.map(({ x, y, tile }) => ({ shape: shifted(outlines[tile]!, x * PITCH, y * PITCH), x, y }));
   };
 

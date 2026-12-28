@@ -451,12 +451,23 @@ input[type='range']::-moz-range-thumb {
   min-height: 0;
 }
 
+/* The size of the frame and still behind it. It never takes the pointer, which is for what is over it. */
+#preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .view {
   position: absolute;
   inset: 0;
   display: grid;
   padding: 32px;
   overflow: auto;
+  /* Dragging the canvas about would otherwise select the words round it. */
+  user-select: none;
 }
 
 .view[data-fit] {

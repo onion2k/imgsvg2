@@ -57,8 +57,10 @@
 
       <main class="stage">
         <div class="canvas">
+          <!-- The mosaic is drawn here, behind what scrolls, wherever the empty element for it has got to. -->
+          <canvas id="preview" aria-hidden="true"></canvas>
           <div id="view" class="view" tabindex="0" role="region" aria-label="Canvas">
-            <img id="mosaic" alt="" draggable="false" />
+            <div id="mosaic" role="img" aria-label=""></div>
           </div>
           <div id="empty" class="empty">
             <h2>Drop a picture here</h2>

@@ -21,12 +21,23 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `shapes.ts`: every shape there is to choose, and how each fills a rectangle: its different tiles, and where they go.
   - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
-  - `outline.ts`: a tile's outline, its inset for the gap, and its SVG path.
+  - `outline.ts`: a tile's outline, its inset for the gap, its SVG path and its bounds.
+  - `stamp.ts`: a different tile as data, a path or a letter, and the markup of one. What the file and the preview share.
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
-  - `mosaic.ts`: puts them together. `random.ts`: the one source of chance, seeded.
+  - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
+    `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
+- `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
+  - `engine.ts`: holds the picture and the scene, chooses the renderer, and carries on when WebGL is refused, fails or is lost.
+  - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
+    large and averages them down, or the whole mosaic comes out too dark or too light.
+  - `canvas.ts`: the same in 2D, where there is no WebGL2 worth having.
 - `src/page/` is the page.
   - `main.ts`: the picture and the settings go in, the mosaic, its link and its download come out.
+  - `preview.ts`: owns the canvas and the worker, and says where the mosaic is on the screen. `queue.ts`: one request at a
+    time, the newest waiting. `draw.worker.ts` and `handle.ts`: the worker's end. `messages.ts`: what passes between them.
+  - The page's own thread lays out, draws and writes nothing, or the controls would stick. `#mosaic` is an empty element
+    that is sized and scrolled; the canvas sits still behind it.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
   - `view.ts`: the canvas: fit, zoom and drag.
@@ -45,8 +56,12 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 ## Test API
 
-None is needed yet: the core is called directly, and the page is worked through its controls. `test/path.ts` reads a
-written path back, and shares nothing with the code that writes it.
+`window.imgsvg` (`src/page/api.ts`): `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
+as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
+renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` once with each.
+`DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
+
+The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
 
 ## Edge cases
 
@@ -61,11 +76,16 @@ written path back, and shares nothing with the code that writes it.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
+- **The preview against the file:** they are drawn by different code from one scene. A new kind of stamp needs both
+  renderers and the file, and `smoke/draw.spec.ts` holds them together.
+- **Small tiles:** a few pixels each, where part covers add up wrongly. Look at 200 across, not only at 24.
+- **WebGL:** refused, failing once started, lost and given back, lost for good, lost while a slider moves.
 - **Phone:** 375 and 320 wide, one panel at a time, 44px targets. A desk's controls are 32px, under AAA's 44.
 
 ## Gates
 
-`test/contrast.test.ts` holds the colour tokens to WCAG AAA in both themes. There is no budget for speed or download size.
+`test/contrast.test.ts` holds the colour tokens to WCAG AAA in both themes. There is no gate for speed
+or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL2, and no stall over 50 ms on the page.
 
 ## Done, here
 
@@ -75,6 +95,8 @@ page looked at in a headless browser at a desk's width and a phone's.
 ## What is not held
 
 - Only Chromium is tested. Safari, Firefox and SVG editors are not.
+- Safari before 16.4, and any browser without `OffscreenCanvas` in a worker, is told it cannot draw the preview.
+- A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
 - Words are only seen in this machine's fonts.
 - There is no fuzzer, look test, mutation tool, accessibility scan or commit hook.
 

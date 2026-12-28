@@ -10,6 +10,10 @@ Pick a shape, set the size, gap, scaling, colour variance and background, choose
 in any order: until there is a picture, the settings are shown in grey. The canvas zooms with its buttons, a pinch, ctrl and
 the wheel, or `+`, `-` and `0`, and is dragged about. The page is light or dark as the system is. The settings are kept in the address, so a link or a reload brings them back. The picture never leaves the browser.
 
+The preview is drawn by WebGL2 in a worker, or by a 2D canvas where there is no WebGL2, so the controls stay quick with
+30,000 tiles. The SVG is written only to be downloaded and to say its size. It needs a browser with `OffscreenCanvas`:
+Safari 16.4 or later, or any recent Chrome, Edge or Firefox.
+
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
@@ -23,6 +27,8 @@ Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, 
 
 ## What is different from the first version
 
+- **It does not freeze.** The first version showed the SVG itself, and Chrome takes seconds to style thousands of tiles
+  of different colours, during which nothing on the page moves. This one draws the same tiles on a canvas.
 - **The tiling is exact.** A pattern is a patch of tiles and two steps to repeat it by. The first version placed each
   shape with its own hand-tuned factors, and several did not fit: the fans' rows were too close, and the crosses,
   flowers and pentagons were only near to locking together.

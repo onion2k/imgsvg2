@@ -1,6 +1,6 @@
 /** Overlapping brush strokes, each laid down near its place in the picture. */
-import { tidy } from './outline';
 import type { Random } from './random';
+import type { Stamp } from './stamp';
 
 export const DIRECTIONS = { around: 'Round the middle', slant: 'On a slant', random: 'Every way' } as const;
 export type Direction = keyof typeof DIRECTIONS;
@@ -14,12 +14,16 @@ const BOX = { x: 29.3, y: 57.5, width: 282, height: 78.4 };
 const COVER = 0.8;
 
 /** One stroke lying level about its middle, this many pixels long. */
-export function strokeMarkup(length: number, attributes: string): string {
+export function strokeStamp(length: number): Stamp {
   const scale = length / BOX.width;
-  const x = -(BOX.x + BOX.width / 2) * scale;
-  const y = -(BOX.y + BOX.height / 2) * scale;
-  const place = `translate(${tidy(x)} ${tidy(y)}) scale(${Math.round(scale * 1e5) / 1e5})`;
-  return `<g ${attributes}><path opacity="${COVER}" transform="${place}" d="${STROKE}"/></g>`;
+  const height = BOX.height * scale;
+  return {
+    kind: 'path',
+    d: STROKE,
+    box: { x: -length / 2, y: -height / 2, width: length, height },
+    place: { x: -(BOX.x + BOX.width / 2) * scale, y: -(BOX.y + BOX.height / 2) * scale, scale },
+    opacity: COVER,
+  };
 }
 
 /** Which way a stroke at (x, y) lies, in degrees clockwise from level, in a picture whose middle is given. */

@@ -1,10 +1,12 @@
-/** The page round the core: it passes the settings and the picture in, and shows what comes back. */
-import { greyPicture, sampler } from '../core/image';
-import { makeMosaic, type Mosaic } from '../core/mosaic';
+/** The page round the core: it passes the settings and the picture to the worker that draws, and shows the controls. */
+import { greyPicture } from '../core/image';
+import { measureMosaic } from '../core/mosaic';
 import { fromLink, LIMITS, settle, toLink, type Settings } from '../core/settings';
 import { SHAPES } from '../core/shapes';
 import { fillControls, type Changes } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
+import type { Picture } from './messages';
+import { canPreview, createPreview, type Preview } from './preview';
 import { createView } from './view';
 
 function find<T extends HTMLElement>(id: string, kind: new () => T): T {
@@ -18,31 +20,44 @@ const file = find('file', HTMLInputElement);
 const firstFile = find('first-file', HTMLInputElement);
 const empty = find('empty', HTMLDivElement);
 const download = find('download', HTMLButtonElement);
-const preview = find('mosaic', HTMLImageElement);
+const mosaic = find('mosaic', HTMLDivElement);
+const frame = find('view', HTMLDivElement);
 const status = find('status', HTMLParagraphElement);
 const drop = find('drop', HTMLDivElement);
 const zoomFit = find('zoom-fit', HTMLButtonElement);
 const zoomLevel = find('zoom-level', HTMLParagraphElement);
 
+const CANNOT = 'This browser cannot draw the preview, so there is nothing to download.';
+const FAILED = 'The preview could not be drawn. Reload the page to try again.';
+
 /** Until there is a picture, the settings are shown on this. */
-let picture = greyPicture();
-let sample = sampler(picture);
+const grey = greyPicture();
+let size: { readonly width: number; readonly height: number } = grey;
 let loaded = false;
 let settings: Settings = fromLink(location.hash);
-let mosaic: Mosaic | undefined;
-let shownUrl = '';
+/** Why there is no preview, once there is none. */
+let broken: string | undefined;
 
 const showControls = fillControls(form, change);
-const view = createView(find('view', HTMLDivElement), preview, (scale, fitted) => {
+let preview: Preview | undefined;
+const view = createView(frame, mosaic, (scale, fitted) => {
   zoomFit.ariaPressed = String(fitted);
   zoomLevel.textContent = `${Math.round(scale * 100)}%`;
+  preview?.look();
 });
 
-function say(words: string[], problem = false): void {
+/** Room left where a word will go, so that the words after it do not move while it is not yet known. */
+type Gap = { readonly width: number };
+
+function say(words: (string | Gap)[], problem = false): void {
   // Spaced apart by the style, and by a real space for whoever hears it.
   const parts = words.flatMap((part) => {
     const span = document.createElement('span');
-    span.textContent = part;
+    if (typeof part === 'string') span.textContent = part;
+    else {
+      span.style.display = 'inline-block';
+      span.style.minWidth = `${part.width}px`;
+    }
     return [span, ' '];
   });
   status.replaceChildren(...parts.slice(0, -1));
@@ -53,28 +68,73 @@ function fileSize(bytes: number): string {
   return bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
+/** Numbers each drawing asked for, and the last one after which something else was said. */
+let asked = 0;
+let spoken = 0;
+/** What is said of the mosaic on show. */
+let counts: { drawing: number; tiles: number; pixels: string; held: string[] } | undefined;
+let bytes: number | undefined;
+/** The size of the file as it stands in the line, and how wide it was last. */
+let sizeWord: HTMLElement | undefined;
+let sizeWidth = 0;
+
+function tell(): void {
+  if (!counts) return;
+  const { tiles, pixels, held } = counts;
+  const known = bytes === undefined ? undefined : fileSize(bytes);
+  const room = known ?? (sizeWidth ? { width: sizeWidth } : undefined);
+  say([`${tiles.toLocaleString('en')} tiles`, pixels, ...(room === undefined ? [] : [room]), ...held]);
+  sizeWord = room === undefined ? undefined : (status.children[2] as HTMLElement);
+}
+
+/** Takes out a size that is no longer the file's, and leaves its room. */
+function forgetSize(): void {
+  bytes = undefined;
+  if (!sizeWord?.textContent) return;
+  sizeWidth = sizeWord.offsetWidth;
+  sizeWord.style.display = 'inline-block';
+  sizeWord.style.minWidth = `${sizeWidth}px`;
+  sizeWord.textContent = '';
+}
+
+/** How long changes must have rested before the file is written for its size. */
+const RESTED = 200;
+let sizing = 0;
+
 function draw(): void {
-  mosaic = makeMosaic(picture, settings, sample);
-  // Shown as an image, not as part of the page: thousands of tiles then cost the page one element.
-  const blob = new Blob([mosaic.svg], { type: 'image/svg+xml' });
-  const url = URL.createObjectURL(blob);
-  URL.revokeObjectURL(shownUrl);
-  shownUrl = url;
-  preview.src = url;
-  view.resize(mosaic);
+  waiting = 0;
+  const measured = measureMosaic(size, settings);
   const { name } = SHAPES[settings.shape];
-  if (!loaded) {
-    preview.alt = `The ${name} pattern in grey.`;
-    say(['Shown in grey until there is a picture']);
-    return;
-  }
-  preview.alt = `The picture as a mosaic: ${name}, ${mosaic.across} tiles across.`;
-  say([
-    `${mosaic.tiles.toLocaleString('en')} tiles`,
-    `${Math.round(mosaic.width)} × ${Math.round(mosaic.height)} px`,
-    fileSize(blob.size),
-    ...(mosaic.across < settings.across ? [`Held to ${mosaic.across} across, because the picture is tall`] : []),
-  ]);
+  mosaic.ariaLabel = loaded
+    ? `The picture as a mosaic: ${name}, ${measured.across} tiles across.`
+    : `The ${name} pattern in grey.`;
+  // Sized at once, without waiting to be drawn.
+  view.resize(measured);
+  const drawing = ++asked;
+  clearTimeout(sizing);
+  if (broken) return;
+  if (!loaded) say(['Shown in grey until there is a picture']);
+  else forgetSize();
+  const pixels = `${Math.round(measured.width)} × ${Math.round(measured.height)} px`;
+  const held =
+    measured.across < settings.across ? [`Held to ${measured.across} across, because the picture is tall`] : [];
+  preview?.show(settings, measured, ({ tiles }) => {
+    if (!loaded || drawing <= spoken) return;
+    counts = { drawing, tiles, pixels, held };
+    tell();
+  });
+  if (!loaded || !preview) return;
+  sizing = window.setTimeout(() => {
+    preview!.bytes().then(
+      (found) => {
+        if (drawing !== asked || drawing <= spoken) return;
+        bytes = found;
+        tell();
+      },
+      // Said already, by whatever turned it away.
+      () => {},
+    );
+  }, RESTED);
 }
 
 let waiting = 0;
@@ -82,6 +142,13 @@ let waiting = 0;
 function drawSoon(): void {
   cancelAnimationFrame(waiting);
   waiting = requestAnimationFrame(draw);
+}
+
+/** Draws now what is waiting for its frame, for whoever is about to ask about it. */
+function flush(): void {
+  if (!waiting) return;
+  cancelAnimationFrame(waiting);
+  draw();
 }
 
 let linking = 0;
@@ -97,29 +164,51 @@ function change(wanted: Changes): void {
   linking = window.setTimeout(() => history.replaceState(null, '', `#${toLink(settings)}`), 200);
 }
 
-let asked = 0;
+/** Words that are not about the mosaic, which what is heard of it later must not write over. */
+function interrupt(words: string, problem = false): void {
+  spoken = asked;
+  counts = undefined;
+  sizeWord = undefined;
+  clearTimeout(sizing);
+  say([words], problem);
+}
+
+function fail(words: string): void {
+  broken = words;
+  download.disabled = true;
+  interrupt(words, true);
+}
+
+function give(picture: Picture): void {
+  size = { width: picture.width, height: picture.height };
+  preview?.picture(picture);
+}
+
+let chosenLast = 0;
 async function use(chosen: File | undefined): Promise<void> {
   if (!chosen) return;
-  const ask = ++asked;
-  say([`Reading ${chosen.name}…`]);
+  const ask = ++chosenLast;
+  if (!broken) interrupt(`Reading ${chosen.name}…`);
   try {
     const read = await loadPicture(chosen);
     // A bigger picture chosen first can finish last; only the latest one counts.
-    if (ask !== asked) return;
-    picture = read.pixels;
-    sample = sampler(picture);
+    if (ask !== chosenLast) return;
+    // Drawn from before this is done, so that nothing waiting draws the new picture as if it were the old.
+    cancelAnimationFrame(waiting);
+    give(read.pixels);
     loaded = true;
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
-    download.disabled = false;
+    download.disabled = broken !== undefined;
     // What was used to choose it is about to go, and the keyboard would be left nowhere.
     if (empty.contains(document.activeElement)) file.focus();
     empty.hidden = true;
     view.fit();
     draw();
+    if (broken) say([broken], true);
   } catch (error) {
-    if (ask !== asked) return;
-    say([error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that picture.'], true);
+    if (ask !== chosenLast) return;
+    interrupt(error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that picture.', true);
     if (!(error instanceof UnreadablePicture)) console.error(error);
   }
 }
@@ -134,13 +223,21 @@ for (const input of [file, firstFile]) {
 find('shuffle', HTMLButtonElement).addEventListener('click', () => {
   change({ seed: (settings.seed % LIMITS.seed.max) + 1 });
 });
+let saved = '';
 download.addEventListener('click', () => {
-  // Drawn afresh, in case a change is still waiting for its frame.
-  draw();
-  const link = document.createElement('a');
-  link.href = shownUrl;
-  link.download = `imgsvg-${settings.shape}.svg`;
-  link.click();
+  // A change still waiting for its frame is asked for first, so that the file is of the newest settings.
+  flush();
+  preview?.svg().then(
+    ({ svg, shape }) => {
+      URL.revokeObjectURL(saved);
+      saved = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      const link = document.createElement('a');
+      link.href = saved;
+      link.download = `imgsvg-${shape}.svg`;
+      link.click();
+    },
+    () => {},
+  );
 });
 zoomFit.addEventListener('click', () => view.fit());
 find('zoom-in', HTMLButtonElement).addEventListener('click', () => view.zoom(true));
@@ -178,5 +275,56 @@ window.addEventListener('drop', (event) => {
   void use(event.dataTransfer?.files[0]);
 });
 
+frame.addEventListener('scroll', () => preview?.look(), { passive: true });
+
+if (canPreview()) {
+  const wanted = new URLSearchParams(location.search).get('draw');
+  preview = createPreview({
+    canvas: find('preview', HTMLCanvasElement),
+    mosaic,
+    force: wanted === 'webgl' || wanted === 'canvas' ? wanted : undefined,
+    failed: (message) => {
+      console.error(message);
+      fail(FAILED);
+    },
+  });
+} else fail(CANNOT);
+
+const nextFrame = () => new Promise(requestAnimationFrame);
+const reach = (): Preview => {
+  if (!preview) throw new Error(CANNOT);
+  return preview;
+};
+window.imgsvg = {
+  async drawn() {
+    do {
+      // Sizes that have changed are heard of as a frame is made.
+      await nextFrame();
+      await nextFrame();
+      flush();
+      await reach().drawn();
+      // What has been drawn is on the screen a frame or two later.
+      await nextFrame();
+      await nextFrame();
+    } while (waiting);
+  },
+  async svg() {
+    flush();
+    return (await reach().svg()).svg;
+  },
+  pixels(scale) {
+    flush();
+    return reach().pixels(scale);
+  },
+  renderer: () => preview?.renderer(),
+  lost: () => preview?.lost() ?? false,
+  loseContext(restoreAfter) {
+    flush();
+    return reach().loseContext(restoreAfter);
+  },
+};
+
 showControls(settings);
+// The settings are shown on the grey picture until there is one of the user's.
+give({ width: grey.width, height: grey.height, data: new Uint8ClampedArray(grey.data) });
 draw();

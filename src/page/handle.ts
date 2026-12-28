@@ -1,0 +1,62 @@
+/**
+ * What the worker does with each message: passes it to the engine and sends back the answer. Apart from the worker's
+ * own file so that it can be tested with no worker, and so that each request can be seen to be answered once.
+ */
+import { createEngine, type Engine, type Hooks } from '../draw/engine';
+import type { FromWorker, ToWorker } from './messages';
+
+export function createHandler(
+  post: (message: FromWorker, transfer?: Transferable[]) => void,
+  hooks: Partial<Pick<Hooks, 'later' | 'make'>> = {},
+): (message: ToWorker) => void {
+  let engine: Engine | undefined;
+
+  const handle = (message: ToWorker): void => {
+    if (message.type === 'start') {
+      engine = createEngine(message.canvas, message.force, {
+        ...hooks,
+        drawing: (renderer, lost) => post({ type: 'drawing', renderer, lost }),
+        spent: (reason) => post({ type: 'spent', reason }),
+      });
+      return;
+    }
+    // Without one, what stopped it being made has already been said.
+    if (!engine) return;
+    switch (message.type) {
+      case 'canvas':
+        engine.canvas(message.canvas);
+        return;
+      case 'picture':
+        engine.picture(message.picture);
+        return;
+      case 'show':
+        post({ type: 'shown', id: message.id, ...engine.show(message.settings, message.view) });
+        return;
+      case 'look':
+        engine.look(message.view);
+        post({ type: 'looked', id: message.id });
+        return;
+      case 'svg':
+        post({ type: 'svg', id: message.id, ...engine.svg() });
+        return;
+      case 'size':
+        post({ type: 'size', id: message.id, bytes: new Blob([engine.svg().svg]).size });
+        return;
+      case 'pixels': {
+        const bitmap = engine.pixels(message.scale);
+        post({ type: 'pixels', id: message.id, ...bitmap }, [bitmap.data.buffer]);
+        return;
+      }
+      case 'lose':
+        engine.loseContext(message.restoreAfter, (done) => post({ type: 'lose', id: message.id, done }));
+    }
+  };
+
+  return (message) => {
+    try {
+      handle(message);
+    } catch (error) {
+      post({ type: 'failed', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+}
