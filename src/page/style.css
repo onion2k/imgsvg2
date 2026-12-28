@@ -165,7 +165,7 @@ button:disabled,
 }
 
 /* A real input lies over what is drawn for it, unseen, and takes the click, the drop and the focus itself. */
-:is(.button, .choice label, .shapes label) input {
+:is(.button, .choice label, .shapes label, .picture label) input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -312,14 +312,43 @@ input[type='range']:disabled {
   color: var(--soft);
 }
 
-#second-name {
+#pictures {
   /* The words between it and the heading, which floats, are gone by the time it shows. */
   clear: both;
+  display: grid;
+  /* Or a long name would push the buttons off the side. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   margin-bottom: 8px;
+}
+
+.picture {
+  display: flex;
+  gap: 4px;
+}
+
+.picture label {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+}
+
+.picture span {
   overflow: hidden;
-  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.picture button {
+  flex: none;
+  width: var(--control);
+  padding: 0;
 }
 
 .buttons {
@@ -371,6 +400,22 @@ input[type='range']:disabled {
   height: 48px;
 }
 
+/* Set aside, as a menu is. */
+.choice:has(:disabled) {
+  border-style: dashed;
+  background: transparent;
+  color: var(--soft);
+}
+
+.choice:has(:disabled) :is(label, input) {
+  cursor: not-allowed;
+}
+
+.choice:has(:disabled) label:has(:checked) {
+  background: transparent;
+  color: var(--soft);
+}
+
 .choice:has(.chip) label {
   flex-direction: column;
   font-size: 0.75rem;
@@ -399,7 +444,7 @@ input[type='range']:disabled {
   background: linear-gradient(to top right, transparent 46%, currentColor 46% 54%, transparent 54%);
 }
 
-:is(.choice, .shapes) label:has(:checked) {
+:is(.choice, .shapes, .picture) label:has(:checked) {
   background: var(--ink);
   color: var(--on-ink);
   font-weight: 500;
@@ -550,9 +595,18 @@ input[type='range']::-moz-range-thumb {
 
 /* Auto margins, not centring: a centred picture bigger than its frame cannot be scrolled to its start. */
 #mosaic {
+  position: relative;
   display: block;
   max-width: none;
   margin: auto;
+}
+
+/* What a video keeps, in two lines, so that it is seen over any colour. */
+#cut {
+  position: absolute;
+  border: 2px solid #ffffff;
+  outline: 2px solid #000000;
+  pointer-events: none;
 }
 
 .empty {
@@ -670,7 +724,7 @@ footer:has(.problem) {
 /* Focus */
 
 :is(button, select, input, .view, a):focus-visible,
-:is(.button, .choice label, .shapes label):has(:focus-visible) {
+:is(.button, .choice label, .shapes label, .picture label):has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }

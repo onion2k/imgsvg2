@@ -437,6 +437,13 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
     picture: 'alpha',
     moment: 0.6,
   },
+  'moving on to a third': { settings: { shape: 'puzzle', across: 20 }, moment: 1.5 },
+  'flipping on to a third': {
+    settings: { shape: 'blocks', across: 24 },
+    moment: 1.5,
+    motion: { ...usual('flip'), spread: 60 },
+  },
+  'at a third': { settings: { shape: 'hilbert', across: 20, scaling: 'soft' }, moment: 2 },
   'moved all the way': { settings: { shape: 'blocks', across: 24 }, moment: 1 },
   spinning: {
     settings: { shape: 'triangle', across: 24 },

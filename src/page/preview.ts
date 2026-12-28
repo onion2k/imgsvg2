@@ -5,8 +5,8 @@
  * can draw no more, a new one takes its place.
  */
 import type { Settings } from '../core/settings';
-import { usual, type Motion } from '../core/movement';
-import type { Bitmap, Film, Kind, Look, Written } from '../draw/engine';
+import type { Path } from '../core/movement';
+import type { Bitmap, Film, Filming, Kind, Look, Written } from '../draw/engine';
 import type { FromWorker, Picture, ToWorker } from './messages';
 import { createQueue } from './queue';
 
@@ -31,20 +31,23 @@ export interface Preview {
   show(settings: Settings, size: Size, told: (shown: { tiles: number }) => void): void;
   /** The element for the mosaic may have moved. */
   look(): void;
-  /** The picture to make from the first one's tiles, handed over like the first, or none. */
-  second(picture: Picture | undefined): void;
-  /** Which moment is looked at from now on, from 0 for the first picture to 1 for the rebuilt one. */
-  at(moment: number, motion: Motion): void;
-  /** How far the tiles go towards the second picture's colours from now on, from 0 to 1: drawn, in the file and filmed. */
+  /**
+   * The pictures to make from the first one's tiles, in order, by numbers of the page's own. Those that are new are
+   * handed over like the first, and those left out are let go.
+   */
+  others(numbers: readonly number[], fresh: ReadonlyMap<number, Picture>): void;
+  /** Which moment is looked at from now on, a whole number being a picture, and how the tiles come to each. */
+  at(moment: number, paths: readonly Path[]): void;
+  /** How far the tiles go towards the colours of the picture they make from now on, from 0 to 1: drawn, in the file and filmed. */
   recolour(part: number): void;
-  /** Works a little at which tile goes where, and says whether that is done. */
-  finish(): Promise<boolean>;
-  /** The file of the first picture, or of the rebuilt one. */
-  svg(rebuilt: boolean): Promise<Written>;
+  /** Works a little at which tile goes where in a picture, or in all, and says how much of that is done, from 0 to 1. */
+  finish(picture?: number): Promise<number>;
+  /** The file of a picture, the first being 0. */
+  svg(picture: number): Promise<Written>;
   /** How large that file is, in bytes. */
-  bytes(rebuilt: boolean): Promise<number>;
-  /** A video of the tiles going there and back. It is turned away with a NoFilm, which says why. */
-  film(motion: Motion, progress: (part: number) => void): Promise<Film>;
+  bytes(picture: number): Promise<number>;
+  /** A video of the tiles going from picture to picture. It is turned away with a NoFilm, which says why. */
+  film(how: Omit<Filming, 'recolour'>, progress: (part: number) => void): Promise<Film>;
   /** Calls the film off. */
   cut(): void;
   pixels(scale: number): Promise<Bitmap>;
@@ -87,7 +90,7 @@ export function createPreview({
   /** The canvas in the screen's own pixels. */
   let screen: Size = { width: 1, height: 1 };
 
-  let time: { moment: number; motion: Motion } = { moment: 0, motion: usual('sweep') };
+  let time: { moment: number; paths: readonly Path[] } = { moment: 0, paths: [] };
   let recolour = 0;
   let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
 
@@ -190,17 +193,21 @@ export function createPreview({
 
   return {
     picture: (picture) => post({ type: 'picture', picture }, [picture.data.buffer]),
-    second: (picture) => post({ type: 'second', picture }, picture ? [picture.data.buffer] : []),
-    at: (moment, motion) => {
-      time = { moment, motion };
+    others: (numbers, fresh) =>
+      post(
+        { type: 'others', numbers, fresh },
+        [...fresh.values()].map(({ data }) => data.buffer),
+      ),
+    at: (moment, paths) => {
+      time = { moment, paths };
     },
     recolour: (part) => {
       recolour = part;
     },
-    film: (motion, progress) =>
+    film: (how, progress) =>
       new Promise((done, refused) => {
         filming = { progress, done, refused };
-        post({ type: 'film', motion, recolour });
+        post({ type: 'film', ...how, recolour });
       }),
     cut: () => post({ type: 'cut' }),
     show(settings, next, told) {
@@ -209,9 +216,10 @@ export function createPreview({
       queue.show(settings, told);
     },
     look: () => queue.look(),
-    svg: (rebuilt) => queue.ask({ type: 'svg', rebuilt, recolour }),
-    bytes: async (rebuilt) => (await queue.ask({ type: 'size', rebuilt, recolour })).bytes,
-    finish: async () => (await queue.ask({ type: 'finish' })).done,
+    svg: (picture) => queue.ask({ type: 'svg', picture, recolour }),
+    bytes: async (picture) => (await queue.ask({ type: 'size', picture, recolour })).bytes,
+    finish: async (picture) =>
+      (await queue.ask(picture === undefined ? { type: 'finish' } : { type: 'finish', picture })).done,
     pixels: (scale) => queue.ask({ type: 'pixels', scale }),
     drawn: () => queue.idle(),
     renderer: () => kind,

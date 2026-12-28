@@ -71,20 +71,23 @@ between them.
 
 ## Rebuild
 
-A second picture can be made from the tiles of the first. Each is used once, and goes where it suits the second picture best, by
-brightness and then by colour. It can be made out from about 36 tiles across. The second picture is cropped to the proportions of the
-first.
+Up to five more pictures can be made from the tiles of the first. Each tile is used once in a picture, and goes where it suits that one
+best, by brightness and then by colour. A picture can be made out from about 36 tiles across. Each is cropped to the proportions of the
+first. They are in a list, in the order they are gone through, and choosing one shows it.
 
-Both ends look like the pictures that were chosen: each tile starts in the first one's colour and changes to the second one's as it
+Every one looks like the picture that was chosen: each tile starts in the first one's colour and changes to the next one's as it
 travels. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
 and greens, which suits pictures with much in common. At 50% they are as light and dark as the second picture and half way to its colours.
 
-Play sends the tiles there and back, as a sweep, a swirl or a scatter, or flips them. A flip is the quietest: every tile stays where it is
-and turns over, like a card, to show the second picture on its back. Motion says which way they go, how long they take and how long each
-picture stands, how many are on their way at once, how far their paths curve, and how often they spin. Save video makes that an MP4, 9.6
-seconds long unless it is told otherwise, and 1080 pixels on its longer side, that loops without a jump. It is made in the browser, and
-neither picture leaves it. Download SVG saves whichever of
-the two is on show. A link cannot hold a picture, so the second is not in it.
+Play sends the tiles from each picture to the next and home to the first, as a sweep, a swirl or a scatter, or flips them. A flip is the
+quietest: every tile stays where it is and turns over, like a card, to show the next picture on its back. Motion says which way they go,
+how long they take and how long each picture stands, how many are on their way at once, how far their paths curve, and how often they
+spin. With three pictures or more, the way to each can have a motion of its own.
+
+Save video makes that an MP4, 9.6 seconds long for two pictures unless it is told otherwise, that loops without a jump. Or it can go
+through them once, and end on the last. It has the picture's own proportions, 1080 pixels on the longer side, or is square, tall or wide:
+filled, with an outline on the preview to show what is kept, or with the whole picture between bars. It is made in the browser, and no
+picture leaves it. Download SVG saves whichever is on show. A link cannot hold a picture, so the others are not in it.
 
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size
 of where it lands. Where the first picture has too few tiles, some are used twice, and where it has too many, some are left out.

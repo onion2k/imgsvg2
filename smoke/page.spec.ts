@@ -346,6 +346,8 @@ test('Spiral winds the tiles into where its sliders say, and keeps that while ot
   await page.getByRole('radio', { name: 'Spiral' }).check();
   await expect.poll(() => source(page)).toBe(files.at(-1));
 
+  // The link is written once changes rest, and is all that a reload has to go by.
+  await expect(page).toHaveURL(/shape=spiral/);
   await page.reload();
   await expect(sliders[1]!).toHaveValue('70');
   await expect.poll(() => source(page)).toBe(files.at(-1));
@@ -381,6 +383,7 @@ test('Creatures is of seven, and keeps which while others are chosen', async ({ 
   await expect(page.getByRole('combobox', { name: 'Tile', exact: true })).toHaveValue('square');
   await page.locator('input[name=shape][value=creatures]').check();
   await expect.poll(() => source(page)).toBe(files.at(-1));
+  await expect(page).toHaveURL(/shape=creatures/);
   await page.reload();
   await expect(creature).toHaveValue('cats');
   await expect.poll(() => source(page)).toBe(files.at(-1));
@@ -414,6 +417,7 @@ test('Spiral is of squares or creatures, and keeps which while others are chosen
   await expect(tile).toBeHidden();
   await page.locator('input[name=shape][value=spiral]').check();
   await expect.poll(() => source(page)).toBe(files.at(-1));
+  await expect(page).toHaveURL(/shape=spiral/);
   await page.reload();
   await expect(tile).toHaveValue('cats');
   await expect.poll(() => source(page)).toBe(files.at(-1));
@@ -449,6 +453,7 @@ test('Softness bends the sides of the shapes that have it, and is kept for the n
   await page.getByRole('radio', { name: 'Square', exact: true }).first().check();
   await expect(slider(page, 'Softness')).toHaveValue('60');
   await expect.poll(() => source(page)).toBe(soft);
+  await expect(page).toHaveURL(/shape=square/);
   await page.reload();
   await expect(slider(page, 'Softness')).toHaveValue('60');
   await expect.poll(() => source(page)).toBe(soft);

@@ -104,14 +104,16 @@ function forgetSize(): void {
 const RESTED = 200;
 let sizing = 0;
 
+const ORDINALS = ['second', 'third', 'fourth', 'fifth', 'sixth'];
+
 function draw(): void {
   waiting = 0;
   const measured = measureMosaic(size, settings);
   const { name } = SHAPES[settings.shape];
-  rebuild?.changed(settings.background === 'none');
-  const rebuilt = rebuild?.rebuilt ?? false;
+  rebuild?.changed(settings.background === 'none', measured);
+  const shown = rebuild?.shown ?? 0;
   mosaic.ariaLabel = loaded
-    ? `The ${rebuilt ? "second picture, made from the first one's tiles" : 'picture as a mosaic'}: ${name}, ${measured.across} tiles across.`
+    ? `The ${shown ? `${ORDINALS[shown - 1]} picture, made from the first one's tiles` : 'picture as a mosaic'}: ${name}, ${measured.across} tiles across.`
     : `The ${name} pattern in grey.`;
   // Sized at once, without waiting to be drawn.
   view.resize(measured);
@@ -136,17 +138,19 @@ function weigh(): void {
   clearTimeout(sizing);
   if (!loaded || !preview || broken) return;
   const drawing = asked;
-  const rebuilt = rebuild?.rebuilt ?? false;
+  const shown = rebuild?.shown ?? 0;
   sizing = window.setTimeout(() => {
-    const matched = rebuilt ? rebuild!.matched() : Promise.resolve(true);
+    const matched = shown ? rebuild!.matched(shown) : Promise.resolve(true);
     // Where it was not, something has changed, and that will be asked about in its turn.
     matched
-      .then((done) => (done ? preview!.bytes(rebuilt) : undefined))
+      .then((done) => (done ? preview!.bytes(shown) : undefined))
       .then(
         (found) => {
           if (found === undefined || drawing !== asked || drawing <= spoken) return;
           bytes = found;
           tell();
+          // The rest are seen to while nothing is asked for, so that there is less to wait for once it is played.
+          rebuild?.matched().catch(() => {});
         },
         // Said already, by whatever turned it away.
         () => {},
@@ -221,7 +225,7 @@ async function use(chosen: File | undefined): Promise<void> {
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
-    rebuild?.ready();
+    rebuild?.ready(chosen.name);
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
     download.disabled = broken !== undefined;
@@ -260,9 +264,10 @@ function save(parts: BlobPart, type: string, name: string): void {
 download.addEventListener('click', () => {
   // A change still waiting for its frame is asked for first, so that the file is of the newest settings.
   flush();
-  const rebuilt = rebuild?.rebuilt ?? false;
-  preview?.svg(rebuilt).then(
-    ({ svg, shape }) => save(svg, 'image/svg+xml', `imgsvg-${shape}${rebuilt ? '-rebuilt' : ''}.svg`),
+  const shown = rebuild?.shown ?? 0;
+  preview?.svg(shown).then(
+    ({ svg, shape }) =>
+      save(svg, 'image/svg+xml', `imgsvg-${shape}${shown ? '-rebuilt' : ''}${shown > 1 ? `-${shown + 1}` : ''}.svg`),
     () => {},
   );
 });
@@ -318,7 +323,14 @@ if (canPreview()) {
       fail(FAILED);
     },
   });
-  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), { preview, redraw: drawSoon, recoloured, save });
+  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), {
+    preview,
+    mosaic,
+    redraw: drawSoon,
+    flush,
+    recoloured,
+    save,
+  });
 } else fail(CANNOT);
 
 const nextFrame = () => new Promise(requestAnimationFrame);
@@ -335,7 +347,7 @@ window.imgsvg = {
       flush();
       await reach().drawn();
       // Sooner than it would be, which waits for changes to rest.
-      if (rebuild?.rebuilt) await rebuild.matched();
+      if (rebuild?.shown) await rebuild.matched(rebuild.shown);
       // What has been drawn is on the screen a frame or two later.
       await nextFrame();
       await nextFrame();
@@ -343,7 +355,7 @@ window.imgsvg = {
   },
   async svg() {
     flush();
-    return (await reach().svg(rebuild?.rebuilt ?? false)).svg;
+    return (await reach().svg(rebuild?.shown ?? 0)).svg;
   },
   pixels(scale) {
     flush();

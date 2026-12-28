@@ -348,8 +348,8 @@ describe('the worker’s messages', () => {
   const all = (handle: ReturnType<typeof start>['handle'], from: number) => {
     handle({ id: from, type: 'show', settings: settings(from), view: view(1) });
     handle({ id: from + 1, type: 'look', view: view(2) });
-    handle({ id: from + 2, type: 'svg', rebuilt: false });
-    handle({ id: from + 3, type: 'size', rebuilt: false });
+    handle({ id: from + 2, type: 'svg', picture: 0 });
+    handle({ id: from + 3, type: 'size', picture: 0 });
   };
   const answers = (from: number) => [`${from} shown`, `${from + 1} looked`, `${from + 2} svg`, `${from + 3} size`];
 
@@ -394,10 +394,10 @@ describe('the worker’s messages', () => {
 
 describe('a second picture', () => {
   const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
-  const at = (moment: number, scale = 1) => ({ ...view(scale), moment, motion: usual('scatter') });
+  const at = (moment: number, scale = 1) => ({ ...view(scale), moment, paths: [usual('scatter')] });
   const held = (r: ReturnType<typeof rig>) => {
     const all = engineOn(r);
-    all.engine.second(second);
+    all.engine.others([second]);
     all.engine.show(settings(1), at(1));
     while (!all.engine.finish(5));
     return all;
@@ -424,12 +424,12 @@ describe('a second picture', () => {
     const [r, other] = [rig(), rig()];
     const { engine } = held(r);
     const hasty = engineOn(other).engine;
-    hasty.second(second);
+    hasty.others([second]);
     hasty.show(settings(1), at(1));
-    expect(hasty.svg(true).svg).toBe(engine.svg(true).svg);
-    expect(engine.svg(false).svg).not.toBe(engine.svg(true).svg);
+    expect(hasty.svg(1).svg).toBe(engine.svg(1).svg);
+    expect(engine.svg(0).svg).not.toBe(engine.svg(1).svg);
     // Written unasked for, what is on show is yet to be brought up to it.
-    expect(hasty.finish(0)).toBe(true);
+    expect(hasty.finish(0)).toBe(1);
     expect(places(drawing(other).tiles)).toEqual(places(drawing(r).tiles));
   });
 
@@ -438,38 +438,37 @@ describe('a second picture', () => {
     const { engine } = held(r);
     const now = drawing(r);
     const [own, { shows }] = [places(now.tiles), now];
-    const file = engine.svg(true).svg;
+    const file = engine.svg(1).svg;
     engine.look({ ...at(1), recolour: 1 });
     const all = places(now.tiles);
     expect(all).not.toEqual(own);
     expect(now.shows).toBe(shows);
-    expect(engine.svg(true).svg).toBe(file);
-    const recoloured = engine.svg(true, 1).svg;
+    expect(engine.svg(1).svg).toBe(file);
+    const recoloured = engine.svg(1, 1).svg;
     expect(recoloured).not.toBe(file);
-    expect(engine.svg(true, 1).svg).toBe(recoloured);
+    expect(engine.svg(1, 1).svg).toBe(recoloured);
     engine.look({ ...at(0.5), recolour: 1 });
     const [half] = [places(now.tiles)];
     engine.look({ ...at(0.5), recolour: 0 });
     expect(places(now.tiles)).not.toEqual(half);
     engine.look(at(1));
     expect(places(now.tiles)).toEqual(own);
-    expect(engine.svg(true).svg).toBe(file);
-    expect(engine.svg(false, 1)).toEqual(engine.svg());
+    expect(engine.svg(1).svg).toBe(file);
+    expect(engine.svg(0, 1)).toEqual(engine.svg());
   });
 
-  it('is sent again for a change to the paths, and not for one to how long they take', () => {
+  it('is sent again for a change to its path, and not for one to that of another or to the view', () => {
     const r = rig();
     const { engine } = held(r);
     const half = at(0.5);
     engine.look(half);
     const { tiles } = drawing(r);
     const before = places(tiles);
-    const motion = usual('scatter');
-    engine.look({ ...half, motion: { ...motion, duration: 9, pause: 0 } });
+    engine.look({ ...half, paths: [usual('scatter'), usual('flip')], scale: 2 });
     expect(drawing(r).tiles).toBe(tiles);
-    engine.look({ ...half, motion: { ...motion, spread: 100, curve: 90 } });
+    engine.look({ ...half, paths: [{ ...usual('scatter'), spread: 100, curve: 90 }] });
     expect(places(drawing(r).tiles)).not.toEqual(before);
-    engine.look({ ...half, motion: usual('flip') });
+    engine.look({ ...half, paths: [usual('flip')] });
     expect(drawing(r).tiles.some(({ tip }) => tip)).toBe(true);
     engine.look(half);
     expect(places(drawing(r).tiles)).toEqual(before);
@@ -478,13 +477,13 @@ describe('a second picture', () => {
   it('is forgotten when it is taken away, and nothing is as if it had been', () => {
     const [r, plain] = [rig(), rig()];
     const { engine } = held(r);
-    engine.second(undefined);
+    engine.others([]);
     engine.show(settings(1), at(1));
     const without = engineOn(plain).engine;
     without.show(settings(1), view(1));
     expect(drawing(r).tiles).toEqual(drawing(plain).tiles);
-    expect(engine.svg(true)).toEqual(without.svg(false));
-    expect(engine.finish(5)).toBe(true);
+    expect(engine.svg(1)).toEqual(without.svg(0));
+    expect(engine.finish(5)).toBe(1);
   });
 
   it('is at the same moment on a context given back, and on the canvas that takes over', () => {
@@ -509,17 +508,17 @@ describe('a second picture', () => {
     for (const moment of [1, 0.5]) {
       const [r, other] = [rig(), rig()];
       const { engine } = engineOn(r);
-      engine.second(second);
+      engine.others([second]);
       engine.show(many, at(moment));
       const before = places(drawing(r).tiles);
-      while (!engine.finish(5));
+      while (engine.finish(5) < 1);
       const after = places(drawing(r).tiles);
       expect(after).not.toEqual(before);
       // One that is not looked at until the match is done has nothing old to be left with.
       const late = engineOn(other).engine;
-      late.second(second);
+      late.others([second]);
       late.show(many, at(0));
-      while (!late.finish(5));
+      while (late.finish(5) < 1);
       late.look(at(moment));
       expect(places(drawing(other).tiles)).toEqual(after);
     }
@@ -528,11 +527,133 @@ describe('a second picture', () => {
   it('works on for no longer than it is given, and is asked again', () => {
     const r = rig();
     const { engine } = engineOn(r);
-    engine.second(second);
+    engine.others([second]);
     engine.show(settle({ ...settings(1), across: 100 }), at(1));
     const started = performance.now();
-    expect(engine.finish(5)).toBe(false);
+    expect(engine.finish(5)).toBeLessThan(1);
     expect(performance.now() - started).toBeLessThan(400);
-    while (!engine.finish(40));
+    while (engine.finish(40) < 1);
+  });
+});
+
+describe('several pictures', () => {
+  const like = (shade: (x: number, y: number) => number, name = 0) => ({
+    width: 12,
+    height: 8,
+    data: Uint8ClampedArray.from({ length: 12 * 8 * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : shade((i >> 2) % 12, Math.floor((i >> 2) / 12)) + name + (i % 4),
+    ),
+  });
+  const PICTURES = [like((x) => x * 20), like((_, y) => y * 30), like((x, y) => (x * y * 40) % 250)];
+  const at = (moment: number) => ({
+    ...view(1),
+    moment,
+    paths: [usual('sweep'), usual('swirl'), usual('flip')],
+    recolour: 1,
+  });
+  const many = settle({ ...settings(3), across: 14 });
+  const all = (tiles: Scene['tiles']) => tiles.map(({ x, y, r, g, b, scale, tip }) => [x, y, r, g, b, scale, tip]);
+  const holding = (pictures: typeof PICTURES, r = rig()) => {
+    const { engine } = engineOn(r);
+    engine.others(pictures);
+    engine.show(many, at(0));
+    while (engine.finish(50) < 1);
+    return { r, engine };
+  };
+  const seen = ({ r, engine }: ReturnType<typeof holding>, moment: number) => {
+    engine.look(at(moment));
+    return all(drawing(r).tiles);
+  };
+
+  it('are each as they would be were they the only one', () => {
+    const together = holding(PICTURES);
+    PICTURES.forEach((picture, i) => {
+      const alone = holding([picture]);
+      expect(seen(together, i + 1)).toEqual(seen(alone, 1));
+      expect(together.engine.svg(i + 1, 1)).toEqual(alone.engine.svg(1, 1));
+      expect(together.engine.svg(i + 1, 0)).toEqual(alone.engine.svg(1, 0));
+    });
+    expect(together.engine.svg(9)).toEqual(together.engine.svg(0));
+  });
+
+  it('are gone through one after another, and home the way the last one came', () => {
+    const { r, engine } = holding(PICTURES);
+    const scenes = [0, 1, 2, 3].map((moment) => seen({ r, engine }, moment));
+    expect(new Set(scenes.map((one) => JSON.stringify(one))).size).toBe(4);
+    for (const moment of [0.5, 1.5, 2.5, 3.5]) {
+      const now = JSON.stringify(seen({ r, engine }, moment));
+      for (const scene of scenes) expect(now).not.toBe(JSON.stringify(scene));
+    }
+    const alone = holding([PICTURES[2]!]);
+    alone.engine.look({ ...at(0.25), paths: [usual('flip')] });
+    expect(seen({ r, engine }, 3.75)).toEqual(all(drawing(alone.r).tiles));
+    expect(seen({ r, engine }, 4)).toEqual(scenes[0]);
+    // The stamps of all of them were made once.
+    expect(drawing(r).shows).toBe(2);
+  });
+
+  it('are not matched again as others come, go and change places', () => {
+    const { r, engine } = holding(PICTURES);
+    const third = engine.svg(3, 1).svg;
+    engine.others([PICTURES[2]!, PICTURES[0]!]);
+    engine.show(many, at(1));
+    // Nothing is left to be done, though there is no time to do it in.
+    expect(engine.finish(0)).toBe(1);
+    expect(engine.svg(1, 1).svg).toBe(third);
+    const other = like((x, y) => x * 9 + y * 11, 3);
+    engine.others([PICTURES[2]!, other, PICTURES[0]!]);
+    engine.show(many, at(1));
+    expect(engine.finish(0, 1)).toBe(1);
+    expect(engine.finish(0, 3)).toBe(1);
+    expect(seen({ r, engine }, 1)).toEqual(seen(holding([PICTURES[2]!]), 1));
+    // But for other settings all of them are.
+    engine.show(settle({ ...many, across: 100 }), at(0));
+    expect(engine.finish(0, 1)).toBeLessThan(1);
+  });
+
+  it('say how much has been matched, of one or of all', () => {
+    const { engine } = engineOn(rig());
+    engine.others(PICTURES);
+    engine.show(settle({ ...many, across: 60 }), at(0));
+    let before = 0;
+    for (let part = 0; part < 1;) {
+      part = engine.finish(1);
+      expect(part).toBeGreaterThanOrEqual(before);
+      before = part;
+    }
+    expect(before).toBe(1);
+  });
+
+  it('are the same whichever of them are clear, in part or all through', () => {
+    const clear = (part: number) => {
+      const image = like((x) => x * 20);
+      const data = image.data.map((v, i) => (i % 4 === 3 && (i >> 2) % 12 < 12 * part ? 0 : v));
+      return { ...image, data };
+    };
+    const held = holding([clear(0.5), clear(1), PICTURES[1]!]);
+    for (let moment = 0; moment < 4; moment += 0.125) seen(held, moment);
+    expect(seen(held, 2)).toEqual([]);
+    expect(seen(held, 2.5).length).toBeGreaterThan(0);
+    expect(seen(held, 3)).toEqual(seen(holding([PICTURES[1]!]), 1));
+  });
+
+  it('are kept by the worker by their numbers, however they are sent', () => {
+    const posted: FromWorker[] = [];
+    const r = rig();
+    const handle = createHandler((message) => posted.push(message), { make: r.make, later: r.later });
+    handle({ type: 'start', canvas: r.first as unknown as OffscreenCanvas, force: undefined });
+    handle({ type: 'picture', picture: greyPicture(48, 32) as never });
+    const files = (numbers: number[], fresh: [number, (typeof PICTURES)[0]][]) => {
+      handle({ type: 'others', numbers, fresh: new Map(fresh) });
+      handle({ id: 1, type: 'show', settings: many, view: at(0) });
+      return numbers.map((_, i) => {
+        handle({ id: 2, type: 'svg', picture: i + 1, recolour: 1 });
+        return (posted.at(-1) as unknown as { svg: string }).svg;
+      });
+    };
+    const [a, b] = files([4, 7], [[4, PICTURES[0]!], [7, PICTURES[1]!]]); // prettier-ignore
+    expect(files([7, 9, 4], [[9, PICTURES[2]!]])).toEqual([b, holding([PICTURES[2]!]).engine.svg(1, 1).svg, a]);
+    expect(files([9], [])).toHaveLength(1);
+    expect(posted.filter(({ type }) => type === 'failed')).toEqual([]);
   });
 });

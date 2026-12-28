@@ -2,13 +2,10 @@
  * What the worker does with each message: passes it to the engine and sends back the answer. Apart from the worker's
  * own file so that it can be tested with no worker, and so that each request can be seen to be answered once.
  */
-import { createEngine, type Engine, type Hooks } from '../draw/engine';
-import type { Motion } from '../core/movement';
+import { createEngine, SLICE, type Engine, type Filming, type Hooks } from '../draw/engine';
+import type { Pixels } from '../core/image';
 import { CannotFilm, FilmStopped } from '../draw/film';
 import type { FromWorker, ToWorker } from './messages';
-
-/** How long the match is worked at before anything else is heard, in milliseconds. */
-const SLICE = 25;
 
 export function createHandler(
   post: (message: FromWorker, transfer?: Transferable[]) => void,
@@ -17,8 +14,10 @@ export function createHandler(
   let engine: Engine | undefined;
   /** Goes up with each film, and as one is called off: only the newest goes on. */
   let films = 0;
+  /** The pictures after the first, by number. */
+  let others = new Map<number, Pixels>();
 
-  const film = async (from: Engine, how: { motion: Motion; recolour: number }) => {
+  const film = async (from: Engine, how: Filming) => {
     const mine = ++films;
     try {
       const told = (part: number) => post({ type: 'filming', part });
@@ -48,9 +47,12 @@ export function createHandler(
       case 'picture':
         engine.picture(message.picture);
         return;
-      case 'second':
-        engine.second(message.picture);
+      case 'others': {
+        const { numbers, fresh } = message;
+        others = new Map(numbers.map((number) => [number, (fresh.get(number) ?? others.get(number))!]));
+        engine.others([...others.values()]);
         return;
+      }
       case 'film':
         void film(engine, message);
         return;
@@ -65,17 +67,17 @@ export function createHandler(
         post({ type: 'looked', id: message.id });
         return;
       case 'svg':
-        post({ type: 'svg', id: message.id, ...engine.svg(message.rebuilt, message.recolour) });
+        post({ type: 'svg', id: message.id, ...engine.svg(message.picture, message.recolour) });
         return;
       case 'size':
         post({
           type: 'size',
           id: message.id,
-          bytes: new Blob([engine.svg(message.rebuilt, message.recolour).svg]).size,
+          bytes: new Blob([engine.svg(message.picture, message.recolour).svg]).size,
         });
         return;
       case 'finish':
-        post({ type: 'finish', id: message.id, done: engine.finish(SLICE) });
+        post({ type: 'finish', id: message.id, done: engine.finish(SLICE, message.picture) });
         return;
       case 'pixels': {
         const bitmap = engine.pixels(message.scale);

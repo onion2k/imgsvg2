@@ -65,25 +65,27 @@ async function open(page: Page, draw: Kind, settings = 'across=30&variance=0') {
   await expect(page.locator('#picture-name')).toHaveText('first.svg');
   await drawn(page);
 }
+const add = (page: Page) => page.getByLabel('Add pictures');
+const row = (page: Page, name: string) => group(page).getByRole('radio', { name, exact: true });
 async function chooseSecond(page: Page) {
-  await page.getByLabel('Choose second picture').setInputFiles(SECOND);
-  await expect(page.locator('#second-name')).toHaveText('second.svg');
-  await expect(page.locator('#second-name')).toBeVisible();
+  await add(page).setInputFiles(SECOND);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await expect(row(page, '2 second.svg')).toBeVisible();
   await drawn(page);
 }
 
 test('a second picture is made from the tiles of the first, and taken away again', async ({ page, draw }) => {
   await page.goto(`/?draw=${draw}#across=30`);
-  await expect(page.getByLabel('Choose second picture')).toBeDisabled();
+  await expect(add(page)).toBeDisabled();
   await expect(word(page)).toHaveText('Open a first picture to begin.');
   await open(page, draw);
   await expect(word(page)).toBeHidden();
-  await expect(group(page).getByRole('radio', { name: 'Rebuilt' })).toBeHidden();
+  await expect(row(page, '2 second.svg')).toBeHidden();
   const plain = await source(page);
   const address = page.url();
 
   await chooseSecond(page);
-  await expect(group(page).getByRole('radio', { name: 'Rebuilt' })).toBeChecked();
+  await expect(row(page, '2 second.svg')).toBeChecked();
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /^The second picture, made from the first one's/);
   const [middle, corner] = await lights(page, [
     [0.5, 0.5],
@@ -107,18 +109,18 @@ test('a second picture is made from the tiles of the first, and taken away again
   expect(download.suggestedFilename()).toBe('imgsvg-hex-rebuilt.svg');
   expect(await readFile(await download.path(), 'utf8')).toBe(rebuilt);
 
-  await group(page).getByRole('radio', { name: 'First' }).check();
+  await row(page, '1 first.svg').check();
   await drawn(page);
   expect(await source(page)).toBe(plain);
-  await group(page).getByRole('radio', { name: 'Rebuilt' }).check();
+  await row(page, '2 second.svg').check();
   await drawn(page);
   expect(await source(page)).toBe(rebuilt);
 
-  await button(page, 'Remove').click();
+  await button(page, 'Remove second.svg').click();
   await drawn(page);
   expect(await source(page)).toBe(plain);
   await expect(button(page, 'Play')).toBeHidden();
-  await expect(page.locator('#second-file')).toBeFocused();
+  await expect(add(page)).toBeFocused();
   expect(page.url()).toBe(address);
 });
 
@@ -192,7 +194,7 @@ test('the tiles are recoloured as far as is asked, in the drawing and the file, 
   expect(page.url()).toBe(address);
 
   // The first picture has nothing to do with it.
-  await group(page).getByRole('radio', { name: 'First' }).check();
+  await row(page, '1 first.svg').check();
   await drawn(page);
   const first = await source(page);
   await recolour(page).fill('20');
@@ -247,7 +249,7 @@ test('the motion is told how to go, by the keyboard too', async ({ page, draw })
   expect([await at(0), await at(1)]).toEqual([first, last]);
 
   // Numbers are held to their limits and to tenths.
-  await expect(page.locator('#film-length')).toHaveText('The video is 7.4 seconds long.');
+  await expect(page.locator('#film-length')).toHaveText('The video is 7.4 seconds long, 1080 × 720.');
   const pause = motion.getByLabel('Pause, as a number');
   await pause.fill('0.349');
   await pause.press('Enter');
@@ -256,7 +258,7 @@ test('the motion is told how to go, by the keyboard too', async ({ page, draw })
   await pause.press('Enter');
   await expect(pause).toHaveValue('5');
   await expect(slider('Pause')).toHaveValue('5');
-  await expect(page.locator('#film-length')).toHaveText('The video is 15 seconds long.');
+  await expect(page.locator('#film-length')).toHaveText('The video is 15 seconds long, 1080 × 720.');
 });
 
 test('a change to the motion while it plays lets it go on from where it is', async ({ page, draw }) => {
@@ -264,7 +266,7 @@ test('a change to the motion while it plays lets it go on from where it is', asy
   await chooseSecond(page);
   const look = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
   const ends = [await look()];
-  await group(page).getByRole('radio', { name: 'First' }).check();
+  await row(page, '1 first.svg').check();
   await drawn(page);
   ends.push(await look());
   await group(page).getByLabel('Pause, as a number').fill('0');
@@ -316,11 +318,11 @@ test('the ends look like the two pictures that were chosen, with nothing set', a
   const alone = await source(page);
   await chooseSecond(page);
   const rebuilt = await source(page);
-  await group(page).getByRole('radio', { name: 'First' }).check();
+  await row(page, '1 first.svg').check();
   await drawn(page);
   expect(await source(page)).toBe(alone);
   // The second by itself, of the proportions it is cropped to. In colours alone, as its edge may be sampled otherwise.
-  await page.locator('#second-remove').click();
+  await button(page, 'Remove second.svg').click();
   const cropped = SECOND.buffer.toString().replace(/width="200" height="400" viewBox="0 0 200 400"/, 'width="300" height="200" viewBox="0 133.333 200 133.333"'); // prettier-ignore
   await page.locator('#file').setInputFiles({ ...SECOND, name: 'cropped.svg', buffer: Buffer.from(cropped) });
   await expect(page.locator('#picture-name')).toHaveText('cropped.svg');
@@ -337,9 +339,9 @@ test('a second file that is not a picture is refused, and the last one stays', a
   await open(page, draw);
   await chooseSecond(page);
   const before = await source(page);
-  await page.locator('#second-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); // prettier-ignore
+  await add(page).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); // prettier-ignore
   await expect(word(page)).toContainText('notes.txt is not a picture');
-  await expect(page.locator('#second-name')).toHaveText('second.svg');
+  await expect(row(page, '2 second.svg')).toBeChecked();
   expect(await source(page)).toBe(before);
 });
 
@@ -379,10 +381,10 @@ test('the ends of the movement are the two pictures', async ({ page, draw }) => 
       return (await window.imgsvg.pixels(0.5)).data.join();
     }, moment);
   const [first, last] = [await at(0), await at(1)];
-  await group(page).getByRole('radio', { name: 'First' }).check();
+  await row(page, '1 first.svg').check();
   await drawn(page);
   expect(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join())).toBe(first);
-  await group(page).getByRole('radio', { name: 'Rebuilt' }).check();
+  await row(page, '2 second.svg').check();
   await drawn(page);
   expect(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join())).toBe(last);
 });
@@ -511,8 +513,10 @@ for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 700 });
     await open(page, draw);
     await page.getByRole('button', { name: 'Rebuild' }).click();
-    await chooseSecond(page);
-    for (const control of await group(page).locator('button:visible, .button:visible, select, .choice label').all()) {
+    await add(page).setInputFiles([SECOND, { ...THIRD, name: `${'a very long name '.repeat(5)}.svg` }]);
+    await expect(page.locator('#whose')).toBeVisible();
+    const controls = 'button:visible, .button:visible, select:visible, .choice label:visible, .picture label:visible';
+    for (const control of await group(page).locator(controls).all()) {
       const box = (await control.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(42);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -522,3 +526,379 @@ for (const width of [375, 320]) {
     await button(page, 'Stop').click();
   });
 }
+
+/** Three more, each unlike the others, and one of them clear about its middle. */
+const THIRD = { name: 'third.svg', ...svg(300, 200, '<rect width="300" height="200" fill="#ff8"/><rect width="150" height="200" fill="#026"/>') }; // prettier-ignore
+const FOURTH = { name: 'fourth.svg', ...svg(300, 200, '<rect width="300" height="200" fill="#a0c"/><rect width="300" height="90" fill="#cfc"/>') }; // prettier-ignore
+const RING = { name: 'ring.svg', ...svg(200, 200, '<circle cx="100" cy="100" r="70" fill="none" stroke="#e40" stroke-width="40"/>') }; // prettier-ignore
+
+const rows = (page: Page) => page.locator('#pictures label').allTextContents();
+const seenAt = (page: Page, moment: number) =>
+  page.evaluate(async (when) => {
+    await window.imgsvg.rebuild(when);
+    return (await window.imgsvg.pixels(0.5)).data.join();
+  }, moment);
+
+test('several pictures are added, moved and taken away, by the keyboard too', async ({ page, draw }) => {
+  await open(page, draw);
+  await expect(page.locator('#pictures')).toBeHidden();
+  await add(page).setInputFiles([SECOND, THIRD, FOURTH]);
+  await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 second.svg', '3 third.svg', '4 fourth.svg']);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await drawn(page);
+  const files = new Map<string, string>();
+  for (const name of await rows(page)) {
+    await row(page, name).check();
+    await drawn(page);
+    files.set(name.slice(2), await source(page));
+  }
+  expect(new Set(files.values()).size).toBe(4);
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /^The fourth picture, made from the first one's/);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  expect((await downloading).suggestedFilename()).toBe('imgsvg-hex-rebuilt-4.svg');
+
+  // Up twice, the keyboard going with it to where it can go no further.
+  await expect(button(page, 'Move second.svg up')).toBeDisabled();
+  await button(page, 'Move fourth.svg up').press('Enter');
+  await expect(button(page, 'Move fourth.svg up')).toBeFocused();
+  await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 second.svg', '3 fourth.svg', '4 third.svg']);
+  await button(page, 'Move fourth.svg up').press('Enter');
+  await expect(row(page, '2 fourth.svg')).toBeFocused();
+  await expect(row(page, '2 fourth.svg')).toBeChecked();
+  await drawn(page);
+  expect(await source(page)).toBe(files.get('fourth.svg'));
+
+  // The one on show gives way to the next, and then to the one before.
+  await button(page, 'Remove fourth.svg').press('Enter');
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await expect(button(page, 'Remove second.svg')).toBeFocused();
+  await row(page, '3 third.svg').check();
+  await drawn(page);
+  expect(await source(page)).toBe(files.get('third.svg'));
+  await button(page, 'Remove third.svg').click();
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await expect(button(page, 'Remove second.svg')).toBeFocused();
+  await drawn(page);
+  expect(await source(page)).toBe(files.get('second.svg'));
+
+  // Another first picture leaves the rest as they are.
+  await page.locator('#file').setInputFiles({ ...THIRD, name: 'other.svg' });
+  await expect.poll(() => rows(page)).toEqual(['1 other.svg', '2 second.svg']);
+  await drawn(page);
+  // All the way to its own colours, with no shades to them, it is the same whatever it is made from.
+  expect(await source(page)).toBe(files.get('second.svg'));
+  await row(page, '1 other.svg').check();
+  await drawn(page);
+  expect([...files.values()]).not.toContain(await source(page));
+});
+
+test('the list can be changed while more pictures are being read', async ({ page, draw }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  // Each picture after the third there is takes a while to be read.
+  await page.addInitScript(() => {
+    const decode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decode')!.value as () => Promise<void>;
+    HTMLImageElement.prototype.decode = async function (this: HTMLImageElement) {
+      if (document.querySelectorAll('.picture').length > 2) await new Promise((done) => setTimeout(done, 700));
+      return decode.call(this);
+    };
+  });
+  await open(page, draw, 'across=12');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '3 third.svg')).toBeVisible();
+  await add(page).setInputFiles([FOURTH, RING]);
+  // Long enough for one of the two to have been read.
+  await page.waitForTimeout(1000);
+  expect(await rows(page)).toHaveLength(3);
+  await button(page, 'Remove second.svg').click();
+  await drawn(page);
+  await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 third.svg', '3 fourth.svg', '4 ring.svg']);
+  await expect(row(page, '3 fourth.svg')).toBeChecked();
+  await drawn(page);
+  expect(errors).toEqual([]);
+});
+
+test('there can be six pictures, and what is left out is said', async ({ page, draw }) => {
+  await open(page, draw, 'across=12');
+  const text = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') };
+  await add(page).setInputFiles([SECOND, text, THIRD, SECOND, FOURTH, RING, THIRD, FOURTH]);
+  await expect(word(page)).toContainText('notes.txt is not a picture');
+  await expect(word(page)).toContainText('2 more would be past the 6 there can be, so they were left out.');
+  expect(await rows(page)).toHaveLength(6);
+  await expect(add(page)).toBeDisabled();
+  await expect(page.locator('#full-hint')).toBeVisible();
+  await button(page, 'Remove ring.svg').click();
+  await expect(add(page)).toBeEnabled();
+  await expect(page.locator('#full-hint')).toBeHidden();
+  await add(page).setInputFiles(RING);
+  await expect(row(page, '6 ring.svg')).toBeChecked();
+});
+
+test('the tiles go from picture to picture and home, and end at the last where told to', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '3 third.svg')).toBeVisible();
+  await drawn(page);
+  const stands: string[] = [];
+  for (const name of await rows(page)) {
+    await row(page, name).check();
+    await drawn(page);
+    stands.push(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join()));
+  }
+  for (const moment of [0, 1, 2]) expect(await seenAt(page, moment)).toBe(stands[moment]);
+  expect(await seenAt(page, 3)).toBe(stands[0]);
+  for (const moment of [0.5, 1.5, 2.5]) expect(stands).not.toContain(await seenAt(page, moment));
+
+  await expect(page.locator('#film-length')).toHaveText('The video is 14.4 seconds long, 1080 × 720.');
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByLabel('Pause, as a number').fill('0.2');
+  await group(page).getByRole('radio', { name: 'Once' }).check();
+  await expect(page.locator('#film-length')).toHaveText('The video is 2.6 seconds long, 1080 × 720.');
+  await row(page, '1 first.svg').check();
+  await drawn(page);
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect(button(page, 'Play')).toBeVisible();
+  await expect(row(page, '3 third.svg')).toBeChecked();
+  await drawn(page);
+  const now = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+  expect(await now()).toBe(stands[2]);
+  // Begun again, it sets off from the first.
+  await group(page).getByLabel('Duration, as a number').fill('10');
+  await group(page).getByLabel('Pause, as a number').fill('5');
+  await button(page, 'Play').click();
+  await expect.poll(now).not.toBe(stands[2]);
+  const unlike = (one: string, other: string) => {
+    const others = other.split(',');
+    return one.split(',').reduce((sum, value, i) => sum + Math.abs(Number(value) - Number(others[i])), 0);
+  };
+  const begun = await now();
+  expect(unlike(begun, stands[0]!)).toBeLessThan(unlike(begun, stands[2]!) / 2);
+  await button(page, 'Stop').click();
+});
+
+test('each picture has a motion of its own, or all have the one', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  await chooseSecond(page);
+  const whose = page.getByRole('combobox', { name: 'Way to' });
+  const movement = page.getByRole('combobox', { name: 'Movement' });
+  const spread = group(page).getByRole('slider', { name: 'Spread', exact: true });
+  await expect(whose).toBeHidden();
+  await movement.selectOption('Swirl');
+  await add(page).setInputFiles([THIRD, FOURTH]);
+  await expect(whose).toBeVisible();
+  await drawn(page);
+  await expect(whose).toHaveValue('all');
+  const moments = [0.4, 1.4, 2.4, 3.4];
+  const look = async () => {
+    const seen: string[] = [];
+    for (const moment of moments) seen.push(await seenAt(page, moment));
+    return seen;
+  };
+  const changed = async (was: string[]) => {
+    const now = await look();
+    return { now, which: now.map((one, i) => one !== was[i]) };
+  };
+  const plain = await look();
+  await whose.selectOption('3 third.svg');
+  await expect(movement).toHaveValue('swirl');
+  await movement.selectOption('Flip');
+  const second = await changed(plain);
+  expect(second.which).toEqual([false, true, false, false]);
+  // The last is the way home as well.
+  await whose.selectOption('4 fourth.svg');
+  await expect(movement).toHaveValue('swirl');
+  await spread.press('End');
+  const third = await changed(second.now);
+  expect(third.which).toEqual([false, false, true, true]);
+  // For all, only what is moved is changed.
+  await whose.selectOption('All pictures');
+  await expect(movement).toHaveValue('swirl');
+  await expect(spread).toHaveValue('43');
+  await group(page).getByRole('slider', { name: 'Spin', exact: true }).press('ArrowRight');
+  expect((await changed(third.now)).which).toEqual([true, true, true, true]);
+  await whose.selectOption('3 third.svg');
+  await expect(movement).toHaveValue('flip');
+  await whose.selectOption('4 fourth.svg');
+  await expect(spread).toHaveValue('100');
+  // It goes with its picture, and what it is for is forgotten with it.
+  await button(page, 'Move fourth.svg up').click();
+  await expect(whose.locator('option:checked')).toHaveText('3 fourth.svg');
+  await expect(spread).toHaveValue('100');
+  await button(page, 'Remove fourth.svg').click();
+  await expect(whose).toHaveValue('all');
+  await button(page, 'Remove third.svg').click();
+  await expect(whose).toBeHidden();
+});
+
+test('the frame is shown on the preview where it cuts, at every zoom', async ({ page, draw }) => {
+  await open(page, draw, 'across=20');
+  const cut = page.locator('#cut');
+  await chooseSecond(page);
+  const frame = page.getByRole('combobox', { name: 'Frame' });
+  const fit = (name: string) => group(page).getByRole('radio', { name });
+  await expect(cut).toBeHidden();
+  await expect(fit('Whole')).toBeDisabled();
+  await frame.selectOption('Tall');
+  await expect(page.locator('#film-length')).toContainText('1080 × 1920.');
+  for (const zoom of ['fit', 'in', 'in']) {
+    if (zoom === 'in') await page.locator('[data-zoom="in"]:visible').click();
+    await expect(cut).toBeVisible();
+    const [outer, inner] = [(await page.locator('#mosaic').boundingBox())!, (await cut.boundingBox())!];
+    const wide = (outer.height * 1080) / 1920;
+    expect(Math.abs(inner.width - wide)).toBeLessThan(1);
+    expect(Math.abs(inner.x - outer.x - (outer.width - wide) / 2)).toBeLessThan(1);
+    expect(Math.abs(inner.height - outer.height)).toBeLessThan(1);
+  }
+  await fit('Whole').check();
+  await expect(cut).toBeHidden();
+  await fit('Fill').check();
+  await frame.selectOption('Wide');
+  await expect(cut).toBeVisible();
+  await expect(page.locator('#film-length')).toContainText('1920 × 1080.');
+  await button(page, 'Remove second.svg').click();
+  await expect(cut).toBeHidden();
+});
+
+/** Plays a video elsewhere, as the page's own headers would not have one on it, and gives colours at some times. */
+async function played(page: Page, bytes: Buffer, times: number[], places: [number, number][]) {
+  const player = await page.context().newPage();
+  return player.evaluate(
+    async ([base64, when, where]) => {
+      const film = document.createElement('video');
+      film.muted = true;
+      film.src = `data:video/mp4;base64,${base64}`;
+      await new Promise((resolve, reject) => {
+        film.onloadeddata = resolve;
+        film.onerror = () => reject(new Error(film.error?.message));
+      });
+      const [width, height] = [film.videoWidth, film.videoHeight];
+      const seen: number[][][] = [];
+      for (const time of when) {
+        film.currentTime = time;
+        await new Promise((resolve) => (film.onseeked = resolve));
+        const context = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!;
+        context.drawImage(film, 0, 0);
+        // Averaged over a square larger than any tile here.
+        seen.push(
+          where.map(([x, y]) => {
+            const { data } = context.getImageData(Math.floor(x * width) - 30, Math.floor(y * height) - 30, 60, 60);
+            return [0, 1, 2].map((c) => data.reduce((sum, v, i) => (i % 4 === c ? sum + v : sum), 0) / 3600);
+          }),
+        );
+      }
+      return { width, height, lasts: film.duration, seen };
+    },
+    [bytes.toString('base64'), times, places] as const,
+  );
+}
+const near = (seen: number[], wanted: number[], within = 12) =>
+  seen.forEach((value, c) =>
+    expect(Math.abs(value - wanted[c]!), `${seen.join()} for ${wanted.join()}`).toBeLessThan(within),
+  );
+
+for (const [frame, fit, width, height] of [
+  ['Square', 'Fill', 1080, 1080],
+  ['Tall', 'Whole', 1080, 1920],
+  ['Wide', 'Fill', 1920, 1080],
+] as const) {
+  test(`a video goes through every picture, ending with the last, in its frame: ${frame}, ${fit}`, async ({
+    page,
+    draw,
+  }) => {
+    test.setTimeout(90_000);
+    // With tiles that stray, which must not be seen past the edge.
+    const strays = fit === 'Whole' ? '&scatter=100' : '';
+    await open(page, draw, `across=40&variance=0&shape=square&gap=0&background=white${strays}`);
+    await add(page).setInputFiles([THIRD, FOURTH]);
+    await expect(row(page, '3 fourth.svg')).toBeVisible();
+    await group(page).getByLabel('Duration, as a number').fill('1');
+    await group(page).getByLabel('Pause, as a number').fill('0.5');
+    await group(page).getByRole('radio', { name: 'Once' }).check();
+    await page.getByRole('combobox', { name: 'Frame' }).selectOption(frame);
+    await group(page).getByRole('radio', { name: fit }).check();
+    const downloading = page.waitForEvent('download', { timeout: 60_000 });
+    await button(page, 'Save video').click();
+    const bytes = await readFile(await (await downloading).path());
+    const film = await played(page, bytes, [0.2, 1.7, 3.45], [[0.15, 0.5], [0.85, 0.5], [0.5, 0.04], [0.5, 0.96]]); // prettier-ignore
+    expect([film.width, film.height]).toEqual([width, height]);
+    expect(film.lasts).toBeCloseTo(3.5, 2);
+    const [, third, fourth] = film.seen as [number[][], number[][], number[][]];
+    if (fit === 'Whole') for (const seen of film.seen) for (const bar of seen.slice(2)) near(bar, [255, 255, 255], 2);
+    else {
+      near(third[0]!, [0, 34, 102]);
+      near(third[1]!, [255, 255, 136]);
+      near(fourth[2]!, [204, 255, 204]);
+      near(fourth[3]!, [170, 0, 204]);
+    }
+  });
+}
+
+test('a video that is still finding where the tiles go says so, and is called off', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=130&shape=square');
+  await add(page).setInputFiles([SECOND, THIRD, FOURTH, RING]);
+  await expect(row(page, '5 ring.svg')).toBeVisible();
+  await button(page, 'Save video').click();
+  await expect(word(page)).toContainText('Working out where the tiles go');
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Save video')).toBeVisible();
+  await expect(word(page)).toBeHidden();
+  await button(page, 'Play').click();
+  await button(page, 'Stop').click();
+  await expect(word(page)).toBeHidden();
+});
+
+test('a video called off before it is begun is never made', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const post = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')!.value as (...all: unknown[]) => void;
+    const asked = { films: 0 };
+    Object.assign(window, { asked });
+    Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+      if ((all[0] as { type?: string }).type === 'film') asked.films++;
+      post.apply(this, all);
+    };
+  });
+  await open(page, draw, 'across=30');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '3 third.svg')).toBeVisible();
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  const downloading = page.waitForEvent('download');
+  // Begun, called off and begun again, before any tile can have been found a place.
+  await page.evaluate(() => {
+    const film = document.querySelector<HTMLButtonElement>('#film')!;
+    for (let i = 0; i < 3; i++) film.click();
+  });
+  await downloading;
+  expect(await page.evaluate(() => (window as unknown as { asked: { films: number } }).asked.films)).toBe(1);
+});
+
+test('Play and Save video hold, pressed before a change has been drawn', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=30');
+  await chooseSecond(page);
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  /** Shows a picture and presses a button with no frame between. */
+  const press = (picture: number, id: string) =>
+    page.evaluate(
+      ([which, name]) => {
+        document.querySelectorAll<HTMLInputElement>('[name="show"]')[which]!.click();
+        document.querySelector<HTMLButtonElement>(name)!.click();
+      },
+      [picture, id] as const,
+    );
+  await press(0, '#play');
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(button(page, 'Stop')).toBeVisible({ timeout: 1 });
+  // It stops, too, where that is what it said.
+  await press(1, '#play');
+  await expect(button(page, 'Play')).toBeVisible({ timeout: 1 });
+  const downloading = page.waitForEvent('download', { timeout: 20_000 });
+  await press(0, '#film');
+  await downloading;
+});

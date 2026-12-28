@@ -60,6 +60,8 @@ const SWAPS = 0x3c6ef372;
 export interface Matcher {
   /** For each place of the second mosaic, which tile of the first goes there. It changes as this works. */
   readonly source: Int32Array;
+  /** How much of the work is done, from 0 to 1. */
+  readonly done: number;
   /** Tries this many more swaps, and says whether all of them have been tried. */
   work(swaps: number): boolean;
 }
@@ -151,9 +153,13 @@ export function matcher(from: Scene, to: Scene, seed: number): Matcher {
     return BRIGHTNESS * rank * rank + COLOUR * (a * a + b * b) + NEARNESS * (x * x + y * y);
   };
   const random = seeded(seed ^ SWAPS);
-  let left = source.length * TRIES;
+  const all = source.length * TRIES;
+  let left = all;
   return {
     source,
+    get done() {
+      return all ? 1 - left / all : 1;
+    },
     work(swaps) {
       const now = Math.min(left, swaps);
       for (let i = 0; i < now; i++) {
@@ -216,4 +222,29 @@ export function rebuilt(from: Scene, to: Scene, source: Int32Array, recolour = 0
   const by = stackedBy(to.stacked);
   const order = to.stacked ? sortedBy(places, (i) => by(tiles[i]!)) : places;
   return { scene: { ...to, tiles: order.map((i) => tiles[i]!) }, source: Int32Array.from(order, (i) => source[i]!) };
+}
+
+/**
+ * For each place of one picture made from the first one's tiles, where its tile is in another made from the same: the
+ * nearest place, where it is in several, and less than 0 where it is in none.
+ */
+export function between(one: Rebuilt, other: Rebuilt): Int32Array {
+  // The places of each tile as a chain: the last there is, and from each the one before it. A list to each tile would be
+  // tens of thousands of lists, made as the tiles are about to move.
+  const most = one.source.reduce((least, tile) => Math.max(least, tile), -1);
+  const lasts = new Int32Array(most + 1).fill(-1);
+  const before = new Int32Array(one.source.length);
+  one.source.forEach((tile, place) => {
+    before[place] = lasts[tile]!;
+    lasts[tile] = place;
+  });
+  return other.source.map((tile, i) => {
+    let nearest = lasts[tile] ?? -1;
+    if (nearest < 0 || before[nearest]! < 0) return nearest;
+    const { x, y } = other.scene.tiles[i]!;
+    const farOf = (place: number) => Math.hypot(one.scene.tiles[place]!.x - x, one.scene.tiles[place]!.y - y);
+    for (let place = before[nearest]!; place >= 0; place = before[place]!)
+      if (farOf(place) <= farOf(nearest)) nearest = place;
+    return nearest;
+  });
 }

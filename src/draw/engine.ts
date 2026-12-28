@@ -9,12 +9,13 @@
  */
 import { sampler, type Pixels, type Sampler } from '../core/image';
 import { layMosaic, writeSvg, type Scene } from '../core/mosaic';
-import { pathOf, usual, type Motion } from '../core/movement';
+import type { Path, Route } from '../core/movement';
 import { croppedLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 import { canvasRenderer } from './canvas';
-import { framing, makeFilm } from './film';
-import { pairOf, type Pair } from './pair';
+import { chainOf, finishLink, linkOf, type Chain, type Link } from './chain';
+import { FilmStopped, makeFilm, pause } from './film';
+import { framing, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
 import { webglRenderer } from './webgl';
 
@@ -22,11 +23,11 @@ export type Kind = 'webgl' | 'canvas';
 
 /** Where the mosaic is looked at from, and when. */
 export interface Look extends View {
-  /** From 0, the first picture, which it is where this is left out, to 1, the second made from its tiles. */
+  /** A whole number for a picture, counted from 0, which it is where this is left out, or on the way to the next. */
   readonly moment?: number;
-  /** How the tiles get from the one to the other. */
-  readonly motion?: Motion;
-  /** How far the tiles go towards the second picture's colours, from 0, where they keep their own, to 1. */
+  /** How the tiles come to each picture after the first. */
+  readonly paths?: readonly Path[];
+  /** How far the tiles go towards the colours of the picture they make, from 0, where they keep their own, to 1. */
   readonly recolour?: number;
 }
 
@@ -34,6 +35,14 @@ export interface Look extends View {
 export interface Written {
   readonly svg: string;
   readonly shape: Settings['shape'];
+}
+
+/** What a video is to be of. */
+export interface Filming {
+  readonly route: Route;
+  readonly recolour?: number;
+  readonly frame?: FrameId;
+  readonly fit?: FitId;
 }
 
 /** A video, and the shape it was made with. */
@@ -51,6 +60,9 @@ export interface Bitmap {
 
 /** How long a lost context is waited for before the 2D canvas takes over, in milliseconds. */
 export const LOST_WAIT = 2000;
+
+/** How long is worked at which tile goes where before anything else is heard, in milliseconds. */
+export const SLICE = 25;
 
 export type Make = (kind: Kind, surface: Surface, choosing: boolean) => Renderer;
 
@@ -75,22 +87,25 @@ export interface Engine {
    */
   loseContext(restoreAfter: number | undefined, done: (lost: boolean) => void): void;
   picture(pixels: Pixels): void;
-  /** The picture to make from the first one's tiles, or none. It is seen once there is a scene laid after it. */
-  second(pixels: Pixels | undefined): void;
+  /**
+   * The pictures to make from the first one's tiles, in order. They are seen once there is a scene laid after them.
+   * What was worked out for one that was there before is kept, wherever it now comes.
+   */
+  others(pictures: readonly Pixels[]): void;
   show(settings: Settings, view: Look): { tiles: number };
   look(view: Look): void;
   /**
-   * Works at which tile goes where in the second picture, for so many milliseconds, and says whether that is done. It
-   * begins from a quick guess, and what is on show is brought up to date only once it is done.
+   * Works at which tile goes where in a picture, or in all of them, for so many milliseconds, and says how much of that
+   * is done, from 0 to 1. It begins from a quick guess, and what is on show is brought up to date only once it is done.
    */
-  finish(ms: number): boolean;
-  /** The file of the first picture or, where there is a second, of that made from its tiles. */
-  svg(rebuilt?: boolean, recolour?: number): Written;
+  finish(ms: number, picture?: number): number;
+  /** The file of a picture, counted from 0. */
+  svg(picture?: number, recolour?: number): Written;
   /**
-   * A video of the tiles going there and back, of the pictures and settings as they are now, whatever they become
+   * A video of the tiles going from picture to picture, of the pictures and settings as they are now, whatever they become
    * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
    */
-  film(how: Pick<Look, 'motion' | 'recolour'>, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
+  film(how: Filming, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Bitmap;
 }
@@ -122,17 +137,19 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   /** What was wrong with WebGL, to be said if 2D will not do either. */
   let cause: Error | undefined;
   let held: { image: Pixels; sample: Sampler } | undefined;
-  let other: Pixels | undefined;
-  /** The second picture cropped to suit the first, which is slow, and so is kept until either changes. */
-  let cropped: { like: Pixels; image: Pixels; sample: Sampler } | undefined;
+  let others: readonly Pixels[] = [];
+  /** Each of them cropped to suit the first, which is slow, and so is kept until either changes. */
+  let cropped = new Map<Pixels, { like: Pixels; image: Pixels; sample: Sampler }>();
   let scene: { laid: Scene; settings: Settings; image: Pixels } | undefined;
-  /** The two pictures under the present settings, once anything but the first has been wanted. */
-  let pair: Pair | undefined;
+  /** What has been found for each under the present settings, which is slower still. */
+  let links = new Map<Pixels, Link>();
+  /** All the pictures together, once anything but the first has been wanted. */
+  let chain: Chain | undefined;
   /** The newest view asked for, whether or not it could be drawn. */
   let view: Look | undefined;
   /** What the renderer has been shown: which scene, and which of its moments. */
   let shown: { scene: Scene; at: string } | undefined;
-  let written: { first?: Written; rebuilt?: { recolour: number; file: Written } } = {};
+  let written: { first?: Written; other?: { of: Pixels; recolour: number; file: Written } } = {};
   let apart: { kind: Kind; surface: OffscreenCanvas; renderer: Renderer } | undefined;
   /** A loss asked for by a test, until it is heard of. */
   let asked: { restore: () => void; after: number | undefined; done: (lost: boolean) => void } | undefined;
@@ -160,27 +177,38 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     apart = undefined;
   };
 
-  const pairNow = (): Pair => {
+  const linkTo = (picture: Pixels): Link => {
+    const known = links.get(picture);
+    if (known) return known;
     const { laid, settings, image } = present();
-    if (cropped?.like !== image) {
-      const fitted = croppedLike(other!, image);
-      cropped = { like: image, image: fitted, sample: sampler(fitted) };
+    let suited = cropped.get(picture);
+    if (suited?.like !== image) {
+      const fitted = croppedLike(picture, image);
+      suited = { like: image, image: fitted, sample: sampler(fitted) };
+      cropped.set(picture, suited);
     }
-    return (pair ??= pairOf(laid, cropped, settings));
+    const link = linkOf(laid, suited, settings);
+    links.set(picture, link);
+    return link;
   };
+  const makeChain = (): Chain => {
+    const { laid, settings } = present();
+    return chainOf(laid, others.map(linkTo), settings);
+  };
+  const chainNow = (): Chain => (chain ??= makeChain());
 
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
     const { laid } = present();
-    const { motion = usual('sweep'), recolour = 0 } = look;
-    const moment = other ? (look.moment ?? 0) : 0;
-    // One that has the stamps of both keeps them for the first picture too, as it comes round again and again.
-    const both = moment > 0 || (pair && had?.scene === pair.scene) ? pairNow() : undefined;
-    const now = both?.scene ?? laid;
-    const at = both ? `${moment} ${pathOf(motion)} ${recolour} ${both.version}` : '';
+    const { paths = [], recolour = 0 } = look;
+    const moment = others.length ? (look.moment ?? 0) : 0;
+    // One that has the stamps of all keeps them for the first picture too, as it comes round again and again.
+    const all = moment > 0 || (chain && had?.scene === chain.scene) ? chainNow() : undefined;
+    const now = all?.scene ?? laid;
+    const at = all ? all.wordAt(moment, paths, recolour) : '';
     const fresh = had?.scene !== now;
     if (fresh) to.show(now);
-    if (both && (fresh || had.at !== at)) to.move(both.at(moment, motion, recolour));
+    if (all && (fresh || had.at !== at)) to.move(all.at(moment, paths, recolour));
     to.look(look);
     return { scene: now, at };
   };
@@ -303,66 +331,87 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     picture(image) {
       held = { image, sample: sampler(image) };
     },
-    second(image) {
-      other = image;
-      cropped = undefined;
+    others(pictures) {
+      others = pictures;
+      cropped = new Map([...cropped].filter(([picture]) => pictures.includes(picture)));
+      links = new Map([...links].filter(([picture]) => pictures.includes(picture)));
+      chain = undefined;
     },
     show(settings, next) {
       if (!held) throw new Error('There is no picture to draw from.');
       // Outside the attempt, since a fault here is not WebGL's and another canvas would not mend it.
-      const laid = layMosaic(held.image, settings, held.sample);
-      scene = { laid, settings, image: held.image };
-      pair = undefined;
-      written = {};
+      const { image } = held;
+      // With the same settings it would be laid the same, and what goes where would have to be found again.
+      const same = scene?.image === image && JSON.stringify(scene.settings) === JSON.stringify(settings);
+      if (!same) {
+        scene = { laid: layMosaic(image, settings, held.sample), settings, image };
+        links = new Map();
+        chain = undefined;
+        written = {};
+      }
       view = next;
-      const rebuilt = other && next.moment === 1 ? pairNow().still(next.recolour) : undefined;
+      const { moment = 0, recolour } = next;
+      const still = moment <= others.length && Number.isInteger(moment) ? moment : 0;
+      const shows = still ? chainNow().still(still, recolour) : present().laid;
       attempt(redraw);
-      return { tiles: (rebuilt ?? laid).tiles.length };
+      return { tiles: shows.tiles.length };
     },
     look(next) {
       view = next;
       attempt(redraw);
     },
-    finish(ms) {
-      if (!other || !scene) return true;
-      const both = pairNow();
-      if (!both.finish(ms)) return false;
+    finish(ms, picture) {
+      if (!scene) return 1;
+      const wanted = picture === undefined ? others : others.slice(picture - 1, picture);
+      if (!wanted.length) return 1;
+      const all = chainNow();
+      const until = performance.now() + ms;
+      for (const [i, one] of wanted.entries()) {
+        const link = linkTo(one);
+        if (!finishLink(link, until - performance.now())) return (i + link.match.done) / wanted.length;
+      }
       // Only where it is older: the match may have been finished for a file.
-      if (shown?.scene === both.scene) attempt(redraw);
-      return true;
+      if (shown?.scene === all.scene) attempt(redraw);
+      return 1;
     },
-    svg(rebuilt = false, recolour = 0) {
+    svg(picture = 0, recolour = 0) {
       const { laid, settings } = present();
       const { shape } = settings;
-      if (!rebuilt || !other) return (written.first ??= { svg: writeSvg(laid), shape });
-      if (written.rebuilt?.recolour === recolour) return written.rebuilt.file;
-      const both = pairNow();
-      both.finish(Infinity);
-      const file = { svg: writeSvg(both.still(recolour)), shape };
-      written.rebuilt = { recolour, file };
+      const of = picture ? others[picture - 1] : undefined;
+      if (!of) return (written.first ??= { svg: writeSvg(laid), shape });
+      if (written.other?.of === of && written.other.recolour === recolour) return written.other.file;
+      finishLink(linkTo(of), Infinity);
+      const file = { svg: writeSvg(chainNow().still(picture, recolour)), shape };
+      written.other = { of, recolour, file };
       return file;
     },
-    async film({ motion = usual('sweep'), recolour }, progress, stopped) {
-      const { settings } = present();
-      if (!other) throw new Error('There is no second picture to film.');
-      const both = pairNow();
+    async film({ route, recolour, frame, fit }, progress, stopped) {
+      const { settings, laid } = present();
+      if (!others.length) throw new Error('There is no second picture to film.');
+      // One of its own, or it and the preview, each at another step, would make both steps again at every frame.
+      const all = makeChain();
+      for (const link of others.map(linkTo))
+        while (!finishLink(link, SLICE)) {
+          await pause();
+          if (stopped()) throw new FilmStopped();
+        }
       const surface = new OffscreenCanvas(1, 1);
       // Heard of here, or the rest of the film would be black.
       let lost = false;
       surface.addEventListener('webglcontextlost', () => (lost = true));
       const by = hooks.make(state === 'drawing' ? kind : 'canvas', surface, false);
       try {
-        const seen = framing(both.scene);
-        // The whole of the match is not much beside the film.
-        both.finish(Infinity);
-        by.show(both.scene);
+        const view = framing(laid, frame, fit);
+        by.show(all.scene);
         const draw = (moment: number) => {
           if (lost) throw new LostContext();
-          by.move(both.at(moment, motion, recolour));
-          by.look(seen);
+          by.move(all.at(moment, route.paths, recolour));
+          by.look(view);
           return surface;
         };
-        return { bytes: await makeFilm({ view: seen, motion, draw, progress, stopped }), shape: settings.shape };
+        // A frame of its own has bars where the mosaic does not reach.
+        const around = frame && frame !== 'picture' ? (laid.background ?? undefined) : undefined;
+        return { bytes: await makeFilm({ view, route, around, draw, progress, stopped }), shape: settings.shape };
       } finally {
         discard(by);
         // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.

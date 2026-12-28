@@ -80,7 +80,7 @@ describe('the queue', () => {
     const { queue, sent, turn, answer } = setUp();
     queue.show(settings(1), () => {});
     turn();
-    const file = queue.ask({ type: 'svg', rebuilt: false });
+    const file = queue.ask({ type: 'svg', picture: 0 });
     queue.show(settings(2), () => {});
     turn();
     answer({ type: 'shown', tiles: 1 });
@@ -110,7 +110,7 @@ describe('the queue', () => {
     const { queue, sent, turn } = setUp();
     queue.show(settings(1), () => {});
     turn();
-    const file = queue.ask({ type: 'svg', rebuilt: false });
+    const file = queue.ask({ type: 'svg', picture: 0 });
     const idle = queue.idle();
     queue.fail('broken');
     await expect(file).rejects.toThrow('broken');

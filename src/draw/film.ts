@@ -2,7 +2,7 @@
  * The movement as a video: each frame is drawn on a canvas of its own by the renderer the preview has, and encoded by
  * the browser. It gives way after every frame, so that the preview is still drawn and it can be called off.
  */
-import { lengthOf, momentAt, type Motion } from '../core/movement';
+import { lengthOf, momentAt, type Route } from '../core/movement';
 import { writeMp4, type Sample } from '../core/mp4';
 import type { Surface, View } from './renderer';
 
@@ -12,13 +12,21 @@ export class CannotFilm extends Error {}
 export class FilmStopped extends Error {}
 
 export const RATE = 30;
-export const framesOf = (motion: Motion): number => Math.round((lengthOf(motion) / 1000) * RATE);
+export const framesOf = (route: Route): number => Math.round((lengthOf(route) / 1000) * RATE);
 
-const LONGEST = 1080;
-/** An encoder takes nothing smaller. */
-const SHORTEST = 16;
-/** In bits to a second. Thousands of small tiles all moving are hard on it: at half of this they smear. */
+/** The moment a frame is of. One that does not loop ends on the last picture itself, though there be no pause at it. */
+export function momentOf(frame: number, route: Route): number {
+  const ends = !route.loops && frame === framesOf(route) - 1;
+  return momentAt(ends ? lengthOf(route) : (frame * 1000) / RATE, route);
+}
+
+/**
+ * In bits to a second, for a square of 1080 pixels or less, and more for more. Thousands of small tiles all moving are
+ * hard on it: at half of this they smear.
+ */
 const BITS = 12e6;
+const bitsFor = ({ width, height }: { width: number; height: number }) =>
+  Math.round(BITS * Math.max(1, (width * height) / 1080 ** 2));
 /** How many frames apart a player can start from. */
 const STARTS = 60;
 /** How many frames may wait for the encoder, each of which is some megabytes. */
@@ -27,27 +35,8 @@ const WAITING = 4;
 /** H.264 at its best first, and then as it is had on less. */
 const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
 
-/** How large the video is, in the even numbers it has to be in, and how the mosaic is looked at to fill it. */
-export function framing(scene: { readonly width: number; readonly height: number }): View {
-  const scale = LONGEST / Math.max(scene.width, scene.height);
-  const even = (length: number) => Math.max(SHORTEST, 2 * Math.round((length * scale) / 2));
-  const [width, height] = [even(scene.width), even(scene.height)];
-  // Made up to a pixel larger where that is what it takes to leave no line bare. A sliver has the rest left black.
-  const across = width / scene.width;
-  const down = height / scene.height;
-  const [least, most] = [Math.min(across, down), Math.max(across, down)];
-  const fills = most * Math.min(scene.width, scene.height) <= SHORTEST && most > least ? least : most;
-  return {
-    width,
-    height,
-    scale: fills,
-    x: Math.round((width - scene.width * fills) / 2),
-    y: Math.round((height - scene.height * fills) / 2),
-  };
-}
-
 /** Lets whatever else is waiting be done first. A timer would do, but a browser holds those back. */
-const pause = () =>
+export const pause = () =>
   new Promise<void>((resolve) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {
@@ -60,7 +49,7 @@ const pause = () =>
 async function chooseCodec(size: { width: number; height: number }): Promise<VideoEncoderConfig> {
   if (typeof VideoEncoder === 'undefined') throw new CannotFilm();
   for (const codec of CODECS) {
-    const config = { codec, ...size, bitrate: BITS, framerate: RATE, avc: { format: 'avc' as const } };
+    const config = { codec, ...size, bitrate: bitsFor(size), framerate: RATE, avc: { format: 'avc' as const } };
     const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({ supported: false }));
     if (supported) return config;
   }
@@ -69,13 +58,16 @@ async function chooseCodec(size: { width: number; height: number }): Promise<Vid
 
 export async function makeFilm({
   view,
-  motion,
+  route,
+  around = '#000000',
   draw,
   progress,
   stopped,
 }: {
   readonly view: View;
-  readonly motion: Motion;
+  readonly route: Route;
+  /** The colour of what the mosaic leaves bare. */
+  readonly around?: string | undefined;
   /** Draws a moment, and gives what it is drawn on. */
   readonly draw: (moment: number) => Surface;
   /** How much of it is made, from 0 to 1. */
@@ -83,9 +75,9 @@ export async function makeFilm({
   readonly stopped: () => boolean;
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { width, height } = view;
-  const frames = framesOf(motion);
+  const frames = framesOf(route);
   const config = await chooseCodec({ width, height });
-  // A video has nothing clear in it, so whatever is clear is laid on black.
+  // A video has nothing clear in it, so whatever is clear is laid on a colour.
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('There is no canvas to make the video on.');
@@ -114,9 +106,9 @@ export async function makeFilm({
   try {
     encoder.configure(config);
     for (let i = 0; i < frames; i++) {
-      context.fillStyle = '#000000';
+      context.fillStyle = around;
       context.fillRect(0, 0, width, height);
-      context.drawImage(draw(momentAt((i * 1000) / RATE, motion)), 0, 0);
+      context.drawImage(draw(momentOf(i, route)), 0, 0);
       const timing = { timestamp: Math.round((i * 1e6) / RATE), duration: Math.round(1e6 / RATE) };
       const frame = new VideoFrame(canvas, timing);
       encoder.encode(frame, { keyFrame: i % STARTS === 0 });

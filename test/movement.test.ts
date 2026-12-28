@@ -9,15 +9,19 @@ import {
   MOTION_LIMITS,
   MOVEMENTS,
   moving,
+  onwards,
   pathOf,
   retimed,
   startsOf,
+  stepAt,
+  TIMES,
   usual,
   WAYS,
-  type Motion,
+  type Path,
+  type Route,
   type MovementId,
 } from '../src/core/movement';
-import { croppedLike, laySecond, matcher, rebuilt } from '../src/core/rebuild';
+import { between, croppedLike, laySecond, matcher, rebuilt, type Rebuilt } from '../src/core/rebuild';
 import { settle, type Settings } from '../src/core/settings';
 import { SHAPE_IDS } from '../src/core/shapes';
 import type { Stamp } from '../src/core/stamp';
@@ -29,7 +33,7 @@ const KINDS = ALL.filter((kind) => kind !== 'flip');
 
 function set(
   some: Partial<Settings>,
-  how: MovementId | Motion = 'sweep',
+  how: MovementId | Path = 'sweep',
   first: Pixels = bright(),
   second: Pixels = ring(),
   recolour = 0,
@@ -160,66 +164,218 @@ describe('on the way', () => {
   });
 });
 
+/** A route by the usual sweep to so many more pictures. */
+const by = (more: number, times: Partial<Route> = {}): Route => ({
+  paths: Array.from({ length: more }, () => usual('sweep')),
+  ...TIMES,
+  ...times,
+});
+
 describe('there and back', () => {
-  const plainly = usual('sweep');
+  const plainly = by(1);
 
   it('stays, goes, stays and comes back, with no jump where it begins again', () => {
     expect(lengthOf(plainly)).toBe(9600);
-    const starts = startsOf(plainly);
     const at = (elapsed: number) => momentAt(elapsed, plainly);
-    expect([0, 1199, 3000, 4801, 5999, 7800, 9600].map(at)).toEqual([0, 0, 0.5, 1, 1, 0.5, 0]);
+    expect([0, 1199, 3000, 4801, 5999, 7800, 9600].map(at)).toEqual([0, 0, 0.5, 1, 1, 1.5, 0]);
     expect(at(9600 + 3000)).toBe(0.5);
-    expect(at(starts.first)).toBe(0);
-    expect(at(starts.rebuilt)).toBe(1);
-    expect(at(starts.first + 20)).toBeGreaterThan(0);
-    expect(at(starts.rebuilt + 20)).toBeLessThan(1);
+    const [first, second] = [startsOf(plainly, 0), startsOf(plainly, 1)];
+    expect([first, second].map(at)).toEqual([0, 1]);
+    expect(at(first + 20)).toBeGreaterThan(0);
+    expect(at(second + 20)).toBeGreaterThan(1);
+  });
+
+  it('is the same way back as it was there, run backwards', () => {
+    for (const part of [0.1, 0.25, 0.8]) {
+      expect(stepAt(part, 2)).toEqual({ from: 0, to: 1, part });
+      const home = stepAt(1 + part, 2);
+      expect([home.from, home.to]).toEqual([0, 1]);
+      expect(home.part).toBeCloseTo(1 - part, 12);
+    }
   });
 
   it('takes as long as it is told to, with or without a pause', () => {
-    const quick = { ...plainly, duration: 1, pause: 0 };
+    const quick = by(1, { duration: 1, pause: 0 });
     expect(lengthOf(quick)).toBe(2000);
-    expect([0, 500, 1000, 1500, 2000].map((at) => momentAt(at, quick))).toEqual([0, 0.5, 1, 0.5, 0]);
-    const slow = { ...plainly, duration: 10, pause: 5 };
+    expect([0, 500, 1000, 1500, 2000].map((at) => momentAt(at, quick))).toEqual([0, 0.5, 1, 1.5, 0]);
+    const slow = by(1, { duration: 10, pause: 5 });
     expect(lengthOf(slow)).toBe(30_000);
-    expect([4999, 10_000, 15_000, 19_999, 25_000].map((at) => momentAt(at, slow))).toEqual([0, 0.5, 1, 1, 0.5]);
+    expect([4999, 10_000, 15_000, 19_999, 25_000].map((at) => momentAt(at, slow))).toEqual([0, 0.5, 1, 1, 1.5]);
     // Tenths of a second come to whole thousandths, whatever they are as binary fractions.
     for (let tenths = 10; tenths <= 100; tenths++)
-      expect(lengthOf({ ...plainly, duration: tenths / 10, pause: 0 })).toBe(tenths * 200);
+      expect(lengthOf(by(1, { duration: tenths / 10, pause: 0 }))).toBe(tenths * 200);
   });
 
-  it('is at the same moment, going the same way, when its times are changed', () => {
-    const others = [
-      { ...plainly, duration: 10 },
-      { ...plainly, duration: 1, pause: 5 },
-      { ...plainly, pause: 0 },
-    ];
-    for (const other of others) {
-      for (const [was, now] of [
-        [plainly, other],
-        [other, plainly],
-      ] as const) {
-        // prettier-ignore
-        for (let elapsed = 0; elapsed < lengthOf(was); elapsed += 97) {
-          const then = retimed(elapsed, was, now);
-          expect(momentAt(then, now)).toBeCloseTo(momentAt(elapsed, was), 9);
-          const back = (at: number, motion: Motion) => at > startsOf(motion).rebuilt;
-          const crossing = momentAt(elapsed, was) > 0 && momentAt(elapsed, was) < 1;
-          if (crossing) expect(back(then, now)).toBe(back(elapsed, was));
+  it.each([1, 2, 5])('is at the same moment when its times are changed, with %i more pictures', (more) => {
+    const was = by(more);
+    for (const other of [by(more, { duration: 10 }), by(more, { duration: 1, pause: 5 }), by(more, { pause: 0 })])
+      for (const [old, now] of [
+        [was, other],
+        [other, was],
+      ] as const)
+        for (let elapsed = 0; elapsed < lengthOf(old); elapsed += 97) {
+          const then = retimed(elapsed, old, now);
+          // With no pause the end of the way home is the start.
+          const [a, b] = [momentAt(elapsed, old), momentAt(then, now)];
+          expect(Math.min(Math.abs(a - b), more + 1 - Math.abs(a - b))).toBeLessThan(1e-9);
           expect(then).toBeLessThanOrEqual(lengthOf(now));
         }
-      }
+  });
+});
+
+describe('from picture to picture', () => {
+  it('stands at each in turn, and goes home from the last by the way that came to it', () => {
+    const route = by(3);
+    expect(lengthOf(route)).toBe(4 * 4800);
+    for (let picture = 0; picture < 4; picture++) {
+      expect(startsOf(route, picture)).toBe(picture * 4800 + 1200);
+      expect(momentAt(picture * 4800 + 600, route)).toBe(picture);
+      expect(momentAt(picture * 4800 + 3000, route)).toBeCloseTo(picture + 0.5, 12);
     }
+    expect([1, 2.25, 3].map((moment) => stepAt(moment, 4))).toEqual([
+      { from: 0, to: 1, part: 1 },
+      { from: 2, to: 3, part: 0.25 },
+      { from: 2, to: 3, part: 1 },
+    ]);
+    expect(stepAt(3.25, 4)).toEqual({ from: 0, to: 3, part: 0.75 });
+    // Past the end, or with pictures taken away since, it is the first again.
+    for (const moment of [0, 4, 9]) expect(stepAt(moment, 4)).toEqual({ from: 0, to: 1, part: 0 });
+  });
+
+  it('ends at the last picture where it is to go once, a crossing sooner', () => {
+    for (const more of [1, 3, 5])
+      for (const pause of [0, 1.2]) {
+        const [once, loop] = [by(more, { pause, loops: false }), by(more, { pause })];
+        expect(lengthOf(once)).toBe(lengthOf(loop) - 3600);
+        expect(momentAt(lengthOf(once), once)).toBe(more);
+      }
+  });
+
+  it('goes on for ever in a loop, and once is over as it comes to the end', () => {
+    const [once, loop] = [by(2, { loops: false }), by(2)];
+    expect(onwards(100, 16, loop)).toEqual({ elapsed: 116, over: false });
+    expect(onwards(lengthOf(loop) - 10, 16, loop)).toEqual({ elapsed: 6, over: false });
+    const end = lengthOf(once);
+    expect(onwards(end - 20, 16, once)).toEqual({ elapsed: end - 4, over: false });
+    expect(onwards(end - 10, 16, once).over).toBe(true);
+    // Told so while on its way home, it goes on home and round.
+    expect(onwards(end + 500, 16, once)).toEqual({ elapsed: end + 516, over: false });
+    expect(onwards(lengthOf(loop) - 10, 16, once)).toEqual({ elapsed: 6, over: false });
+  });
+});
+
+describe('between two that are made of the first', () => {
+  const third: Pixels = {
+    ...bright(),
+    data: Uint8ClampedArray.from(bright().data, (v, i) => (i % 4 === 3 ? v : 255 - v)),
+  };
+  /** Every picture made of the first one's tiles, and the first itself. */
+  const made = (some: Partial<Settings>, pictures: readonly Pixels[], recolour = 0) => {
+    const settings = settle({ across: 20, ...some });
+    const from = layMosaic(bright(), settings);
+    const all: Rebuilt[] = [{ scene: from, source: Int32Array.from(from.tiles, (_, i) => i) }];
+    for (const picture of pictures) {
+      const to = laySecond(croppedLike(picture, bright()), settings);
+      const match = matcher(from, to, settings.seed);
+      match.work(Infinity);
+      all.push(rebuilt(from, to, match.source, recolour));
+    }
+    return { settings, all };
+  };
+  const go = (one: Rebuilt, other: Rebuilt, path: Path, seed = 1) => {
+    const both = joined(one.scene, other.scene);
+    const source = between(one, other);
+    return { source, both, at: moving(one.scene, { scene: other.scene, source }, both, path, seed) };
+  };
+  /** Which of the first picture's tiles is in each place, by where it is and how it looks. */
+  const looks = (tiles: readonly DrawnTile[]) =>
+    tiles.map(({ x, y, r, g, b, scale }) => [x, y, r, g, b, scale].join(' '));
+
+  it('is the match itself from the first', () => {
+    const { all } = made({}, [ring()]);
+    expect(between(all[0]!, all[1]!)).toEqual(all[1]!.source);
+  });
+
+  it.each(SHAPE_IDS)('follows the same tiles from one to the other, start to end: %s', (shape) => {
+    const { all } = made({ shape }, [ring(), third]);
+    const [, one, other] = all as [Rebuilt, Rebuilt, Rebuilt];
+    const { source } = go(one, other, usual('sweep'));
+    let grown = 0;
+    source.forEach((place, i) => {
+      if (place < 0) grown++;
+      else expect(one.source[place]).toBe(other.source[i]);
+    });
+    if (one.scene.tiles.length === other.scene.tiles.length && shape !== 'blocks') expect(grown).toBe(0);
+    for (const movement of ALL) {
+      const { at } = go(one, other, usual(movement));
+      expect(looks(at(0))).toEqual(looks(one.scene.tiles));
+      expect(looks(at(1))).toEqual(looks(other.scene.tiles));
+      const near = new Set(looks(plain(at(1e-9)).map((tile) => ({ ...tile, scale: 0, x: Math.round(tile.x), y: Math.round(tile.y) })))); // prettier-ignore
+      const was = looks(one.scene.tiles.map((tile) => ({ ...tile, scale: 0, x: Math.round(tile.x), y: Math.round(tile.y) }))); // prettier-ignore
+      expect(was.filter((tile) => !near.has(tile)).length).toBeLessThanOrEqual(was.length / 50);
+    }
+  });
+
+  it.each(KINDS)('grows those that were not there, and shrinks away those that are not to be: %s', (kind) => {
+    const { all } = made({ shape: 'square', variance: 0 }, [partClear(ring(), 0.5), third, partClear(ring(), 1)]);
+    const [, half, full, none] = all as [Rebuilt, Rebuilt, Rebuilt, Rebuilt];
+    expect(half.scene.tiles.length).toBeLessThan(full.scene.tiles.length);
+    const { at, source } = go(half, full, usual(kind));
+    expect(source.filter((place) => place < 0).length).toBe(full.scene.tiles.length - half.scene.tiles.length);
+    expect(at(0)).toHaveLength(half.scene.tiles.length);
+    expect(at(1)).toHaveLength(full.scene.tiles.length);
+    const smallest = (tiles: readonly DrawnTile[]) => Math.min(...tiles.map(({ scale }) => scale));
+    let before = plain(at(0)).length;
+    for (let i = 1; i <= 400; i++) {
+      const now = plain(at(i / 400));
+      // Whatever has come since is still small.
+      if (now.length > before) expect(smallest(now)).toBeLessThan(0.3);
+      expect(now.length).toBeGreaterThanOrEqual(before);
+      before = now.length;
+    }
+    // Out of nothing and back into it.
+    for (const [from, to] of [
+      [none, full],
+      [full, none],
+    ] as const) {
+      const all = go(from, to, usual(kind));
+      expect(all.at(0)).toHaveLength(from.scene.tiles.length);
+      expect(all.at(0.5).length).toBeGreaterThan(0);
+      expect(all.at(1)).toHaveLength(to.scene.tiles.length);
+    }
+  });
+
+  it('fades the dot of a spiral in and out where one picture has none', () => {
+    const { all } = made({ shape: 'spiral' }, [partClear(ring(), 1), third], 1);
+    const [first, none, full] = all as [Rebuilt, Rebuilt, Rebuilt];
+    for (const [from, to] of [
+      [none, full],
+      [first, none],
+    ] as const) {
+      const { at } = go(from, to, usual('sweep'));
+      const solid = (moment: number) => at(moment).find(({ fixed }) => fixed)?.a ?? 0;
+      for (let i = 0; i < 100; i++) expect(Math.abs(solid(i / 100) - solid((i + 1) / 100))).toBeLessThan(0.06);
+      expect(Math.abs(solid(0) - solid(1))).toBe(1);
+    }
+  });
+
+  it('takes the nearest where one tile is in several places', () => {
+    const tile = (x: number) => ({ x, y: 0 }) as DrawnTile;
+    const scene = (places: number[]) => ({ tiles: places.map(tile) }) as unknown as Rebuilt['scene'];
+    const one = { scene: scene([0, 10, 50]), source: Int32Array.of(7, 7, 3) };
+    const other = { scene: scene([9, 1, 20, 30]), source: Int32Array.of(7, 7, 3, 5) };
+    expect([...between(one, other)]).toEqual([1, 0, 2, -1]);
   });
 });
 
 describe('how the tiles go', () => {
   /** When each tile sets off and arrives, and how it went, by watching it. */
-  const watch = (motion: Motion, some: Partial<Settings> = {}) => {
+  const watch = (motion: Path, some: Partial<Settings> = {}) => {
     const { from, end, at } = set({ shape: 'square', variance: 100, ...some }, motion);
     return { from, end, at };
   };
   /** Where, on average, the tiles are that have left by a moment, from 0 to 1 each way. */
-  const gone = (motion: Motion, moment = 0.12) => {
+  const gone = (motion: Path, moment = 0.12) => {
     const { from, at } = watch(motion);
     const still = new Set(plain(at(moment)).map(({ x, y, tip }) => (tip ? '' : `${x} ${y}`)));
     const left = from.tiles.filter(({ x, y }) => !still.has(`${x} ${y}`));
@@ -234,7 +390,7 @@ describe('how the tiles go', () => {
 
   it.each(['sweep', 'flip'] as const)('leaves first from where it is told to: %s', (movement) => {
     // Few places have been filled yet, but some have, so this is a tendency.
-    const first = (way: string) => gone({ ...usual(movement), spread: 30, way: way as Motion['way'] });
+    const first = (way: string) => gone({ ...usual(movement), spread: 30, way: way as Path['way'] });
     expect(first('left').x).toBeLessThan(0.3);
     expect(first('right').x).toBeGreaterThan(0.7);
     expect(first('top').y).toBeLessThan(0.3);
@@ -250,7 +406,7 @@ describe('how the tiles go', () => {
   });
 
   it.each(['swirl', 'flip'] as const)('goes outwards or inwards: %s', (movement) => {
-    const ways = Object.keys(WAYS[movement]) as Motion['way'][];
+    const ways = Object.keys(WAYS[movement]) as Path['way'][];
     const far = (start: string) =>
       ways.filter((way) => way.startsWith(start)).map((way) => gone({ ...usual(movement), way, spread: 30 }).far);
     expect(far('out').length).toBeGreaterThan(0);
@@ -334,24 +490,23 @@ describe('how the tiles go', () => {
     // What the code said then, and by how much a path may differ from it.
     const then: Record<string, [number, number]> = { sweep: [0.32, 0.075], swirl: [0.43, 0.45], scatter: [0.5, 0.125] };
     for (const movement of KINDS) {
-      const { spread, curve, spin, duration, pause } = usual(movement);
-      expect([spread / 100, spin, duration, pause]).toEqual([then[movement]![0], 0, 3.6, 1.2]);
+      const { spread, curve, spin } = usual(movement);
+      expect([spread / 100, spin, TIMES.duration, TIMES.pause]).toEqual([then[movement]![0], 0, 3.6, 1.2]);
       expect(Math.abs(curve / 100 - then[movement]![1])).toBeLessThanOrEqual(0.0050001);
     }
   });
 
   it('knows which changes are to the paths', () => {
     const motion = usual('sweep');
-    expect(pathOf({ ...motion, duration: 9, pause: 0 })).toBe(pathOf(motion));
-    const others: Partial<Motion>[] = [{ way: 'top' }, { spread: 33 }, { curve: 9 }, { spin: 1 }, { movement: 'flip' }];
+    const others: Partial<Path>[] = [{ way: 'top' }, { spread: 33 }, { curve: 9 }, { spin: 1 }, { movement: 'flip' }];
     expect(new Set([motion, ...others.map((other) => ({ ...motion, ...other }))].map(pathOf)).size).toBe(6);
   });
 
   const EXTREMES = ALL.flatMap((movement) =>
     Object.keys(WAYS[movement]).flatMap((way) =>
-      [MOTION_LIMITS.spread.min, MOTION_LIMITS.spread.max].map((spread): [string, Motion] => [
+      [MOTION_LIMITS.spread.min, MOTION_LIMITS.spread.max].map((spread): [string, Path] => [
         `${movement} ${way} ${spread}`,
-        { ...usual(movement), way: way as Motion['way'], spread, curve: MOTION_LIMITS.curve.max, spin: 3 },
+        { ...usual(movement), way: way as Path['way'], spread, curve: MOTION_LIMITS.curve.max, spin: 3 },
       ]),
     ),
   );
@@ -427,7 +582,7 @@ describe('flipping', () => {
   });
 
   it('tips the way the wave goes', () => {
-    const tips = (way: Motion['way']) => {
+    const tips = (way: Path['way']) => {
       const { from, at } = set({ shape: 'square' }, { ...usual('flip'), way, spread: 100 });
       const tipped = plain(at(0.3)).filter(({ tip }) => tip);
       expect(tipped.length).toBeGreaterThan(from.tiles.length * 0.9);

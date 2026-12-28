@@ -10,8 +10,8 @@ import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
 import { croppedLike } from '../src/core/rebuild';
 import { sampler } from '../src/core/image';
-import { usual, type Motion } from '../src/core/movement';
-import { pairOf } from '../src/draw/pair';
+import { usual, type Path } from '../src/core/movement';
+import { chainOf, finishLink, linkOf } from '../src/draw/chain';
 import type { Stamp } from '../src/core/stamp';
 import { readyStamp } from '../src/draw/stamp2d';
 import { webglRenderer } from '../src/draw/webgl';
@@ -31,10 +31,10 @@ export interface Case {
   readonly pan?: [number, number];
   readonly renderer: Kind;
   readonly fault?: Fault;
-  /** The tiles this far on their way to a second picture, from 0 to 1. */
+  /** The tiles this far on their way to a second picture, from 0 to 1, or on from that to a third, to 2. */
   readonly moment?: number;
   /** How they go, where it is not a plain scatter. */
-  readonly motion?: Partial<Motion>;
+  readonly motion?: Partial<Path>;
   readonly width?: number;
   readonly height?: number;
 }
@@ -277,7 +277,7 @@ function onTheWay(
   settings: Partial<Settings>,
   kind: Picture,
   moment: number,
-  motion?: Partial<Motion>,
+  motion?: Partial<Path>,
 ): { start: Scene; scene: Scene } {
   const [image, all] = [picture(kind), settle({ ...DEFAULTS, ...settings })];
   const other = croppedLike(picture(kind === 'white' ? 'busy' : 'white'), image);
@@ -286,11 +286,17 @@ function onTheWay(
     i % 4 === 3 ? 255 : Math.round((value * ((i >> 2) % other.width)) / other.width),
   );
   const second = { ...other, data };
-  const pair = pairOf(layMosaic(image, all), { image: second, sample: sampler(second) }, all);
-  pair.finish(Infinity);
+  // The third is the second upside down.
+  const pixels = new Uint32Array(data.buffer);
+  const third = { ...other, data: new Uint8ClampedArray(Uint32Array.from(pixels).reverse().buffer) };
+  const from = layMosaic(image, all);
+  const links = [second, third].map((one) => linkOf(from, { image: one, sample: sampler(one) }, all));
+  for (const link of links) finishLink(link, Infinity);
+  const chain = chainOf(from, links, all);
+  const path = { ...usual('scatter'), ...motion };
   return {
-    start: pair.scene,
-    scene: { ...pair.scene, tiles: [...pair.at(moment, { ...usual('scatter'), ...motion }, 0.5)] },
+    start: chain.scene,
+    scene: { ...chain.scene, tiles: [...chain.at(moment, [path, path], 0.5)] },
   };
 }
 

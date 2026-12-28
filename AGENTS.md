@@ -41,14 +41,17 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `rebuild.ts`: a second picture from the first's tiles: `croppedLike`, `matcher`, which finds a tile for each place and can be left
     at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
     it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
-    own mosaic. `movement.ts`: the tiles at any moment between the two, and when each moment is.
+    own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
+    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, which is the way to it backwards.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
   - `engine.ts`: holds the picture and the scene, chooses the renderer, and carries on when WebGL is refused, fails or is lost.
-  - `pair.ts`: two pictures under the same settings, for the engine: the match so far, and what to draw at a moment. A renderer is
-    shown the stamps of both once, and then only told where the tiles are, by `move`.
+  - `chain.ts`: the first picture and up to five made from its tiles, for the engine. A `Link` is one of those and its match, which
+    is kept however the list changes; the chain is what to draw at a moment on the way through them. Only the step on show is made. A
+    renderer is shown the stamps of all once, and then only told where the tiles are, by `move`.
+  - `framing.ts`: the frames a video can have, and what each keeps of the mosaic. The page uses it too, for the outline.
   - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
   - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
@@ -60,8 +63,10 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     time, the newest waiting. `draw.worker.ts` and `handle.ts`: the worker's end. `messages.ts`: what passes between them.
   - The page's own thread lays out, draws and writes nothing, or the controls would stick. `#mosaic` is an empty element
     that is sized and scrolled; the canvas sits still behind it.
-  - `rebuild.ts`: the Rebuild group. What it holds is not in the settings. Recolour goes with the view too, so it lays and matches nothing again. The moment goes with the view in `look`, so late frames are
-    dropped as late views are. The match is worked at in slices once changes rest, by asking `finish` until it is done.
+  - `rebuild.ts`: the Rebuild group: playing, filming and the motion of each picture. What it holds is not in the settings. Recolour
+    goes with the view too, so it lays and matches nothing again. The moment goes with the view in `look`, so late frames are dropped as
+    late views are. The matches are worked at in slices once changes rest, by asking `finish` until it says 1.
+  - `pictures.ts`: the list in it: which there are, in what order, and which is on show.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
   - `view.ts`: the canvas: fit, zoom, pinch and drag.
@@ -88,7 +93,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   the preview draws small ones too dark.
 - **A movement:** `swirl` in `movement.ts`: `MOVEMENTS`, `WAYS` for its directions and `SUITS` for what it starts with. Its order runs from 0
   to 1, and a tile must be there by 1. One in which tiles stay put is `flipping`. The controls and the video take it up by themselves.
-- **Something else to say of a motion:** `spin`: `Motion`, `MOTION_LIMITS`, and `pathOf` if it changes the paths, or they are not made again.
+- **Something else to say of a motion:** `spin`: `Path`, `MOTION_LIMITS` and `pathOf`, or the paths are not made again. What is of the whole video is in `Route`.
+- **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
   test, `test/flat.test.ts`, `smoke/draw.spec.ts` and `smoke/page.spec.ts`. Where shrinking would bring a tail up against a
@@ -106,7 +112,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 ## Test API
 
-`window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles part of the way to a second picture, `film()` is the video,
+`window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles at a moment, 1.5 being halfway from the second picture to the third, `film()` is the video,
 `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
 renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` and
@@ -150,6 +156,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   still arrive in time; a change while the match, the movement or the video is under way; Background at None, which is black in a video.
 - **Motion:** no pause at all; a tenth of a second to cross; all at once; each direction with tiles that start outside; a change in a pause, in the
   crossing and on the way back; a tile nearly edge on, letters among them; Blocks and Spiral, whose tiles do not pair up in a flip; the dot, which never turns.
+- **Several pictures:** the list full, or added to by ten files at once, some not pictures; one clear all through in the middle, where every tile
+  shrinks away and grows again; the one on show taken away; Once with no pause, or chosen on the way home; six at 200 across, which take some 10 s to match.
+- **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.

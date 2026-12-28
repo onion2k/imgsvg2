@@ -1,4 +1,4 @@
-/** The tiles on their way from one picture to the other: where each is at any moment of it. */
+/** The tiles on their way from one picture to the next, and round them all: where each is at any moment of it. */
 import type { DrawnTile, Scene } from './mosaic';
 import { seeded } from './random';
 import type { Rebuilt } from './rebuild';
@@ -52,13 +52,10 @@ export const WAYS: Record<MovementId, Partial<Record<WayId, string>>> = {
   flip: { ...SIDES, out: 'Outwards', in: 'Inwards', chance: 'All over' },
 };
 
-/** All there is to say about how the tiles go. */
-export interface Motion {
+/** All there is to say about how the tiles go to a picture. */
+export interface Path {
   readonly movement: MovementId;
   readonly way: WayId;
-  /** How long they take to cross, and how long each picture stands, in seconds. */
-  readonly duration: number;
-  readonly pause: number;
   /** How much of the crossing each tile is on its way for, in hundredths: at 100 they all go at once. */
   readonly spread: number;
   /** How far the most curved path goes to one side, in hundredths of its length. */
@@ -66,6 +63,19 @@ export interface Motion {
   /** How many whole turns a tile makes on its way or, where it flips, how many more times it goes round. */
   readonly spin: number;
 }
+
+/** The way through several pictures: from the first to each of the others, and home again. */
+export interface Route {
+  /** How the tiles come to each picture after the first. They go home from the last as they came to it, backwards. */
+  readonly paths: readonly Path[];
+  /** How long they take to cross, and how long each picture stands, in seconds. */
+  readonly duration: number;
+  readonly pause: number;
+  /** Whether it goes home and round again, or ends at the last picture. */
+  readonly loops: boolean;
+}
+
+export const TIMES: Omit<Route, 'paths'> = { duration: 3.6, pause: 1.2, loops: true };
 
 export const MOTION_LIMITS = {
   duration: { min: 1, max: 10, step: 0.1 },
@@ -76,7 +86,7 @@ export const MOTION_LIMITS = {
 } as const;
 
 /** What suits each movement, and would make another look like something else. */
-const SUITS: Record<MovementId, Pick<Motion, 'way' | 'spread' | 'curve'>> = {
+const SUITS: Record<MovementId, Pick<Path, 'way' | 'spread' | 'curve'>> = {
   sweep: { way: 'left', spread: 32, curve: 8 },
   swirl: { way: 'out', spread: 43, curve: 45 },
   scatter: { way: 'chance', spread: 50, curve: 13 },
@@ -84,13 +94,14 @@ const SUITS: Record<MovementId, Pick<Motion, 'way' | 'spread' | 'curve'>> = {
 };
 
 /** A movement as it is until it is told otherwise. What does not belong to one movement is kept from the last. */
-export const usual = (
-  movement: MovementId,
-  { duration, pause, spin }: Pick<Motion, 'duration' | 'pause' | 'spin'> = { duration: 3.6, pause: 1.2, spin: 0 },
-): Motion => ({ movement, ...SUITS[movement], duration, pause, spin });
+export const usual = (movement: MovementId, { spin }: Pick<Path, 'spin'> = { spin: 0 }): Path => ({
+  movement,
+  ...SUITS[movement],
+  spin,
+});
 
-/** What the paths of the tiles hang on, told apart as a word: not how long they take. */
-export const pathOf = ({ movement, way, spread, curve, spin }: Motion): string =>
+/** The whole of a path as a word, to tell it from others. */
+export const pathOf = ({ movement, way, spread, curve, spin }: Path): string =>
   [movement, way, spread, curve, spin].join(' ');
 
 /** Which way a wave goes, each way being the more of 1 the more it goes along that than the other. */
@@ -142,47 +153,76 @@ const LIFTS = 0.35;
 /** So that the paths are not drawn from the chances the mosaic is. */
 const PATHS = 0x1b873593;
 
-/** How long the pictures stand and the tiles take to cross, in milliseconds: whole ones, for any tenth of a second. */
-const timesOf = ({ duration, pause }: Motion) => ({
-  stands: pause * 1000,
-  crosses: duration * 1000,
-});
-
-/** There and back, in milliseconds. */
-export function lengthOf(motion: Motion): number {
-  const { stands, crosses } = timesOf(motion);
-  return 2 * (stands + crosses);
+/**
+ * How long the pictures stand, the tiles take to cross, and the two are together, in milliseconds: whole ones, for any
+ * tenth of a second.
+ */
+function timesOf({ duration, pause }: Route) {
+  const [stands, crosses] = [pause * 1000, duration * 1000];
+  return { stands, crosses, step: stands + crosses };
 }
 
-/** When the tiles set off from each picture, in milliseconds. */
-export function startsOf(motion: Motion): { readonly first: number; readonly rebuilt: number } {
-  const { stands, crosses } = timesOf(motion);
-  return { first: stands, rebuilt: 2 * stands + crosses };
+/** All the way round, in milliseconds. */
+const roundOf = (route: Route): number => (route.paths.length + 1) * timesOf(route).step;
+
+/** How long it is, in milliseconds: all the way round or, where it is to end at the last picture, only so far. */
+export const lengthOf = (route: Route): number => roundOf(route) - (route.loops ? 0 : timesOf(route).crosses);
+
+/** When the tiles set off from a picture, counted from 0, in milliseconds. */
+export function startsOf(route: Route, picture: number): number {
+  const { stands, step } = timesOf(route);
+  return picture * step + stands;
 }
 
-/** Which moment it is, from 0 for the first picture to 1 for the rebuilt one, so long after the start. */
-export function momentAt(elapsed: number, motion: Motion): number {
-  const { crosses } = timesOf(motion);
-  const { first, rebuilt } = startsOf(motion);
-  const now = elapsed % lengthOf(motion);
-  const crossed = (from: number) => Math.min(1, Math.max(0, (now - from) / crosses));
-  return crossed(first) - crossed(rebuilt);
+/**
+ * Which moment it is, so long after the start. A whole number is a picture standing, 0 being the first, and what lies
+ * between two is the way from the one to the other. After the last comes the way home.
+ */
+export function momentAt(elapsed: number, route: Route): number {
+  const { stands, crosses, step } = timesOf(route);
+  const now = elapsed % roundOf(route);
+  const picture = Math.floor(now / step);
+  return picture + Math.max(0, (now - picture * step - stands) / crosses);
 }
 
 /** How long after the start it is under other times, for the tiles to be where they are and going the same way. */
-export function retimed(elapsed: number, was: Motion, now: Motion): number {
-  const legs = (motion: Motion) => {
-    const { stands, crosses } = timesOf(motion);
-    return [stands, crosses, stands, crosses];
-  };
-  const [old, fresh] = [legs(was), legs(now)];
-  let [left, passed] = [elapsed % lengthOf(was), 0];
-  for (let i = 0; i < old.length; i++) {
-    if (left < old[i]!) return passed + (left / old[i]!) * fresh[i]!;
-    left -= old[i]!;
-    passed += fresh[i]!;
-  }
-  return 0;
+export function retimed(elapsed: number, was: Route, now: Route): number {
+  const [old, fresh] = [timesOf(was), timesOf(now)];
+  const round = elapsed % roundOf(was);
+  const picture = Math.floor(round / old.step);
+  const since = round - picture * old.step;
+  const within =
+    since < old.stands
+      ? (since / old.stands) * fresh.stands
+      : fresh.stands + ((since - old.stands) / old.crosses) * fresh.crosses;
+  return picture * fresh.step + within;
+}
+
+/**
+ * How long after the start it is a little later, and whether that comes to the end, where it has one. One that is told
+ * to end while it is on its way home goes on round, and ends the next time.
+ */
+export function onwards(
+  elapsed: number,
+  by: number,
+  route: Route,
+): { readonly elapsed: number; readonly over: boolean } {
+  const end = lengthOf(route);
+  const later = elapsed + by;
+  return { elapsed: later % roundOf(route), over: !route.loops && elapsed < end && later >= end };
+}
+
+/** Between which two of so many pictures a moment is, and how far from the one to the other, from 0 to 1. */
+export function stepAt(
+  moment: number,
+  pictures: number,
+): { readonly from: number; readonly to: number; readonly part: number } {
+  if (moment <= 0 || moment >= pictures) return { from: 0, to: 1, part: 0 };
+  const last = pictures - 1;
+  // Home is the way there backwards, as though it had gone straight to the last.
+  if (moment > last) return { from: 0, to: last, part: 1 - (moment - last) };
+  const to = Math.ceil(moment);
+  return { from: to - 1, to, part: moment - (to - 1) };
 }
 
 /** The stamps of two scenes together, so that both can be drawn without making them again. */
@@ -229,6 +269,7 @@ function tint(now: Live, from: DrawnTile, to: DrawnTile, part: number): void {
 type Live = { -readonly [K in keyof DrawnTile]: DrawnTile[K] };
 
 interface Mover {
+  /** For one that comes from nowhere, what it will be, of no size. */
   readonly from: DrawnTile;
   /** Nowhere, for one that is left over and shrinks away. */
   readonly to: DrawnTile | undefined;
@@ -265,7 +306,7 @@ function flipping(
   from: Scene,
   scene: Scene,
   numbers: readonly number[],
-  { way, spread, spin }: Motion,
+  { way, spread, spin }: Path,
   seed: number,
 ): (moment: number) => readonly DrawnTile[] {
   const lasts = spread / 100;
@@ -283,7 +324,9 @@ function flipping(
   const ends = scene.tiles.map((tile): DrawnTile => ({ ...tile, stamp: numbers[tile.stamp]! }));
   const [fronts, backs] = [from.tiles, ends].map((tiles) => tiles.filter(({ fixed }) => !fixed).map(flipper));
   const [oldDot, newDot] = [from.tiles, ends].map((tiles) => tiles.find(({ fixed }) => fixed));
-  const dot = newDot && { ...newDot };
+  // Where only one of the pictures has one, it comes out of nothing or goes into it.
+  const [dotFrom, dotTo] = [oldDot ?? (newDot && { ...newDot, a: 0 }), newDot ?? (oldDot && { ...oldDot, a: 0 })];
+  const dot = dotTo && { ...dotTo };
   // Once over, and as many whole turns more as it is to spin.
   const halves = 1 + 2 * spin;
 
@@ -309,21 +352,24 @@ function flipping(
     for (const one of fronts!) add(one, moment, false);
     for (const one of backs!) add(one, moment, true);
     // It lies over the smallest tiles, which must not show, so it only changes colour.
-    if (dot && oldDot) tint(dot, oldDot, newDot, eased(moment));
-    if (dot ?? oldDot) tiles.push((dot ?? oldDot)!);
+    if (dot) {
+      tint(dot, dotFrom!, dotTo, eased(moment));
+      tiles.push(dot);
+    }
     return tiles;
   };
 }
 
 /**
  * The tiles at any moment, from 0 to 1, in drawing order: those on their way lie over those that are still. What it
- * gives is good until it is next asked. The stamps are the joined ones.
+ * gives is good until it is next asked. The stamps are the joined ones. Where a tile comes from may be nowhere, said as
+ * less than 0: it grows where it is to be, as those with nowhere to go shrink.
  */
 export function moving(
   from: Scene,
   { scene, source }: Rebuilt,
   { stamps, numbers }: Joined,
-  motion: Motion,
+  motion: Path,
   seed: number,
 ): (moment: number) => readonly DrawnTile[] {
   if (motion.movement === 'flip') return flipping(from, scene, numbers, motion, seed);
@@ -340,8 +386,9 @@ export function moving(
   const ends = scene.tiles.map((tile): DrawnTile => ({ ...tile, stamp: numbers[tile.stamp]! }));
 
   const mover = (i: number, to: DrawnTile | undefined): Mover => {
-    const tile = from.tiles[i]!;
-    const luck = lucks[i]!;
+    // What never changes its size grows solid instead.
+    const tile = from.tiles[i] ?? { ...to!, ...(to!.fixed ? { a: 0 } : { scale: 0 }) };
+    const luck = lucks[i] ?? luckAt(tile, seed ^ PATHS);
     const far = to ? Math.hypot(to.x - tile.x, to.y - tile.y) / width : 0;
     return {
       from: tile,
@@ -357,7 +404,9 @@ export function moving(
   const movers = ends.map((to, i) => mover(source[i]!, to));
   /** The first to be made of each of the first picture's tiles stands for it until it sets off. */
   const standing: (Mover | undefined)[] = from.tiles.map(() => undefined);
-  movers.forEach((one, i) => (standing[source[i]!] ??= one));
+  movers.forEach((one, i) => {
+    if (source[i]! >= 0) standing[source[i]!] ??= one;
+  });
   const left = standing.map((one, i) => one ?? mover(i, undefined));
   const all = [...movers, ...left.filter(({ to }) => !to)];
 
@@ -393,6 +442,11 @@ export function moving(
       // It goes nowhere, so its colour takes all the time there is.
       if (old.fixed) tint(now, old, to!, eased(moment));
       tiles.push(old.fixed ? now : to!);
+    }
+    for (const { from: old, to, now } of left) {
+      if (!old.fixed || to) continue;
+      now.a = old.a * (1 - eased(moment));
+      tiles.push(now);
     }
     for (const one of all) {
       const part = partOf(one);
