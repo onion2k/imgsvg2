@@ -23,9 +23,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `endless.ts`: the tilings that never repeat, as kinds of tile and a way to find those about a place. `multigrid.ts` is
     Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
     served from `public/`.
+  - `truchet.ts`: the lines through a square, and which way to turn it for them to run along a flow.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `jitter.ts`: how far each tile strays by chance. `flow.ts`: which way tiles lie. Both are put on in `mosaic.ts`, and a
-    shape that is `joined` only shrinks. `sort.ts`: a quicker sort by size, in exactly the built-in one's order.
+    shape that is `joined` only shrinks, though one that `steers` answers a flow by which tiles it lays. `sort.ts`: a
+    quicker sort by size, in exactly the built-in one's order.
   - `outline.ts`: a tile's outline, its inset for the gap, its SVG path and its bounds.
   - `stamp.ts`: a different tile as data, a path or a letter, and the markup of one. What the file and the preview share.
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
@@ -61,8 +63,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A tiling that never repeats:** `eightfold`. The average tile has an area of 1. Its tiles come in the same order however far
   is asked for, since each takes its shade from the seed in turn. `test/endless.test.ts` holds each one.
 - **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
+- **A shape whose lines join from tile to tile:** `truchet`: `joined`, with `resized` for thickness and `steered` for a flow.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
-  fieldset with that shape's `data-options`.
+  fieldset with that shape's `data-options`, which may name several shapes.
 - **A setting:** `shrink`, or `flow` for one with a list. A new one is left out of a link at its default, by `QUIET_KEYS`, and
   draws its chance from a stream of its own, or every link given out changes: `test/plain.test.ts`. It goes
   through `settings.ts`, `mosaic.ts` and `index.html`; one with a list goes in `LISTS` in `controls.ts` too, and one that
@@ -89,6 +92,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Loose tiles:** each limit; the edges, which need tiles laid outside to stray in; letters, which stand on whole pixels only
   while upright; flat pictures, which have no contours; paint in a flow, whose strokes fan out and can leave slits.
 - **Hilbert:** its grid must be even both ways, or the line needs a slanting step; scaling must not take it apart.
+- **Truchet:** its two lines must never touch, at any thickness or scaling; an edge exactly level is a way to go, and a flat
+  picture is none, where chance decides; past 100 across its lines can be thinner than a pixel, and the file is drawn too light.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
 - **No picture yet:** every setting works and shows; there is nothing to download.

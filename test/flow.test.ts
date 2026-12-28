@@ -3,11 +3,11 @@
  * and never against the code that finds them.
  */
 import { describe, expect, it } from 'vitest';
-import { flowField, FLOWS, type Flow } from '../src/core/flow';
+import { flowField, FLOWS, type Field, type Flow } from '../src/core/flow';
 import { sampler, type Pixels } from '../src/core/image';
 import { layMosaic, writeSvg } from '../src/core/mosaic';
 import { DEFAULTS, fromLink, settle, toLink, type Settings } from '../src/core/settings';
-import { SHAPE_IDS } from '../src/core/shapes';
+import { SHAPE_IDS, SHAPES } from '../src/core/shapes';
 
 type Shade = (x: number, y: number) => number | [number, number];
 /** A grey picture, from the grey at each pixel and, where it matters, the alpha. */
@@ -23,8 +23,21 @@ function picture(width: number, height: number, shade: Shade): Pixels {
 const ACROSS = 40;
 const DOWN = 30;
 const PER = 8;
+/** Level where there is no way to go, as a tile is laid. */
+const levelled =
+  (at: Field) =>
+  (x: number, y: number): number =>
+    at(x, y) ?? 0;
 const field = (kind: Exclude<Flow, 'none'>, image: Pixels, seed = 1) =>
-  flowField(kind, { sample: sampler(image), across: image.width / PER, down: image.height / PER, perTile: PER, seed });
+  levelled(
+    flowField(kind, {
+      sample: sampler(image),
+      across: image.width / PER,
+      down: image.height / PER,
+      perTile: PER,
+      seed,
+    }),
+  );
 const drawn = (shade: Shade) => picture(ACROSS * PER, DOWN * PER, shade);
 
 /** How far apart two lines lie, which have no head or tail: from 0 to 90. */
@@ -66,8 +79,10 @@ describe('contours', () => {
     const image = drawn((x, y) => (x * y) % 251);
     const sample = sampler(image);
     const size = (across: number) => ({ sample, across, down: (across * 3) / 4, perTile: 320 / across, seed: 1 });
-    const kept = [40, 20, 40].map((across) => flowField('contours', size(across)));
-    const fresh = [40, 20].map((across) => flowField('contours', { ...size(across), sample: sampler(image) }));
+    const kept = [40, 20, 40].map((across) => levelled(flowField('contours', size(across))));
+    const fresh = [40, 20].map((across) =>
+      levelled(flowField('contours', { ...size(across), sample: sampler(image) })),
+    );
     const turns = (at: (x: number, y: number) => number) => spots.map(([x, y]) => at(x! / 2, y! / 2));
     expect(turns(kept[0]!)).toEqual(turns(fresh[0]!));
     expect(turns(kept[1]!)).toEqual(turns(fresh[1]!));
@@ -167,11 +182,14 @@ describe('a mosaic that flows', () => {
     expect(Object.keys(FLOWS)).toEqual(['none', ...FLOWING]);
   });
 
-  it.each(SHAPE_IDS.filter((id) => id !== 'hilbert' && id !== 'paint'))('turns each tile to the edge: %s', (shape) => {
-    const { tiles } = lay({ shape, flow: 'contours' });
-    expect(tiles.length).toBeGreaterThan(900);
-    for (const { turn } of tiles) expect(between(turn!, -30)).toBeLessThan(3);
-  });
+  it.each(SHAPE_IDS.filter((id) => !SHAPES[id].joined && id !== 'paint'))(
+    'turns each tile to the edge: %s',
+    (shape) => {
+      const { tiles } = lay({ shape, flow: 'contours' });
+      expect(tiles.length).toBeGreaterThan(900);
+      for (const { turn } of tiles) expect(between(turn!, -30)).toBeLessThan(3);
+    },
+  );
 
   it('lays strokes along the flow in place of their own direction, and a little apart', () => {
     for (const direction of ['around', 'slant', 'random'] as const) {
@@ -189,7 +207,7 @@ describe('a mosaic that flows', () => {
   });
 
   it.each(FLOWING)('takes the flow where a tile lands: %s', (flow) => {
-    const at = flowField(flow, { sample: sampler(slope), across: ACROSS, down: DOWN, perTile: PER, seed: 1 });
+    const at = levelled(flowField(flow, { sample: sampler(slope), across: ACROSS, down: DOWN, perTile: PER, seed: 1 }));
     const { tiles } = lay({ shape: 'square', flow, scatter: 100 });
     for (const { x, y, turn } of tiles) expect(turn).toBeCloseTo(at(x / 13, y / 13), 6);
   });

@@ -125,8 +125,8 @@
           <div data-menu="font">Font</div>
           <p id="text-hint" class="hint">Set as capitals, with the spaces left out.</p>
         </fieldset>
-        <fieldset data-in="layout" data-options="hilbert" hidden>
-          <legend>Hilbert</legend>
+        <fieldset data-in="layout" data-options="hilbert truchet" hidden>
+          <legend>Line</legend>
           <div data-choice="corners">Corners</div>
           <div data-number="thickness" data-unit="%">Thickness</div>
         </fieldset>
@@ -143,7 +143,7 @@
           <div data-number="gap" data-unit="px">Gap</div>
           <div data-menu="scaling">Scaling</div>
           <div data-menu="flow">Flow</div>
-          <p class="hint" data-hint="joined" hidden>Hilbert is one line, so its pieces cannot turn.</p>
+          <p class="hint" data-hint="unsteered" hidden>Hilbert is one line, so its pieces cannot turn.</p>
         </fieldset>
         <fieldset data-in="colour">
           <legend>Colour</legend>
@@ -155,7 +155,7 @@
           <div data-number="scatter" data-unit="%">Position</div>
           <div data-number="twist" data-unit="°">Turn</div>
           <div data-number="shrink" data-unit="%">Shrink</div>
-          <p class="hint" data-hint="joined" hidden>Hilbert is one line, so its pieces cannot move or turn.</p>
+          <p class="hint" data-hint="joined" hidden>The lines are joined, so their pieces cannot move or turn.</p>
           <div class="row">
             <label for="seed-number">Seed</label>
             <span class="field"><input id="seed-number" type="number" /></span>

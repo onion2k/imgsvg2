@@ -179,6 +179,11 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
   ['strokes in a flow', { zoom: 1, settings: { shape: 'paint', flow: 'contours', scatter: 40, across: 20 } }],
   ['loose hats', { zoom: 1, settings: { shape: 'hat', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
   ['small thin diamonds', { settings: { shape: 'penrose', size: 2, gap: 1, across: 100 } }],
+  ['a maze, near', { zoom: 4, settings: { shape: 'truchet', gap: 0, scaling: 'random', across: 24 } }],
+  ['a slanted maze', { zoom: 1, settings: { shape: 'truchet', corners: 'square', thickness: 90, across: 24 } }],
+  ['a slanted maze, near', { zoom: 4, settings: { shape: 'truchet', corners: 'square', thickness: 10, across: 24 } }],
+  // Finer than this its lines are thinner than a pixel, and the file itself is drawn too light: see the brightness below.
+  ['a steered maze', { settings: { shape: 'truchet', flow: 'contours', scaling: 'soft', across: 100 } }],
   ['a loose puzzle', { zoom: 1, settings: { shape: 'puzzle', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
 ];
 
@@ -237,7 +242,7 @@ const BRIGHT = {
 };
 const WIDTHS = [343, 686, 1200];
 
-for (const shape of ['hex', 'square', 'puzzle', 'heart', 'hilbert', 'words'] as const) {
+for (const shape of ['hex', 'square', 'puzzle', 'heart', 'hilbert', 'truchet', 'words'] as const) {
   for (const gap of [0, 1]) {
     test(`${shape} with a gap of ${gap} is as bright at 200 across as the file`, async ({ page }) => {
       const found = await page.evaluate(([settings, widths]) => window.harness.brightness(settings, widths), [

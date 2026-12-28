@@ -13,6 +13,7 @@ import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
 import type { Stamp } from './stamp';
 import { cover, TILING_IDS, TILINGS, type Placed, type Tiling, type TilingId } from './tilings';
+import { fallsAlong, linesThrough, ROOM, type Falls } from './truchet';
 import { LETTER, letterStamp, lettersOf, type Font } from './words';
 
 /** Settings that belong to one shape and mean nothing to the rest. */
@@ -24,9 +25,9 @@ export interface ShapeOptions {
   /** Words. */
   text: string;
   font: Font;
-  /** Hilbert. */
+  /** Hilbert and Truchet. */
   corners: Corners;
-  /** Hilbert: how thick the line is, as a percentage of the most there is room for. */
+  /** Hilbert and Truchet: how thick the line is, as a percentage of the most there is room for. */
   thickness: number;
   /** Paint: which way the strokes lie. */
   direction: Direction;
@@ -61,6 +62,11 @@ export interface Layout {
    * add to the stamps, so they are read once every tile has been asked about.
    */
   readonly resized?: (tile: number, scale: number) => number;
+  /**
+   * For a shape whose tiles cannot be turned freely, but can be chosen to suit: the stamp for the one placed at `index`
+   * where a flow goes this way, in degrees, or no way at all.
+   */
+  readonly steered?: (index: number, angle: number | undefined) => number;
 }
 
 export interface Shape {
@@ -70,6 +76,8 @@ export interface Shape {
   readonly tessellates: boolean;
   /** For a shape that would come apart if its tiles were moved or turned: they are left where they are put. */
   readonly joined?: true;
+  /** For a joined shape that a flow can steer all the same, by which tiles it lays: its layout has `steered`. */
+  readonly steers?: true;
   readonly options: readonly (keyof ShapeOptions)[];
   /**
    * What its button is drawn with, where the usual options cannot be made out in one colour. `finer` is how many times
@@ -84,6 +92,20 @@ const pathStamp = (outline: Outline, pitch: number): Stamp => ({
   d: toPath(outline, pitch),
   box: boundsOf(outline, pitch),
 });
+
+/** One stamp of several outlines that do not overlap. */
+function pathsStamp(outlines: readonly Outline[], pitch: number): Stamp {
+  const boxes = outlines.map((outline) => boundsOf(outline, pitch));
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return {
+    kind: 'path',
+    d: outlines.map((outline) => toPath(outline, pitch)).join(''),
+    box: { x, y, width: right - x, height: bottom - y },
+  };
+}
 
 function repeated(tiling: Tiling): Shape {
   const { name, description, tessellates, tiles } = tiling;
@@ -213,6 +235,50 @@ const hilbert: Shape = {
   },
 };
 
+/** So that how squares are turned is not drawn from the same chances as their shades. */
+const TURNS = 0x7f4a7c15;
+
+const truchet: Shape = {
+  name: 'Truchet',
+  description: 'Squares with two lines through each, which join up into a maze. A flow steers the lines.',
+  tessellates: false,
+  joined: true,
+  steers: true,
+  options: ['corners', 'thickness'],
+  // Thick enough to see, and with a whole loop in it.
+  swatch: { thickness: 90, seed: 28 },
+  layOut: ({ across, down, inward, pitch, corners, thickness, seed }) => {
+    const room = ROOM[corners];
+    const usual = Math.max(room / 10, room - 2 * inward) * (thickness / 100);
+    const random = seeded(seed ^ TURNS);
+    const book = stampBook<{ falls: Falls; step?: number }>(({ falls, step }) => `${falls} ${step}`);
+    const placed = cover(TILINGS.square, across, down).map(({ x, y }) => ({
+      x,
+      y,
+      tile: book.number({ falls: random() < 0.5 }),
+    }));
+    return {
+      placed,
+      steered: (index, angle) => {
+        const { x, y, tile } = placed[index]!;
+        if (angle === undefined) return tile;
+        return book.number({ falls: fallsAlong(angle, Math.floor(x), Math.floor(y)) });
+      },
+      // Thicker and thinner, as Hilbert is, and never so thick that the two lines touch.
+      resized: (tile, scale) => {
+        const step = Math.round((usual * scale * THICKNESSES) / room);
+        return book.number({ falls: book.things[tile]!.falls, step: Math.min(THICKNESSES - 1, Math.max(1, step)) });
+      },
+      get stamps() {
+        return book.things.map(({ falls, step }) => {
+          const thick = step === undefined ? usual : (step / THICKNESSES) * room;
+          return pathsStamp(linesThrough(falls, corners, thick, 0.5 / pitch), pitch);
+        });
+      },
+    };
+  },
+};
+
 const paint: Shape = {
   name: 'Paint',
   description: 'Overlapping brush strokes.',
@@ -240,7 +306,7 @@ const paint: Shape = {
   },
 };
 
-export type ShapeId = TilingId | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
+export type ShapeId = TilingId | 'truchet' | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
 
 /** By the id each has in a link. An id that has been given out is kept. */
 export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
@@ -253,5 +319,6 @@ export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   penrose: endless(penrose, { finer: 1.5, seed: 745 }),
   octagon: endless(eightfold, { finer: 1.5, seed: 399 }),
   hat: endless(hat, { seed: 1 }),
+  truchet,
 };
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];

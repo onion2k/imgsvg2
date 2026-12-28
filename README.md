@@ -21,13 +21,16 @@ It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
-Hilbert, paint: every shape the first version had. And three it did not: Penrose, eightfold and hat.
+Hilbert, paint: every shape the first version had. And four it did not: Penrose, eightfold, hat and Truchet.
 
 A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
 SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
 
 Hilbert is one unbroken line through the whole picture, whatever its proportions, with a choice of corners and thickness.
 Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, with a choice of direction and length.
+
+Truchet is squares with two lines through each, which join up into a maze of loops, round or slanted. It shares its corners and
+thickness with Hilbert. Its lines never touch, so round ones cover at most some three fifths of the picture.
 
 Penrose, eightfold and hat fill the plane without ever repeating. Penrose is fat and thin diamonds that fall into fivefold
 stars, and eightfold is squares and diamonds that fall into eight-pointed ones. The hat is a single tile of thirteen sides,
@@ -40,8 +43,9 @@ Tiles need not sit exactly on their pattern. Position, Turn and Shrink let each 
 Shuffle has them stray another way. Flow turns them all to lie along something: the edges in the picture, a swirl round
 its middle, or waves drawn from the seed. A tile takes the colour of where it lands, so the picture stays as it was.
 
-Hilbert only shrinks, as its line would come apart. In paint, the flow takes the place of the direction. Tiles that turn no
-longer fit together, so the background shows between them.
+Hilbert and Truchet only shrink, as their lines would come apart. A flow does steer Truchet, by which way each square is
+turned. In paint, the flow takes the place of the direction. Tiles that turn no longer fit together, so the background shows
+between them.
 
 ## What is different from the first version
 

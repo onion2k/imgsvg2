@@ -144,6 +144,14 @@ exports[`writes the file it always has: triangle 1`] = `
 ]
 `;
 
+exports[`writes the file it always has: truchet 1`] = `
+[
+  "e36ec72f596f0c86",
+  "30ca2964e89c348a",
+  "c96260d597d78706",
+]
+`;
+
 exports[`writes the file it always has: words 1`] = `
 [
   "e4b511f9286b494c",

@@ -26,7 +26,11 @@ const LISTS: Record<ListKey, Record<string, string>> = {
 
 /** Why some settings can do nothing just now, by the name its hint has in the page, and which they are. */
 const IDLE: Record<string, { readonly keys: readonly (keyof Settings)[]; when: (settings: Settings) => boolean }> = {
-  joined: { keys: ['scatter', 'twist', 'flow'], when: ({ shape }) => SHAPES[shape].joined ?? false },
+  joined: { keys: ['scatter', 'twist'], when: ({ shape }) => SHAPES[shape].joined ?? false },
+  unsteered: {
+    keys: ['flow'],
+    when: ({ shape }) => (SHAPES[shape].joined ?? false) && !SHAPES[shape].steers,
+  },
   flowing: { keys: ['direction'], when: ({ flow }) => flow !== 'none' },
 };
 
@@ -132,7 +136,7 @@ export function fillControls(
     }
     // Only when it differs: writing it moves the caret to the end, under whoever is typing.
     if (text.value !== settings.text) text.value = settings.text;
-    for (const set of optionSets) set.hidden = set.dataset.options !== settings.shape;
+    for (const set of optionSets) set.hidden = !set.dataset.options!.split(' ').includes(settings.shape);
   });
 
   for (const [reason, { keys, when }] of Object.entries(IDLE)) {

@@ -96,8 +96,8 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const inward = (settings.gap === 0 && shape.tessellates ? -OVERLAP : settings.gap / 2) / pitch;
   const { shrink } = settings;
   const [scatter, twist] = shape.joined ? [0, 0] : [settings.scatter, settings.twist];
-  const flow = shape.joined ? 'none' : settings.flow;
-  const strays = scatter > 0 || twist > 0 || flow !== 'none';
+  const flow = shape.joined && !shape.steers ? 'none' : settings.flow;
+  const strays = !shape.joined && (scatter > 0 || twist > 0 || flow !== 'none');
   const stray = scatter > 0 || twist > 0 || shrink > 0 ? jitter({ scatter, twist, shrink }, settings.seed) : undefined;
   const layout = shape.layOut({
     ...settings,
@@ -112,13 +112,15 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const field = flow === 'none' ? undefined : flowField(flow, { sample, across, down, perTile, seed: settings.seed });
   const reaches = strays ? layout.stamps.map(reachOf) : [];
   let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
-  for (const { x: ownX, y: ownY, tile, turn } of layout.placed) {
+  for (const [i, { x: ownX, y: ownY, tile: ownTile, turn }] of layout.placed.entries()) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const shade = random();
     const luck = random();
     const by = stray?.();
     const x = ownX + (by?.x ?? 0);
     const y = ownY + (by?.y ?? 0);
+    const way = field?.(x, y);
+    const tile = field && layout.steered ? layout.steered(i, way) : ownTile;
     const colour = sample(x * perTile, y * perTile, perTile);
     const scale = scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
     if (colour.a < 1 / 255 || scale < TOO_SMALL) continue;
@@ -127,7 +129,7 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     tiles.push({
       x: x * pitch,
       y: y * pitch,
-      turn: field || twist > 0 ? (turn ?? 0) + (by?.turn ?? 0) + (field?.(x, y) ?? 0) : turn,
+      turn: strays && (field || twist > 0) ? (turn ?? 0) + (by?.turn ?? 0) + (way ?? 0) : turn,
       scale,
       stamp: tile,
       r: channel(colour.r + shift),

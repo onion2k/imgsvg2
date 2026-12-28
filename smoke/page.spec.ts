@@ -120,7 +120,7 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page, draw }) => {
   await open(page, draw);
   const shapes = page.locator('#shapes').getByRole('radio');
-  await expect(shapes).toHaveCount(19);
+  await expect(shapes).toHaveCount(20);
   const seen = new Set<string>();
   for (const label of await page.locator('#shapes label').all()) {
     const name = (await label.evaluate((element) => element.lastChild!.textContent))!.trim();
@@ -128,7 +128,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
     await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
     seen.add(await source(page));
   }
-  expect(seen.size).toBe(19);
+  expect(seen.size).toBe(20);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await slider(page, 'Across').fill('30');
@@ -258,6 +258,34 @@ test('Hilbert and paint each show and use their own options', async ({ page, dra
   await expect(page).toHaveURL(/direction=random&stroke=8/);
 });
 
+test('Truchet shares its line with Hilbert, and is steered by a flow but not moved', async ({ page, draw }) => {
+  await open(page, draw, 'shape=hilbert&across=20&corners=square&thickness=30&scatter=50&twist=40');
+  await expect(page.getByRole('radiogroup', { name: 'Corners' })).toHaveCount(1);
+  await page.getByRole('radio', { name: 'Truchet' }).check();
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Truchet pattern in grey.');
+  await expect(slider(page, 'Thickness')).toHaveValue('30');
+  await expect(page.getByRole('radio', { name: 'Square', exact: true }).last()).toBeChecked();
+  for (const name of ['Position', 'Turn']) await expect(slider(page, name)).toBeDisabled();
+  await expect(page.getByText('The lines are joined')).toBeVisible();
+  await expect(menu(page, 'Flow')).toBeEnabled();
+  await expect(page.getByText('Hilbert is one line')).toBeHidden();
+
+  const changes = async (act: () => Promise<unknown>) => {
+    const before = await source(page);
+    await act();
+    await expect.poll(() => source(page)).not.toBe(before);
+  };
+  await changes(() => page.getByRole('radiogroup', { name: 'Corners' }).getByRole('radio', { name: 'Round' }).check());
+  await changes(() => slider(page, 'Thickness').fill('80'));
+  await changes(() => menu(page, 'Flow').selectOption('swirl'));
+  await changes(() => page.getByLabel('Scaling').selectOption('soft'));
+  const file = await source(page);
+  expect(file).not.toMatch(/rotate|scale\(/);
+  await expect(page).toHaveURL(/shape=truchet.*scaling=soft.*corners=round&thickness=80.*flow=swirl/);
+  await page.reload();
+  await expect.poll(() => source(page)).toBe(file);
+});
+
 const menu = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 
 test('tiles are loosened with their sliders, boxes and the keyboard, and a reload keeps it', async ({ page, draw }) => {
@@ -297,7 +325,7 @@ test('tiles are loosened with their sliders, boxes and the keyboard, and a reloa
 test('a joined line cannot be loosened but for its thickness, and says why', async ({ page, draw }) => {
   await open(page, draw, 'shape=square&across=20&scatter=30&twist=40&flow=waves');
   const held = [slider(page, 'Position'), box(page, 'Position'), slider(page, 'Turn'), box(page, 'Turn'), menu(page, 'Flow')]; // prettier-ignore
-  const hints = page.getByText('Hilbert is one line');
+  const hints = page.getByText(/Hilbert is one line|The lines are joined/);
   for (const control of held) await expect(control).toBeEnabled();
   await expect(hints).toHaveCount(2);
   for (const hint of await hints.all()) await expect(hint).toBeHidden();

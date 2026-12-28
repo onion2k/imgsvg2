@@ -18,8 +18,8 @@ export interface FlowSpace {
   readonly seed: number;
 }
 
-/** Which way a tile at (x, y), in tiles, is turned, in degrees clockwise from level. */
-export type Field = (x: number, y: number) => number;
+/** Which way a tile at (x, y), in tiles, is turned, in degrees clockwise from level. None, where nothing gives a way. */
+export type Field = (x: number, y: number) => number | undefined;
 
 const DEGREES = 180 / Math.PI;
 
@@ -70,16 +70,16 @@ function contours({ sample, across, down, perTile }: FlowSpace): Field {
   const rows = Math.max(1, Math.ceil(down));
   const near = evened(changesIn(brightnessOf(columns, rows, sample, perTile), columns, rows));
   const { of } = withFarther(near);
-  const turns = Float64Array.from({ length: columns * rows }, (_, i) => {
+  const turns = Array.from({ length: columns * rows }, (_, i) => {
     const [xx, yy, xy] = [of[i * 3]!, of[i * 3 + 1]!, of[i * 3 + 2]!];
     const lean = Math.hypot(xx - yy, 2 * xy);
     // Nothing there, or as much one way as another.
-    if (xx + yy < NOTHING || lean < 1e-6 * (xx + yy)) return 0;
+    if (xx + yy < NOTHING || lean < 1e-6 * (xx + yy)) return undefined;
     const change = (Math.atan2(2 * xy, xx - yy) * DEGREES) / 2;
     // Across the change, by the turn that leaves a letter the right way up.
     return change > 0 ? change - 90 : change + 90;
   });
-  return (x, y) => turns[within(Math.floor(y), rows) * columns + within(Math.floor(x), columns)]!;
+  return (x, y) => turns[within(Math.floor(y), rows) * columns + within(Math.floor(x), columns)];
 }
 
 /** One brightness to a tile, what is clear counting as black, so that a cut-out has an outline. */
