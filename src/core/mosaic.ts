@@ -2,6 +2,7 @@
  * A picture and some settings in, an SVG out. It is laid out first as a scene, which a renderer can draw as it is, and
  * the file is written from that scene, so that what is seen and what is saved cannot differ.
  */
+import { DOT } from './blocks';
 import { flowField } from './flow';
 import { sampler, type Colour, type Pixels, type Sampler } from './image';
 import { jitter } from './jitter';
@@ -108,20 +109,21 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     strays,
     flowing: flow !== 'none',
     pitch,
+    picture: { sample, perTile },
   });
   const field = flow === 'none' ? undefined : flowField(flow, { sample, across, down, perTile, seed: settings.seed });
   const reaches = strays ? layout.stamps.map(reachOf) : [];
   let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
-  for (const [i, { x: ownX, y: ownY, tile: ownTile, turn }] of layout.placed.entries()) {
+  for (const [i, { x: ownX, y: ownY, tile: ownTile, turn, size = 1 }] of layout.placed.entries()) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
     const shade = random();
     const luck = random();
     const by = stray?.();
-    const x = ownX + (by?.x ?? 0);
-    const y = ownY + (by?.y ?? 0);
+    const x = ownX + (by?.x ?? 0) * size;
+    const y = ownY + (by?.y ?? 0) * size;
     const way = field?.(x, y);
     const tile = field && layout.steered ? layout.steered(i, way) : ownTile;
-    const colour = sample(x * perTile, y * perTile, perTile);
+    const colour = sample(x * perTile, y * perTile, perTile * size);
     const scale = scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
     if (colour.a < 1 / 255 || scale < TOO_SMALL) continue;
     if (strays && !inSight(x * pitch, y * pitch, reaches[tile]! * scale, width, height)) continue;
@@ -138,9 +140,10 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       a: colour.a,
     });
   }
-  // The biggest go on top. As numbers: the first version sorted them as text.
+  // The most scaled go on top. As numbers: the first version sorted them as text.
   if (settings.scaling !== 'none' || shrink > 0) {
-    tiles = sortedBy(tiles, ({ scale }) => scale);
+    // Only among those of a size, where there are several, or the detail would be buried. No scale comes to 2.
+    tiles = sortedBy(tiles, shape.sized ? ({ stamp, scale }) => stamp * 2 + scale : ({ scale }) => scale);
     // Only once sorted: new stamps are numbered in the order they are asked for.
     if (layout.resized) {
       for (const tile of tiles) {
@@ -216,6 +219,7 @@ export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16):
     across: across * finer,
     down: down * finer,
     pitch: each,
+    picture: DOT,
     // The gap is as wide on every button.
     inward: 0.05 * finer,
     grown: 1,

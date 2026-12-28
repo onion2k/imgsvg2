@@ -2,6 +2,7 @@
  * What the user can choose, its limits, and how it is written in a link. This is the only shape that outlives the page,
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
+import { BLOCKS, type BlockShape } from './blocks';
 import { FLOWS, type Flow } from './flow';
 import { CORNERS, type Corners } from './hilbert';
 import type { JitterOptions } from './jitter';
@@ -52,6 +53,7 @@ export const DEFAULTS: Readonly<Settings> = {
   tabsize: 12,
   text: FALLBACK_TEXT,
   font: 'mono-bold',
+  block: 'square',
   corners: 'round',
   thickness: 60,
   direction: 'around',
@@ -110,6 +112,7 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     tabsize: number('tabsize'),
     text: typeof wanted.text === 'string' ? [...wanted.text].slice(0, LONGEST_TEXT).join('') : DEFAULTS.text,
     font: choice('font', Object.keys(FONTS) as Font[], DEFAULTS.font),
+    block: choice('block', Object.keys(BLOCKS) as BlockShape[], DEFAULTS.block),
     corners: choice('corners', Object.keys(CORNERS) as Corners[], DEFAULTS.corners),
     thickness: number('thickness'),
     direction: choice('direction', Object.keys(DIRECTIONS) as Direction[], DEFAULTS.direction),

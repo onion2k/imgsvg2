@@ -372,6 +372,8 @@ export interface Placed extends Point {
   readonly tile: number;
   /** Degrees clockwise, where a tile is turned from how it was drawn. */
   readonly turn?: number;
+  /** The side of the square of the picture it stands for, in tiles: 1 where it is left out. */
+  readonly size?: number;
 }
 
 /** The furthest a tile may be moved from its place, across and down, in tiles. */

@@ -1,5 +1,13 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`writes the file it always has: blocks 1`] = `
+[
+  "e7e8ffbe0706e4c1",
+  "0c1e2b213af58283",
+  "fff1dad3295969a2",
+]
+`;
+
 exports[`writes the file it always has: bricks 1`] = `
 [
   "279d7362a705c438",

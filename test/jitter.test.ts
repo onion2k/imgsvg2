@@ -106,7 +106,8 @@ describe('jitter', () => {
     expect(file(5)).not.toBe(file(6));
   });
 
-  it.each(SHAPE_IDS)('takes the colour of where a tile lands: %s', (shape) => {
+  // Blocks are larger than a tile, and have a test of their own.
+  it.each(SHAPE_IDS.filter((id) => id !== 'blocks'))('takes the colour of where a tile lands: %s', (shape) => {
     const halves = picture(80, 60, (x) => (x < 40 ? [255, 0, 0, 255] : [0, 0, 255, 255]));
     const { tiles, width } = lay({ shape, scatter: 100, twist: 180, variance: 0 }, halves);
     const clear = tiles.filter(({ x }) => Math.abs(x - width / 2) > 0.6 * PITCH);
@@ -121,28 +122,30 @@ describe('jitter', () => {
     expect(Math.max(...tiles.map(({ x }) => x))).toBeLessThan(width / 2 + PITCH);
   });
 
-  it.each([...TILING_IDS, 'penrose', 'octagon', 'hat'] as const)(
+  it.each([...TILING_IDS, 'penrose', 'octagon', 'hat', 'blocks'] as const)(
     'leaves the edges no barer than the middle: %s',
     (shape) => {
       const found = { edge: 0, middle: 0 };
       const spots = 300;
+      // As much of what is measured to a tile, which in a flat picture is only the largest of the blocks.
+      const side = shape === 'blocks' ? 4 : 1;
       // Over several seeds: in any one, whole runs of an edge are bare or crowded together by luck.
       const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
       for (const seed of seeds) {
-        const loose = { shape, scatter: 100, twist: 180, gap: 0, across: 40, size: PITCH, seed };
+        const loose = { shape, scatter: 100, twist: 180, gap: 0, across: 40 * side, size: PITCH, seed };
         const { tiles, stamps, width, height } = lay(loose);
         const outlines = stamps.map((stamp) => (stamp.kind === 'path' ? flatten(stamp.d) : []));
         const covered = ([x, y]: P) =>
           tiles.some((tile) => {
             const [dx, dy] = [x - tile.x, y - tile.y];
-            if (Math.hypot(dx, dy) > 2 * PITCH) return false;
+            if (Math.hypot(dx, dy) > 2 * PITCH * side) return false;
             const angle = (-tile.turn! * Math.PI) / 180;
             const [c, s] = [Math.cos(angle), Math.sin(angle)];
             return contains(outlines[tile.stamp]!, [c * dx - s * dy, s * dx + c * dy]);
           });
         const random = seeded(seed);
         for (let i = 0; i < spots; i++) {
-          const [along, inwards] = [random(), random() * 0.5 * PITCH];
+          const [along, inwards] = [random(), random() * 0.5 * PITCH * side];
           const edges: P[] = [
             [along * width, inwards],
             [along * width, height - inwards],

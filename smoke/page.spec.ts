@@ -120,7 +120,7 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page, draw }) => {
   await open(page, draw);
   const shapes = page.locator('#shapes').getByRole('radio');
-  await expect(shapes).toHaveCount(20);
+  await expect(shapes).toHaveCount(21);
   const seen = new Set<string>();
   for (const label of await page.locator('#shapes label').all()) {
     const name = (await label.evaluate((element) => element.lastChild!.textContent))!.trim();
@@ -128,7 +128,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
     await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
     seen.add(await source(page));
   }
-  expect(seen.size).toBe(20);
+  expect(seen.size).toBe(21);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await slider(page, 'Across').fill('30');
@@ -284,6 +284,37 @@ test('Truchet shares its line with Hilbert, and is steered by a flow but not mov
   await expect(page).toHaveURL(/shape=truchet.*scaling=soft.*corners=round&thickness=80.*flow=swirl/);
   await page.reload();
   await expect.poll(() => source(page)).toBe(file);
+});
+
+test('Blocks suit the picture, square or round, and are never more than the squares', async ({ page, draw }) => {
+  await open(page, draw, 'shape=square&across=40&size=10&gap=0&variance=0');
+  await expect(page.getByRole('radiogroup', { name: 'Block' })).toBeHidden();
+  await page.getByLabel('Choose a picture').setInputFiles({
+    name: 'halves.png',
+    mimeType: 'image/png',
+    buffer: await pictureFile(page),
+  });
+  const tiles = async () =>
+    Number(/([\d,]+) tiles/.exec(await page.getByRole('status').innerText())?.[1]!.replace(',', ''));
+  await expect.poll(tiles).toBe(800);
+  await page.getByRole('radio', { name: 'Blocks' }).check();
+  await expect(page.getByRole('radiogroup', { name: 'Block' })).toBeVisible();
+  // Two flat halves, whose edge lies between two of the largest.
+  await expect.poll(tiles).toBe(50);
+  const square = await source(page);
+  expect(square).not.toMatch(/ A|A\d/);
+
+  await chooseBusy(page);
+  await expect.poll(tiles).toBeGreaterThan(400);
+  expect(await tiles()).toBeLessThanOrEqual(40 * 27);
+  const busy = await source(page);
+  await page.getByRole('radiogroup', { name: 'Block' }).getByRole('radio', { name: 'Round' }).check();
+  await expect.poll(() => source(page)).not.toBe(busy);
+  await expect(page).toHaveURL(/shape=blocks.*block=round/);
+
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Block' }).getByRole('radio', { name: 'Round' })).toBeChecked();
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Blocks pattern in grey.');
 });
 
 const menu = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
@@ -663,7 +694,7 @@ for (const [name, width, height] of [
 ] as const) {
   test(`nothing runs off the side at ${name}'s width`, async ({ page, draw }) => {
     await page.setViewportSize({ width, height });
-    for (const shape of ['puzzle', 'words', 'hilbert', 'paint']) {
+    for (const shape of ['puzzle', 'words', 'hilbert', 'paint', 'blocks']) {
       await open(page, draw, `shape=${shape}`);
       for (const panel of ['Shape', 'Layout', 'Colour']) {
         const button = page.getByRole('button', { name: panel });

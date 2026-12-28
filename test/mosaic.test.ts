@@ -39,7 +39,8 @@ describe('the mosaic', () => {
     const made = makeMosaic(quarters, settings({ shape, across: 24, size: 10, gap: 0 }));
     const middle = made.width / 2;
     const clear = uses(made.svg).filter((t) => Math.abs(t.x - middle) > 12 && Math.abs(t.y - middle) > 12);
-    expect(clear.length).toBeGreaterThan(300);
+    // A flat picture takes only the largest blocks.
+    expect(clear.length).toBeGreaterThan(shape === 'blocks' ? 30 : 300);
     for (const t of clear) expect(t.fill).toBe(`#${t.x < middle ? '00' : 'ff'}${t.y < middle ? '00' : 'ff'}00`);
   });
 

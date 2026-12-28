@@ -27,6 +27,7 @@ function lay(id: ShapeId, across: number, down: number, some: Partial<Space> = {
     strays: false,
     flowing: false,
     pitch: SCALE,
+    picture: { sample: () => ({ r: 128, g: 128, b: 128, a: 1 }), perTile: 1 },
     ...some,
     across,
     down,

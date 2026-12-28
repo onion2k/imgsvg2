@@ -23,6 +23,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `endless.ts`: the tilings that never repeat, as kinds of tile and a way to find those about a place. `multigrid.ts` is
     Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
     served from `public/`.
+  - `blocks.ts`: squares split where the picture differs most from their average, found once for a picture and a detail.
   - `truchet.ts`: the lines through a square, and which way to turn it for them to run along a flow.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `jitter.ts`: how far each tile strays by chance. `flow.ts`: which way tiles lie. Both are put on in `mosaic.ts`, and a
@@ -64,6 +65,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   is asked for, since each takes its shade from the seed in turn. `test/endless.test.ts` holds each one.
 - **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
 - **A shape whose lines join from tile to tile:** `truchet`: `joined`, with `resized` for thickness and `steered` for a flow.
+- **A shape the picture lays out:** `blocks`: it reads `Space.picture`, and is `sized`: a stamp to each size, largest first, and
+  each place says its `size`.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
   fieldset with that shape's `data-options`, which may name several shapes.
 - **A setting:** `shrink`, or `flow` for one with a list. A new one is left out of a link at its default, by `QUIET_KEYS`, and
@@ -94,6 +97,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Hilbert:** its grid must be even both ways, or the line needs a slanting step; scaling must not take it apart.
 - **Truchet:** its two lines must never touch, at any thickness or scaling; an edge exactly level is a way to go, and a flat
   picture is none, where chance decides; past 100 across its lines can be thinner than a pixel, and the file is drawn too light.
+- **Blocks:** never more than Square's tiles, even where every square differs alike; a flat picture has only the largest; the edge
+  of a cut-out counts as detail; small lie over large. Moving Across finds them again, which with all else on takes a little longer than Hilbert.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
 - **No picture yet:** every setting works and shows; there is nothing to download.

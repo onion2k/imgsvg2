@@ -2,12 +2,13 @@
  * Every shape there is to choose, and how each fills a rectangle. Most are a tiling, repeated; a jigsaw and a page of
  * letters are not, and lay themselves out.
  */
+import { blocksOf, SIDES, type Block, type BlockShape, type Looked } from './blocks';
 import { cornersOf, coverEndless, type Endless } from './endless';
 import { wholeGrid } from './grid';
 import { hat } from './hat';
 import { lineThrough, strandOutline, wayTo, type Corners, type Way } from './hilbert';
 import { eightfold, penrose } from './multigrid';
-import { boundsOf, inset, polygon, toPath, type Outline } from './outline';
+import { boundsOf, inset, point, polygon, toPath, type Outline } from './outline';
 import { shuffled, strokeAngle, strokeStamp, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
@@ -25,6 +26,8 @@ export interface ShapeOptions {
   /** Words. */
   text: string;
   font: Font;
+  /** Blocks. */
+  block: BlockShape;
   /** Hilbert and Truchet. */
   corners: Corners;
   /** Hilbert and Truchet: how thick the line is, as a percentage of the most there is room for. */
@@ -49,6 +52,8 @@ export interface Space extends ShapeOptions {
   readonly flowing: boolean;
   /** Pixels to a tile. */
   readonly pitch: number;
+  /** For a shape that is laid to suit it. */
+  readonly picture: Looked;
   readonly seed: number;
 }
 
@@ -78,6 +83,8 @@ export interface Shape {
   readonly joined?: true;
   /** For a joined shape that a flow can steer all the same, by which tiles it lays: its layout has `steered`. */
   readonly steers?: true;
+  /** For one whose tiles are of several sizes: its stamps are one to a size, largest first, and small go over large. */
+  readonly sized?: true;
   readonly options: readonly (keyof ShapeOptions)[];
   /**
    * What its button is drawn with, where the usual options cannot be made out in one colour. `finer` is how many times
@@ -235,6 +242,54 @@ const hilbert: Shape = {
   },
 };
 
+/** One round the edge of the picture on every side, of the largest, to stray in from outside. */
+function ringOf(across: number, down: number): Block[] {
+  const [size] = SIDES;
+  const [columns, rows] = [Math.ceil(across / size), Math.ceil(down / size)];
+  const ring: Block[] = [];
+  for (let row = -1; row <= rows; row++) {
+    for (let column = -1; column <= columns; column++) {
+      if (row >= 0 && row < rows && column >= 0 && column < columns) continue;
+      ring.push({ x: (column + 0.5) * size, y: (row + 0.5) * size, size, level: 0 });
+    }
+  }
+  return ring;
+}
+
+function blockOutline(block: BlockShape, half: number): Outline {
+  if (block === 'square') {
+    return polygon([point(-half, -half), point(half, -half), point(half, half), point(-half, half)]);
+  }
+  return {
+    start: point(-half, 0),
+    segments: [
+      { kind: 'arc', to: point(half, 0), radius: half, clockwise: true },
+      { kind: 'arc', to: point(-half, 0), radius: half, clockwise: true },
+    ],
+  };
+}
+
+const blocks: Shape = {
+  name: 'Blocks',
+  description: 'Squares or circles that are small where the picture has detail, and large where it has none.',
+  tessellates: true,
+  sized: true,
+  options: ['block'],
+  swatch: { finer: 2 },
+  layOut: ({ across, down, inward, strays, pitch, block, picture }) => {
+    const inside = blocksOf(picture, across, down);
+    return {
+      stamps: SIDES.map((side) => pathStamp(blockOutline(block, side / 2 - inward), pitch)),
+      placed: (strays ? [...ringOf(across, down), ...inside] : inside).map(({ x, y, size, level }) => ({
+        x,
+        y,
+        size,
+        tile: level,
+      })),
+    };
+  },
+};
+
 /** So that how squares are turned is not drawn from the same chances as their shades. */
 const TURNS = 0x7f4a7c15;
 
@@ -306,7 +361,8 @@ const paint: Shape = {
   },
 };
 
-export type ShapeId = TilingId | 'truchet' | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
+export type ShapeId =
+  TilingId | 'blocks' | 'truchet' | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
 
 /** By the id each has in a link. An id that has been given out is kept. */
 export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
@@ -320,5 +376,6 @@ export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   octagon: endless(eightfold, { finer: 1.5, seed: 399 }),
   hat: endless(hat, { seed: 1 }),
   truchet,
+  blocks,
 };
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];

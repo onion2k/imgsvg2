@@ -18,6 +18,7 @@ const space = (some: Partial<Space>): Space => ({
   strays: false,
   flowing: false,
   pitch: PITCH,
+  picture: { sample: () => ({ r: 128, g: 128, b: 128, a: 1 }), perTile: 1 },
   ...some,
 });
 

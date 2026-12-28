@@ -21,13 +21,17 @@ It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
-Hilbert, paint: every shape the first version had. And four it did not: Penrose, eightfold, hat and Truchet.
+Hilbert, paint: every shape the first version had. And five it did not: Penrose, eightfold, hat, Truchet and
+blocks.
 
 A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
 SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
 
 Hilbert is one unbroken line through the whole picture, whatever its proportions, with a choice of corners and thickness.
 Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, with a choice of direction and length.
+
+Blocks are squares or circles of four sizes, small where the picture has detail and large where it has none. There are never more
+than Square would have at the same detail, and fewer for a plain picture, so more of the picture is seen for as many tiles.
 
 Truchet is squares with two lines through each, which join up into a maze of loops, round or slanted. It shares its corners and
 thickness with Hilbert. Its lines never touch, so round ones cover at most some three fifths of the picture.
@@ -57,8 +61,8 @@ between them.
 - **The picture is sampled where each tile lands,** averaged over the tile. The first version stretched the picture by a
   factor per shape first, which put it out of proportion.
 - **Tiles run to every edge.** The first version began with half a row and half a column cut off.
-- **Tiles have the same area on average whatever the shape,** so changing shape keeps the level of detail. Only Penrose and
-  eightfold have tiles of two sizes.
+- **Tiles have the same area on average whatever the shape,** so changing shape keeps the level of detail. Penrose and
+  eightfold have tiles of two sizes. Blocks have four, and are larger on average only where a picture is plain.
 - **The gap is the same along every edge,** for every shape.
 - **Random is seeded,** so a link gives the same mosaic each time.
 - **Small ones:** a variance of 0 works; shades stay in range; black tiles shrink when scaled by brightness, where they

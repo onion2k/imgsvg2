@@ -20,6 +20,7 @@ const space = (some: Partial<Space> = {}): Space => ({
   strays: false,
   flowing: false,
   pitch: 100,
+  picture: { sample: () => ({ r: 128, g: 128, b: 128, a: 1 }), perTile: 1 },
   ...some,
 });
 const layOut = (some: Partial<Space> = {}) => SHAPES.truchet.layOut(space(some));

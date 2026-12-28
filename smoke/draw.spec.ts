@@ -184,6 +184,15 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
   ['a slanted maze, near', { zoom: 4, settings: { shape: 'truchet', corners: 'square', thickness: 10, across: 24 } }],
   // Finer than this its lines are thinner than a pixel, and the file itself is drawn too light: see the brightness below.
   ['a steered maze', { settings: { shape: 'truchet', flow: 'contours', scaling: 'soft', across: 100 } }],
+  ['round blocks', { zoom: 1, settings: { shape: 'blocks', block: 'round', across: 40 } }],
+  ['great blocks, near', { zoom: 4, settings: { shape: 'blocks', gap: 0, size: 60, across: 100 } }],
+  ['great blocks, very near', { zoom: 10, settings: { shape: 'blocks', block: 'round', size: 60, across: 24 } }],
+  ['small blocks', { settings: { shape: 'blocks', scaling: 'soft', across: 100 } }],
+  ['part clear blocks', { picture: 'alpha', zoom: 1, settings: { shape: 'blocks', background: 'none', across: 40 } }],
+  [
+    'loose blocks',
+    { zoom: 1, settings: { shape: 'blocks', flow: 'swirl', scatter: 30, twist: 20, shrink: 30, across: 40 } },
+  ],
   ['a loose puzzle', { zoom: 1, settings: { shape: 'puzzle', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
 ];
 
@@ -215,7 +224,7 @@ for (const renderer of RENDERERS) {
       expect.soft(darkest, shape).toBeGreaterThan(250);
       compared++;
     }
-    expect(compared).toBe(12);
+    expect(compared).toBe(13);
   });
 
   test(`${renderer} draws one scene after another, and again once made anew`, async ({ page }) => {
@@ -242,7 +251,7 @@ const BRIGHT = {
 };
 const WIDTHS = [343, 686, 1200];
 
-for (const shape of ['hex', 'square', 'puzzle', 'heart', 'hilbert', 'truchet', 'words'] as const) {
+for (const shape of ['hex', 'square', 'puzzle', 'heart', 'hilbert', 'truchet', 'blocks', 'words'] as const) {
   for (const gap of [0, 1]) {
     test(`${shape} with a gap of ${gap} is as bright at 200 across as the file`, async ({ page }) => {
       const found = await page.evaluate(([settings, widths]) => window.harness.brightness(settings, widths), [
