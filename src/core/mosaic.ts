@@ -68,7 +68,7 @@ const OVERLAP = 0.5;
 /** Tiles smaller than this are not worth a line in the file. */
 const TOO_SMALL = 0.02;
 
-/** Every tile has an area of 1, so a picture so many across holds that many squared, times its height over width. */
+/** The average tile has an area of 1, so a picture so many across holds that many squared, times its height over width. */
 export function acrossWithin(across: number, aspect: number, most = MOST_TILES): number {
   return Math.max(1, Math.min(across, Math.floor(Math.sqrt(most / aspect))));
 }
@@ -206,19 +206,22 @@ const hex = (value: number): string => value.toString(16).padStart(2, '0');
 
 /** A few tiles of one shape for its button, drawn from the same geometry as the real thing. */
 export function swatch(id: Settings['shape'], across = 4, down = 3, pitch = 16): string {
+  const { finer = 1, ...own } = SHAPES[id].swatch ?? {};
+  const each = pitch / finer;
   const { stamps, placed } = SHAPES[id].layOut({
     ...DEFAULTS,
-    ...SHAPES[id].swatch,
-    across,
-    down,
-    pitch,
-    inward: 0.05,
+    ...own,
+    across: across * finer,
+    down: down * finer,
+    pitch: each,
+    // The gap is as wide on every button.
+    inward: 0.05 * finer,
     grown: 1,
     strays: false,
     flowing: false,
   });
   const tiles = placed.map(({ x, y, tile, turn = 0 }) =>
-    stampMarkup(stamps[tile]!, `transform="translate(${tidy(x * pitch)} ${tidy(y * pitch)}) rotate(${tidy(turn)})"`),
+    stampMarkup(stamps[tile]!, `transform="translate(${tidy(x * each)} ${tidy(y * each)}) rotate(${tidy(turn)})"`),
   );
   return `<svg viewBox="0 0 ${across * pitch} ${down * pitch}" aria-hidden="true">${tiles.join('')}</svg>`;
 }

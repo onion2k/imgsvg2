@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
-import { SHAPE_IDS } from '../src/core/shapes';
+import { SHAPE_IDS, SHAPES } from '../src/core/shapes';
 import type { Case, Figures, Kind } from './draw-harness';
 
 /**
@@ -177,6 +177,8 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
   ],
   ['turned hearts', { zoom: 1, settings: { shape: 'heart', scatter: 60, twist: 180, shrink: 50, across: 24 } }],
   ['strokes in a flow', { zoom: 1, settings: { shape: 'paint', flow: 'contours', scatter: 40, across: 20 } }],
+  ['loose hats', { zoom: 1, settings: { shape: 'hat', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
+  ['small thin diamonds', { settings: { shape: 'penrose', size: 2, gap: 1, across: 100 } }],
   ['a loose puzzle', { zoom: 1, settings: { shape: 'puzzle', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
 ];
 
@@ -200,7 +202,7 @@ for (const renderer of RENDERERS) {
   }
 
   test(`${renderer} leaves no background showing between tiles that touch`, async ({ page }) => {
-    const shapes = ['hex', 'triangle', 'cross', 'flower', 'pentagon', 'bricks', 'fans', 'square', 'puzzle'] as const;
+    const shapes = SHAPE_IDS.filter((id) => SHAPES[id].tessellates);
     let compared = 0;
     for (const shape of shapes) {
       const darkest = await page.evaluate(([s, r]) => window.harness.seam(s, r), [shape, renderer] as const);
@@ -208,7 +210,7 @@ for (const renderer of RENDERERS) {
       expect.soft(darkest, shape).toBeGreaterThan(250);
       compared++;
     }
-    expect(compared).toBe(9);
+    expect(compared).toBe(12);
   });
 
   test(`${renderer} draws one scene after another, and again once made anew`, async ({ page }) => {

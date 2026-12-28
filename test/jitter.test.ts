@@ -121,40 +121,43 @@ describe('jitter', () => {
     expect(Math.max(...tiles.map(({ x }) => x))).toBeLessThan(width / 2 + PITCH);
   });
 
-  it.each(TILING_IDS)('leaves the edges no barer than the middle: %s', (shape) => {
-    const found = { edge: 0, middle: 0 };
-    const spots = 300;
-    // Over several seeds: in any one, whole runs of an edge are bare or crowded together by luck.
-    const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-    for (const seed of seeds) {
-      const loose = { shape, scatter: 100, twist: 180, gap: 0, across: 40, size: PITCH, seed };
-      const { tiles, stamps, width, height } = lay(loose);
-      const outlines = stamps.map((stamp) => (stamp.kind === 'path' ? flatten(stamp.d) : []));
-      const covered = ([x, y]: P) =>
-        tiles.some((tile) => {
-          const [dx, dy] = [x - tile.x, y - tile.y];
-          if (Math.hypot(dx, dy) > 2 * PITCH) return false;
-          const angle = (-tile.turn! * Math.PI) / 180;
-          const [c, s] = [Math.cos(angle), Math.sin(angle)];
-          return contains(outlines[tile.stamp]!, [c * dx - s * dy, s * dx + c * dy]);
-        });
-      const random = seeded(seed);
-      for (let i = 0; i < spots; i++) {
-        const [along, inwards] = [random(), random() * 0.5 * PITCH];
-        const edges: P[] = [
-          [along * width, inwards],
-          [along * width, height - inwards],
-          [inwards, along * height],
-          [width - inwards, along * height],
-        ];
-        if (covered(edges[i % 4]!)) found.edge++;
-        if (covered([width * (0.2 + 0.6 * random()), height * (0.2 + 0.6 * random())])) found.middle++;
+  it.each([...TILING_IDS, 'penrose', 'octagon', 'hat'] as const)(
+    'leaves the edges no barer than the middle: %s',
+    (shape) => {
+      const found = { edge: 0, middle: 0 };
+      const spots = 300;
+      // Over several seeds: in any one, whole runs of an edge are bare or crowded together by luck.
+      const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+      for (const seed of seeds) {
+        const loose = { shape, scatter: 100, twist: 180, gap: 0, across: 40, size: PITCH, seed };
+        const { tiles, stamps, width, height } = lay(loose);
+        const outlines = stamps.map((stamp) => (stamp.kind === 'path' ? flatten(stamp.d) : []));
+        const covered = ([x, y]: P) =>
+          tiles.some((tile) => {
+            const [dx, dy] = [x - tile.x, y - tile.y];
+            if (Math.hypot(dx, dy) > 2 * PITCH) return false;
+            const angle = (-tile.turn! * Math.PI) / 180;
+            const [c, s] = [Math.cos(angle), Math.sin(angle)];
+            return contains(outlines[tile.stamp]!, [c * dx - s * dy, s * dx + c * dy]);
+          });
+        const random = seeded(seed);
+        for (let i = 0; i < spots; i++) {
+          const [along, inwards] = [random(), random() * 0.5 * PITCH];
+          const edges: P[] = [
+            [along * width, inwards],
+            [along * width, height - inwards],
+            [inwards, along * height],
+            [width - inwards, along * height],
+          ];
+          if (covered(edges[i % 4]!)) found.edge++;
+          if (covered([width * (0.2 + 0.6 * random()), height * (0.2 + 0.6 * random())])) found.middle++;
+        }
       }
-    }
-    const all = spots * seeds.length;
-    expect(found.middle / all).toBeGreaterThan(0.3);
-    expect(found.edge / all).toBeGreaterThan(found.middle / all - 0.05);
-  });
+      const all = spots * seeds.length;
+      expect(found.middle / all).toBeGreaterThan(0.3);
+      expect(found.edge / all).toBeGreaterThan(found.middle / all - 0.05);
+    },
+  );
 
   it('keeps a line that must stay joined where it is, and only thins it', () => {
     const still = lay({ shape: 'hilbert' });

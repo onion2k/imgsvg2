@@ -1,6 +1,7 @@
 /**
  * The files written before tiles could stray, by their hashes, which were taken from the code of e3e519a. A link given
- * out then must still give the same file to the byte, so these are never written again to suit a change.
+ * out then must still give the same file to the byte, so these are never written again to suit a change. A shape that has
+ * come since has the hashes it was first given out with.
  */
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';

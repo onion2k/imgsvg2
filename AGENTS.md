@@ -20,6 +20,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   `Math.random` out of it.
   - `shapes.ts`: every shape there is to choose, and how each fills a rectangle: its different tiles, and where they go.
   - `tilings.ts`: the shapes that are a patch repeated, as exact geometry. `cover` finds the tiles that show in a rectangle.
+  - `endless.ts`: the tilings that never repeat, as kinds of tile and a way to find those about a place. `multigrid.ts` is
+    Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
+    served from `public/`.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `jitter.ts`: how far each tile strays by chance. `flow.ts`: which way tiles lie. Both are put on in `mosaic.ts`, and a
     shape that is `joined` only shrinks. `sort.ts`: a quicker sort by size, in exactly the built-in one's order.
@@ -55,6 +58,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 - **A pattern:** `crossTiling` for one made of polygons, `fansTiling` for one with curves. A tile has an area of 1. Add it
   to `TILINGS` and every test, the picker and the link take it up.
+- **A tiling that never repeats:** `eightfold`. The average tile has an area of 1. Its tiles come in the same order however far
+  is asked for, since each takes its shade from the seed in turn. `test/endless.test.ts` holds each one.
 - **A shape that is not a repeated patch:** `puzzle` in `shapes.ts`, with its geometry in a file of its own.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
   fieldset with that shape's `data-options`.
@@ -78,6 +83,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Settings:** each limit; a gap at half the tile's size; no gap, where tiles overlap by half a pixel to hide seams;
   every scaling; every background; a link with anything in it.
 - **Puzzle:** a gap with no room for tabs, one wider than a tab's crook, a picture one piece tall.
+- **Tilings that never repeat:** the ends of the longest picture, where the hat could run out; two seeds in a row, which must
+  not show the same part; the thin diamond at the widest gap; a flow, in which tiles give up the way they lay.
 - **Words:** no letters, markup, accents, wide scripts and emoji, characters that cannot be written in XML.
 - **Loose tiles:** each limit; the edges, which need tiles laid outside to stray in; letters, which stand on whole pixels only
   while upright; flat pictures, which have no contours; paint in a flow, whose strokes fan out and can leave slits.

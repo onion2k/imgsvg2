@@ -120,7 +120,7 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page, draw }) => {
   await open(page, draw);
   const shapes = page.locator('#shapes').getByRole('radio');
-  await expect(shapes).toHaveCount(16);
+  await expect(shapes).toHaveCount(19);
   const seen = new Set<string>();
   for (const label of await page.locator('#shapes label').all()) {
     const name = (await label.evaluate((element) => element.lastChild!.textContent))!.trim();
@@ -128,7 +128,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
     await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
     seen.add(await source(page));
   }
-  expect(seen.size).toBe(16);
+  expect(seen.size).toBe(19);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await slider(page, 'Across').fill('30');
@@ -145,8 +145,42 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
   await expect(slider(page, 'Variance')).toHaveValue('0');
 });
 
+test('Shuffle shows another part of a tiling that never repeats, and the link brings it back', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw, 'across=12&variance=0');
+  const places = async () => new Set((await source(page)).match(/translate\([^)]*\)/g));
+  for (const [i, name] of ['Penrose', 'Eightfold', 'Hat'].entries()) {
+    await page.getByRole('radio', { name }).check();
+    await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
+    const before = await places();
+    expect(before.size).toBeGreaterThan(100);
+    await page.getByRole('button', { name: 'Shuffle' }).click();
+    const shared = async () => [...(await places())].filter((place) => before.has(place)).length;
+    await expect.poll(shared, name).toBeLessThan(10);
+    const file = await source(page);
+    await expect(page).toHaveURL(new RegExp(`seed=${i + 2}`));
+    await page.reload();
+    await expect.poll(() => source(page), name).toBe(file);
+  }
+});
+
 test('no background shows between tiles that touch', async ({ page, draw }) => {
-  for (const shape of ['hex', 'triangle', 'cross', 'flower', 'pentagon', 'bricks', 'fans', 'square', 'puzzle']) {
+  for (const shape of [
+    'hex',
+    'triangle',
+    'cross',
+    'flower',
+    'pentagon',
+    'bricks',
+    'fans',
+    'square',
+    'puzzle',
+    'penrose',
+    'octagon',
+    'hat',
+  ]) {
     await page.goto('about:blank');
     await open(page, draw, `across=12&size=11&gap=0&variance=0&shape=${shape}`);
     await page.getByLabel('Choose a picture').setInputFiles({

@@ -48,6 +48,14 @@ exports[`writes the file it always has: flower 1`] = `
 ]
 `;
 
+exports[`writes the file it always has: hat 1`] = `
+[
+  "7060de71114eb8f0",
+  "56fff255fcdf2d21",
+  "2582a436fd133141",
+]
+`;
+
 exports[`writes the file it always has: heart 1`] = `
 [
   "36ed2498edf18886",
@@ -72,11 +80,27 @@ exports[`writes the file it always has: hilbert 1`] = `
 ]
 `;
 
+exports[`writes the file it always has: octagon 1`] = `
+[
+  "720520d695cc42da",
+  "bd26a8d96271a939",
+  "e680a7c29bf06d8f",
+]
+`;
+
 exports[`writes the file it always has: paint 1`] = `
 [
   "b5fcad6f16f6ca31",
   "1f735179592e0648",
   "af35fbd6b3f6b7c2",
+]
+`;
+
+exports[`writes the file it always has: penrose 1`] = `
+[
+  "0a466c03a9d81ea4",
+  "ec0624ecb4e56dc1",
+  "10926082781ddc00",
 ]
 `;
 

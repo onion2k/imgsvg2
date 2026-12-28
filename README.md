@@ -21,13 +21,18 @@ It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
-Hilbert, paint: every shape the first version had.
+Hilbert, paint: every shape the first version had. And three it did not: Penrose, eightfold and hat.
 
 A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
 SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
 
 Hilbert is one unbroken line through the whole picture, whatever its proportions, with a choice of corners and thickness.
 Scaling makes the line thicker and thinner. Paint is overlapping brush strokes, with a choice of direction and length.
+
+Penrose, eightfold and hat fill the plane without ever repeating. Penrose is fat and thin diamonds that fall into fivefold
+stars, and eightfold is squares and diamonds that fall into eight-pointed ones. The hat is a single tile of thirteen sides,
+found in 2023 by David Smith, Joseph Samuel Myers, Craig S. Kaplan and Chaim Goodman-Strauss. Shuffle shows another part of
+the same tiling, and changing the detail closes in on the middle of the part that is shown.
 
 ## Loose tiles
 
@@ -48,13 +53,15 @@ longer fit together, so the background shows between them.
 - **The picture is sampled where each tile lands,** averaged over the tile. The first version stretched the picture by a
   factor per shape first, which put it out of proportion.
 - **Tiles run to every edge.** The first version began with half a row and half a column cut off.
-- **Every tile has the same area whatever the shape,** so changing shape keeps the level of detail.
+- **Tiles have the same area on average whatever the shape,** so changing shape keeps the level of detail. Only Penrose and
+  eightfold have tiles of two sizes.
 - **The gap is the same along every edge,** for every shape.
 - **Random is seeded,** so a link gives the same mosaic each time.
 - **Small ones:** a variance of 0 works; shades stay in range; black tiles shrink when scaled by brightness, where they
   used to come out full size; transparent parts of a picture stay transparent; values in a link are checked.
 
 The page is set in IBM Plex Sans, served with it, under the
-[SIL Open Font License](public/ibm-plex-sans-licence.txt).
+[SIL Open Font License](public/ibm-plex-sans-licence.txt). The hat is laid out as in Craig S. Kaplan's
+[hatviz](https://github.com/isohedral/hatviz), under its [BSD licence](public/hatviz-licence.txt).
 
 The settings in a link are written differently, so links to the first version do not carry over.

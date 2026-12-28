@@ -1,5 +1,5 @@
 /**
- * Every pattern, as exact geometry. A pattern is a patch of tiles repeated along two steps, and nothing else about it
+ * Every pattern that repeats, as exact geometry. A pattern is a patch of tiles repeated along two steps, and nothing else about it
  * is known anywhere else: no spacing factors, no per-shape image stretching.
  *
  * Every tile has an area of 1. That is what makes the patterns interchangeable: the same count across gives the same
@@ -375,7 +375,7 @@ export interface Placed extends Point {
 }
 
 /** The furthest a tile may be moved from its place, across and down, in tiles. */
-const FURTHEST = 1;
+export const FURTHEST = 1;
 
 /**
  * Every tile that could show in a width by height rectangle whose corner is at the origin, `grown` times its size.

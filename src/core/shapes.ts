@@ -2,9 +2,12 @@
  * Every shape there is to choose, and how each fills a rectangle. Most are a tiling, repeated; a jigsaw and a page of
  * letters are not, and lay themselves out.
  */
+import { cornersOf, coverEndless, type Endless } from './endless';
 import { wholeGrid } from './grid';
+import { hat } from './hat';
 import { lineThrough, strandOutline, wayTo, type Corners, type Way } from './hilbert';
-import { boundsOf, toPath, type Outline } from './outline';
+import { eightfold, penrose } from './multigrid';
+import { boundsOf, inset, polygon, toPath, type Outline } from './outline';
 import { shuffled, strokeAngle, strokeStamp, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
@@ -68,8 +71,11 @@ export interface Shape {
   /** For a shape that would come apart if its tiles were moved or turned: they are left where they are put. */
   readonly joined?: true;
   readonly options: readonly (keyof ShapeOptions)[];
-  /** Options its button is drawn with, where the usual ones cannot be made out in one colour. */
-  readonly swatch?: Partial<ShapeOptions>;
+  /**
+   * What its button is drawn with, where the usual options cannot be made out in one colour. `finer` is how many times
+   * more tiles across, and `seed` the part of a tiling that never repeats.
+   */
+  readonly swatch?: Partial<ShapeOptions> & { readonly finer?: number; readonly seed?: number };
   readonly layOut: (space: Space) => Layout;
 }
 
@@ -90,6 +96,27 @@ function repeated(tiling: Tiling): Shape {
       stamps: tiles.map((tile) => pathStamp(tile.outline(inward), pitch)),
       placed: cover(tiling, across, down, grown, strays),
     }),
+  };
+}
+
+function endless(tiling: Endless, swatch: Shape['swatch']): Shape {
+  const { name, description, kinds, tiles } = tiling;
+  return {
+    name,
+    description,
+    tessellates: true,
+    options: [],
+    swatch,
+    layOut: ({ across, down, inward, grown, strays, flowing, pitch, seed }) => {
+      const placed = coverEndless(tiling, { across, down, seed, grown, strays });
+      return {
+        // In a flow each lies level, to be turned by the flow alone: the way it lay in the tiling would hide it.
+        stamps: (flowing ? kinds : cornersOf(tiling)).map((corners) =>
+          pathStamp(polygon(inset(corners, inward)), pitch),
+        ),
+        placed: flowing ? placed.map(({ x, y, tile }) => ({ x, y, tile: tiles[tile]!.kind })) : placed,
+      };
+    },
   };
 }
 
@@ -213,7 +240,7 @@ const paint: Shape = {
   },
 };
 
-export type ShapeId = TilingId | 'puzzle' | 'words' | 'hilbert' | 'paint';
+export type ShapeId = TilingId | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
 
 /** By the id each has in a link. An id that has been given out is kept. */
 export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
@@ -222,5 +249,9 @@ export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   words,
   hilbert,
   paint,
+  // Each button shows a part with a star in the middle, since that is what they are known by.
+  penrose: endless(penrose, { finer: 1.5, seed: 745 }),
+  octagon: endless(eightfold, { finer: 1.5, seed: 399 }),
+  hat: endless(hat, { seed: 1 }),
 };
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];
