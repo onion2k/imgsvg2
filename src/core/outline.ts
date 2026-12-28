@@ -16,6 +16,8 @@ export type Segment =
 export interface Outline {
   readonly start: Point;
   readonly segments: readonly Segment[];
+  /** What is cut out of it, each running the other way round, so that it is left bare however the path is filled. */
+  readonly holes?: readonly Outline[];
 }
 
 export interface Box {
@@ -143,5 +145,6 @@ export function toPath(outline: Outline, scale: number): string {
         return `C${at(s.c1)} ${at(s.c2)} ${at(s.to)}`;
     }
   });
-  return `M${at(outline.start)}${parts.join('')}Z`;
+  const holes = (outline.holes ?? []).map((hole) => toPath(hole, scale));
+  return `M${at(outline.start)}${parts.join('')}Z${holes.join('')}`;
 }

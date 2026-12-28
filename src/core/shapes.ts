@@ -3,6 +3,7 @@
  * letters are not, and lay themselves out.
  */
 import { blocksOf, SIDES, type Block, type BlockShape, type Looked } from './blocks';
+import { motifOf, type MotifName } from './creatures';
 import { cornersOf, coverEndless, type Endless } from './endless';
 import { wholeGrid } from './grid';
 import { hat } from './hat';
@@ -13,7 +14,7 @@ import { shuffled, strokeAngle, strokeStamp, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
 import { softened, type Soft } from './soft';
-import { coverWound, dotRadius, LEAST, sideOf, wind, woundSquare } from './spiral';
+import { coverWound, dotRadius, LEAST, sideOf, wind, woundTile } from './spiral';
 import type { Stamp } from './stamp';
 import { cover, TILING_IDS, TILINGS, type Placed, type Tiling, type TilingId } from './tilings';
 import { fallsAlong, linesThrough, ROOM, type Falls } from './truchet';
@@ -40,6 +41,8 @@ export interface ShapeOptions {
   stroke: number;
   /** Some patterns of straight sides: how far these are bent, as a percentage. */
   soft: number;
+  /** Spiral: what is wound. */
+  motif: MotifName;
   /** Spiral: where it winds into, as percentages of the picture. */
   centrex: number;
   centrey: number;
@@ -400,24 +403,25 @@ const MOST_OVER = 0.25;
 
 const spiral: Shape = {
   name: 'Spiral',
-  description: 'Squares that wind into a centre and shrink as they go.',
+  description: 'Squares, fish or birds that wind into a centre and shrink as they go.',
   tessellates: true,
-  options: ['centrex', 'centrey', 'winding'],
+  options: ['motif', 'centrex', 'centrey', 'winding'],
   swatch: { finer: 3 },
-  layOut: ({ across, down, inward, grown, strays, flowing, pitch, centrex, centrey, winding }) => {
+  layOut: ({ across, down, inward, grown, strays, flowing, pitch, motif, centrex, centrey, winding }) => {
     const centre = point((across * centrex) / 100, (down * centrey) / 100);
-    const wound = wind(across, down, centre, winding);
+    const pattern = motifOf(motif);
+    const wound = wind(across, down, centre, winding, pattern);
     const { shown, round, stamps } = coverWound(wound, { across, down, grown, strays, level: flowing });
     const sides = Array.from({ length: stamps }, (_, i) => sideOf(i));
     const radius = dotRadius(wound);
-    const dot: Placed = { ...centre, tile: sides.length, size: 2 * radius, fixed: true };
+    const dot: Placed = { ...centre, tile: sides.length * pattern.at.length, size: 2 * radius, fixed: true };
     return {
       finest: LEAST,
       stamps: [
-        ...sides.map((side) => {
+        ...sides.flatMap((side) => {
           // A gap grows with the tile. Tiles with none reach over each other by as many pixels whatever their size.
           const cut = inward > 0 ? inward : Math.max(inward / side, -MOST_OVER);
-          return pathStamp(woundSquare(wound, 0.5 - cut), pitch * side);
+          return pattern.at.map((_, kind) => pathStamp(woundTile(wound, kind, cut), pitch * side));
         }),
         pathStamp(blockOutline('round', radius), pitch),
       ],

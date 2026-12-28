@@ -3,12 +3,14 @@ import { layMosaic, writeSvg } from '../src/core/mosaic';
 import { seeded } from '../src/core/random';
 import { DEFAULTS, fromLink, settle, toLink, type Settings } from '../src/core/settings';
 import { SHAPES, type Space } from '../src/core/shapes';
+import { MOTIFS, type MotifName } from '../src/core/creatures';
 import { toPath } from '../src/core/outline';
-import { wind, woundSquare } from '../src/core/spiral';
+import { wind, woundTile } from '../src/core/spiral';
 import { contains, distanceToEdge, flatten, type P } from './path';
 
 const SCALE = 1000;
 const WINDINGS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90];
+const NAMES = Object.keys(MOTIFS) as MotifName[];
 const CENTRES = [
   [50, 50],
   [38, 33],
@@ -41,7 +43,8 @@ function lay(some: Partial<Space> = {}, steps = 8): { tiles: Seen[]; dot: Seen &
   const { stamps, placed } = SHAPES.spiral.layOut(space(some));
   const shapes = stamps.map((stamp) => {
     if (stamp.kind !== 'path') throw new Error('Not a path.');
-    return flatten(stamp.d, steps);
+    // The outline alone, without the marks cut out of it.
+    return flatten(stamp.d.split(/(?=M)/)[0]!, steps);
   });
   const all = placed.map(({ x, y, tile, turn = 0, scale = 1, size = 1, fixed }) => {
     const [c, s] = [Math.cos((turn * Math.PI) / 180) * scale, Math.sin((turn * Math.PI) / 180) * scale];
@@ -71,35 +74,39 @@ function spotsIn(across: number, down: number, [cx, cy]: P, count: number): P[] 
 }
 
 describe('the spiral', () => {
-  it.each(CENTRES)('covers the picture exactly once, wound into %d%%, %d%%', (centrex, centrey) => {
-    for (const winding of WINDINGS) {
-      const { tiles, dot } = lay({ centrex, centrey, winding });
-      expect(dot.at[0]).toBeCloseTo((24 * centrex) / 100, 9);
-      expect(dot.at[1]).toBeCloseTo((16 * centrey) / 100, 9);
-      let looked = 0;
-      for (const spot of spotsIn(24, 16, dot.at, 240)) {
-        const near = tiles.filter(({ at, size }) => between(at, spot) < size * 1.2);
-        if (near.some(({ points }) => distanceToEdge(points, spot) < 2e-3)) continue;
-        looked++;
-        const over = near.filter(({ points }) => contains(points, spot)).length;
-        const [least, most] = between(spot, dot.at) < dot.radius * 0.999 ? [0, 1] : [1, 1];
-        expect(over, `${winding}°, at ${spot.join()}`).toBeGreaterThanOrEqual(least);
-        expect(over, `${winding}°, at ${spot.join()}`).toBeLessThanOrEqual(most);
+  it.each(NAMES.flatMap((motif) => CENTRES.map((centre) => [motif, ...centre] as const)))(
+    'covers the picture exactly once: %s, wound into %d%%, %d%%',
+    (motif, centrex, centrey) => {
+      for (const winding of WINDINGS) {
+        const { tiles, dot } = lay({ motif, centrex, centrey, winding });
+        expect(dot.at[0]).toBeCloseTo((24 * centrex) / 100, 9);
+        expect(dot.at[1]).toBeCloseTo((16 * centrey) / 100, 9);
+        let looked = 0;
+        for (const spot of spotsIn(24, 16, dot.at, 240)) {
+          const near = tiles.filter(({ at, size }) => between(at, spot) < size * (motif === 'square' ? 1.2 : 1.7));
+          if (near.some(({ points }) => distanceToEdge(points, spot) < 2e-3)) continue;
+          looked++;
+          const over = near.filter(({ points }) => contains(points, spot)).length;
+          const [least, most] = between(spot, dot.at) < dot.radius * 0.999 ? [0, 1] : [1, 1];
+          expect(over, `${winding}°, at ${spot.join()}`).toBeGreaterThanOrEqual(least);
+          expect(over, `${winding}°, at ${spot.join()}`).toBeLessThanOrEqual(most);
+        }
+        expect(looked).toBeGreaterThan(180);
       }
-      expect(looked).toBeGreaterThan(180);
-    }
-  });
+    },
+    20_000,
+  );
 
-  it('has each tile share its sides with its neighbours to a twentieth of a pixel, at the largest size', () => {
+  it.each(NAMES)('has each tile share its sides to a twentieth of a pixel, at the largest size: %s', (motif) => {
     for (const some of [{}, { winding: 0 }, { winding: 45 }, { across: 4, down: 3 }, { across: 100, down: 67 }]) {
-      const { tiles } = lay(some, 12);
+      const { tiles } = lay({ ...some, motif }, motif === 'square' ? 12 : 3);
       const [across, down] = [some.across ?? 24, some.down ?? 16];
       const inner = tiles.filter(
         ({ at: [x, y], size }) => size > 0.3 && x > size && y > size && x < across - size && y < down - size,
       );
-      for (const one of inner.slice(0, 40)) {
+      for (const one of inner.slice(0, motif === 'square' ? 40 : 10)) {
         const near = tiles.filter(
-          (other) => other !== one && between(other.at, one.at) < (other.size + one.size) * 1.1,
+          (other) => other !== one && between(other.at, one.at) < (other.size + one.size) * 1.4,
         );
         for (const point of one.points) {
           const off = Math.min(...near.map(({ points }) => distanceToEdge(points, point)));
@@ -121,7 +128,7 @@ describe('the spiral', () => {
       const wound = wind(across, down, { x: across / 2, y: down / 2 }, 30);
       const { a, b, round } = wound;
       rounds.push(round);
-      const drawn = flatten(toPath(woundSquare(wound, 0.5), 100), 40);
+      const drawn = flatten(toPath(woundTile(wound, 0, 0), 100), 40);
       // As it is written in a book: exp(2 pi i z / v), with the slope at the middle brought to 1.
       const [vx, vy, square] = [a, b, a * a + b * b];
       for (let i = 0; i <= 20; i++) {
@@ -142,10 +149,12 @@ describe('the spiral', () => {
     expect(Math.min(...rounds)).toBeLessThan(4);
   });
 
-  it('adds those that could stray into sight after the rest, all round the picture', () => {
+  it.each(NAMES)('adds those that could stray into sight after the rest, all round the picture: %s', (motif) => {
     // The number of the dot's stamp, which is the last, is all that may move.
     const laid = (some: Partial<Space>, strays: boolean) =>
-      SHAPES.spiral.layOut(space({ ...some, strays })).placed.map((one) => (one.fixed ? { ...one, tile: 0 } : one));
+      SHAPES.spiral
+        .layOut(space({ ...some, strays, motif }))
+        .placed.map((one) => (one.fixed ? { ...one, tile: 0 } : one));
     for (const some of [
       { across: 2, down: 2 },
       { across: 48, down: 4 },
@@ -166,7 +175,9 @@ describe('the spiral', () => {
     for (const side of sides) expect(side.length).toBeGreaterThan(6);
   });
 
-  it('has about as many tiles as squares would be, however it is wound and wherever to', () => {
+  it.each(NAMES)('has about as many tiles as squares would be, however and wherever it is wound: %s', (motif) => {
+    // Birds are long, so more of them lie across the edge of a small wide picture.
+    const most = motif === 'birds' ? 0.06 : 0.05;
     for (const [across, down] of [
       [48, 48],
       [48, 32],
@@ -176,12 +187,12 @@ describe('the spiral', () => {
       [200, 134],
     ] as const) {
       for (const winding of [0, 30, 45]) {
-        const { placed } = SHAPES.spiral.layOut(space({ across, down, winding }));
-        expect(Math.abs(placed.length / (across * down) - 1), `${across} by ${down}, ${winding}°`).toBeLessThan(0.05);
+        const { placed } = SHAPES.spiral.layOut(space({ across, down, winding, motif }));
+        expect(Math.abs(placed.length / (across * down) - 1), `${across} by ${down}, ${winding}°`).toBeLessThan(most);
       }
     }
     for (const [centrex, centrey] of CENTRES) {
-      const { placed } = SHAPES.spiral.layOut(space({ across: 48, down: 32, centrex, centrey }));
+      const { placed } = SHAPES.spiral.layOut(space({ across: 48, down: 32, centrex, centrey, motif }));
       expect(Math.abs(placed.length / (48 * 32) - 1), `${centrex}, ${centrey}`).toBeLessThan(0.12);
     }
   });
@@ -205,6 +216,34 @@ describe('the spiral', () => {
     }
   });
 
+  it.each(['fish', 'birds'] as const)('sends creatures round at 0, and into the centre at 90: %s', (motif) => {
+    for (const [winding, wanted] of [
+      [0, 90],
+      [30, 120],
+      [90, 180],
+    ] as const) {
+      for (const across of [24, 48, 200]) {
+        const { stamps, placed } = SHAPES.spiral.layOut(space({ across, down: (across * 2) / 3, winding, motif }));
+        const kinds = motif === 'birds' ? 2 : 1;
+        expect((stamps.length - 1) % kinds).toBe(0);
+        const dot = placed.find(({ fixed }) => fixed)!;
+        for (const { x, y, turn, fixed } of placed) {
+          if (fixed) continue;
+          const outwards = (Math.atan2(y - dot.y, x - dot.x) * 180) / Math.PI;
+          const off = ((((turn! - outwards - wanted + 180) % 360) + 360) % 360) - 180;
+          expect(Math.abs(off), `${winding}° at ${across}`).toBeLessThan(10);
+        }
+      }
+    }
+  });
+
+  it('has half the birds go the other way', () => {
+    const { placed } = SHAPES.spiral.layOut(space({ across: 48, down: 32, motif: 'birds' }));
+    const other = placed.filter(({ tile, fixed }) => !fixed && tile % 2 === 1).length;
+    expect(other / placed.length).toBeGreaterThan(0.45);
+    expect(other / placed.length).toBeLessThan(0.55);
+  });
+
   it('winds from rings through a weave and back, the other way round', () => {
     const turns = (winding: number) => {
       const { stamps, placed } = SHAPES.spiral.layOut(space({ winding }));
@@ -222,7 +261,7 @@ describe('the spiral', () => {
     expect(alike(30)).toBeGreaterThan(0.3);
   });
 
-  it('is laid for a picture of any proportions, without going on for ever', () => {
+  it.each(NAMES)('is laid for a picture of any proportions, without going on for ever: %s', (motif) => {
     for (const [across, down] of [
       [2, 2],
       [2, 0.01],
@@ -236,7 +275,7 @@ describe('the spiral', () => {
         [1, false],
         [1.75, true],
       ] as const) {
-        const { placed } = SHAPES.spiral.layOut(space({ across, down, grown, strays, centrex: 30 }));
+        const { placed } = SHAPES.spiral.layOut(space({ across, down, grown, strays, centrex: 30, motif }));
         expect(placed.length, `${across} by ${down}`).toBeGreaterThan(1);
         expect(placed.length, `${across} by ${down}`).toBeLessThan(across * down * 2 + 400);
         for (const { x, y, scale = 1 } of placed) expect(Number.isFinite(x + y + scale)).toBe(true);
@@ -341,6 +380,27 @@ describe('a spiral mosaic', () => {
     }
   });
 
+  it.each(['fish', 'birds'] as const)('is of creatures with holes for marks, that swim along a flow: %s', (motif) => {
+    const { stamps, tiles } = mosaic({ motif, flow: 'swirl' });
+    const kinds = motif === 'birds' ? 2 : 1;
+    for (const stamp of stamps.slice(0, -1)) {
+      expect(stamp.kind === 'path' && stamp.d.match(/M/g)!.length).toBeGreaterThan(5);
+    }
+    // In a flow a tile is turned by it alone, and the head of what is on the stamp is to the right, or left for others.
+    const { x: cx, y: cy } = tiles.find(({ stamp }) => stamp === stamps.length - 1)!;
+    for (const { x, y, turn, stamp } of tiles) {
+      if (stamp === stamps.length - 1) continue;
+      // A swirl goes round the middle, clockwise.
+      const off = (((turn! - (Math.atan2(y - cy, x - cx) * 180) / Math.PI - 90 + 180) % 360) + 360) % 360;
+      expect(Math.abs(off - 180)).toBeLessThan(0.01);
+    }
+    const heads = stamps.slice(0, kinds).map((stamp) => {
+      const eye = flatten(stamp.kind === 'path' ? stamp.d.split(/(?=M)/)[1]! : '');
+      return Math.sign(eye[0]![0]);
+    });
+    expect(heads).toEqual([1, -1].slice(0, kinds));
+  });
+
   it('is written small, with its scale on each tile', () => {
     // What the preview needs to know to draw the smallest well.
     expect(mosaic().finest).toBe(0.1);
@@ -351,8 +411,12 @@ describe('a spiral mosaic', () => {
   });
 
   it('leaves its settings out of the links of other shapes, and reads what it is given', () => {
-    expect(toLink(DEFAULTS)).not.toMatch(/centre|winding/);
-    const moved = { ...DEFAULTS, shape: 'spiral', centrex: 38, centrey: 0, winding: 77 } as const;
+    expect(toLink(DEFAULTS)).not.toMatch(/centre|winding|motif/);
+    // Links to a spiral were given out before there was a choice.
+    expect(toLink({ ...DEFAULTS, shape: 'spiral' })).not.toContain('motif');
+    expect(fromLink('shape=spiral').motif).toBe('square');
+    expect(fromLink('shape=spiral&motif=cats').motif).toBe('square');
+    const moved = { ...DEFAULTS, shape: 'spiral', centrex: 38, centrey: 0, winding: 77, motif: 'birds' } as const;
     expect(fromLink(toLink(moved))).toEqual(moved);
     expect(fromLink('shape=spiral&centrex=left&centrey=-4&winding=400')).toMatchObject({
       centrex: 50,

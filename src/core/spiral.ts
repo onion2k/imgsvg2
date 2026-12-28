@@ -3,9 +3,10 @@
  * exponential: a step along the pattern becomes a turn and a scaling, the same wherever it is taken. So every tile is one
  * tile, turned and scaled, and they fit as they did when they lay flat.
  *
- * The pattern here is a plain grid of squares, one to each whole number across and down. The step (a, b) comes back to
- * where it began, once round, and the step square to that goes straight out.
+ * The pattern is any that repeats by two steps, a plain grid of squares or one of creatures. The way (a, b) across it, which
+ * is some number of each step, comes back to where it began, once round, and the way square to that goes straight out.
  */
+import { motifOf, type Motif } from './creatures';
 import { point, type Outline, type Point, type Segment } from './outline';
 import { FURTHEST, type Placed } from './tilings';
 
@@ -19,6 +20,7 @@ export interface Winding {
 }
 
 export interface Wound extends Winding {
+  readonly motif: Motif;
   readonly centre: Point;
 }
 
@@ -43,7 +45,7 @@ const WAYS = 360;
  * Winds the grid for the average tile in the picture to have an area of 1. At a distance r a tile has a side of
  * 2 pi r / round, so how many there are follows from the logarithm of how far the picture goes each way.
  */
-export function wind(across: number, down: number, centre: Point, degrees: number): Wound {
+export function wind(across: number, down: number, centre: Point, degrees: number, motif = motifOf('square')): Wound {
   const lengths = Float64Array.from({ length: WAYS }, (_, i) => {
     const angle = ((i + 0.5) / WAYS) * 2 * Math.PI;
     const [x, y] = [Math.cos(angle), Math.sin(angle)];
@@ -64,67 +66,112 @@ export function wind(across: number, down: number, centre: Point, degrees: numbe
     if (count(middle) < across * down) low = middle;
     else high = middle;
   }
-  const angle = (degrees * Math.PI) / 180;
-  const [a, b] = [Math.round(low * Math.cos(angle)), Math.round(low * Math.sin(angle))];
+  const angle = (motif.way * degrees * Math.PI) / 180;
+  const { x: a, y: b } = nearestRepeat(motif, point(low * Math.cos(angle), low * Math.sin(angle)));
   const round = Math.hypot(a, b);
-  return { a, b, round, nearest: (LEAST * round) / (2 * Math.PI), centre };
+  return { a, b, round, nearest: (LEAST * round) / (2 * Math.PI), centre, motif };
 }
 
-/** How far the furthest corner of a tile is, as a share of the way once round. */
-const halfAcross = ({ a, b, round }: Winding): number => (a + b) / (2 * round * round);
+/** The place nearest to this one where the pattern is as it is at the start. */
+function nearestRepeat({ steps: [u, v], strict }: Motif, { x, y }: Point): Point {
+  const under = u.x * v.y - u.y * v.x;
+  const [i, j] = [Math.round((x * v.y - y * v.x) / under), Math.round((u.x * y - u.y * x) / under)];
+  let [best, least] = [point(0, 0), Infinity];
+  const length = Math.hypot(x, y);
+  for (let m = i - 2; m <= i + 2; m++) {
+    for (let n = j - 2; n <= j + 2; n++) {
+      const at = point(m * u.x + n * v.x, m * u.y + n * v.y);
+      // How long it is says how many tiles there are, which matters more than a degree or two of the way they go.
+      const off = Math.hypot(at.x - x, at.y - y) + strict * Math.abs(Math.hypot(at.x, at.y) - length);
+      if (off < least) [best, least] = [at, off];
+    }
+  }
+  return best;
+}
+
+/** The furthest that any tile goes out or in from its middle, as a share of the way once round. */
+function halfAcross({ a, b, round, motif }: Wound): number {
+  const outs = motif.at.flatMap((_, kind) =>
+    pointsOf(motif.outline(kind, 0)).map(({ x, y }) => Math.abs(x * b - y * a) / (round * round)),
+  );
+  return Math.max(...outs);
+}
+
+/** An outline's points and handles, which it lies wholly within. */
+const pointsOf = ({ start, segments }: Outline): Point[] => [
+  start,
+  ...segments.flatMap((s) => (s.kind === 'curve' ? [s.to, s.c1, s.c2] : [s.to])),
+];
 
 /** The dot that fills the centre: just large enough to leave nothing bare inside the smallest tiles. */
-export const dotRadius = (winding: Winding): number => winding.nearest * Math.exp(2 * Math.PI * halfAcross(winding));
+export const dotRadius = (wound: Wound): number => wound.nearest * Math.exp(2 * Math.PI * halfAcross(wound));
 
 /**
- * One tile of the grid, `half` to a side from its middle, wound, turned level and brought to the size it had. All the
- * sides are cut in as much of themselves, so a gap grows with the tile and is as wide from either side of it.
+ * One of the pattern's tiles, wound, turned level and brought to the size it had. It is cut in while still flat, so a gap
+ * grows with the tile and is as wide from either side of it.
  */
-export function woundSquare({ a, b, round }: Winding, half: number): Outline {
+export function woundTile({ a, b, round, motif }: Wound, kind: number, inward: number): Outline {
   // The step (x, y) as a logarithm: how much further out it is, and how far round.
   const turn = (2 * Math.PI) / (round * round);
-  const log = (x: number, y: number) => point((x * b - y * a) * turn, (x * a + y * b) * turn);
   // Taking off the way the whole tile is turned, which is told where it is placed.
   const level = (x: number, y: number): Point => {
     const scale = 1 / (round * round * turn);
     return point((x * b + y * a) * scale, (y * b - x * a) * scale);
   };
-  const place = (x: number, y: number): Point => {
-    const { x: out, y: angle } = log(x, y);
-    const far = Math.exp(out);
-    return level(far * Math.cos(angle) - 1, far * Math.sin(angle));
+  /** Where a point goes, and a handle that is (dx, dy) from it: a step so small is only turned and scaled. */
+  const place = ({ x, y }: Point): { at: Point; handle: (to: Point) => Point } => {
+    const angle = (x * a + y * b) * turn;
+    const far = Math.exp((x * b - y * a) * turn);
+    const [c, s] = [far * Math.cos(angle), far * Math.sin(angle)];
+    const at = level(c - 1, s);
+    return {
+      at,
+      handle: (to) => {
+        const [dx, dy] = [to.x - x, to.y - y];
+        const [out, about] = [(dx * b - dy * a) * turn, (dx * a + dy * b) * turn];
+        const by = level(c * out - s * about, c * about + s * out);
+        return point(at.x + by.x, at.y + by.y);
+      },
+    };
   };
-  /** Which way, and how fast, the tile's outline goes at (x, y) for a step along the grid. */
-  const pace = (x: number, y: number, dx: number, dy: number): Point => {
-    const [at, by] = [log(x, y), log(dx, dy)];
-    const far = Math.exp(at.x);
-    const [c, s] = [far * Math.cos(at.y), far * Math.sin(at.y)];
-    return level(c * by.x - s * by.y, c * by.y + s * by.x);
+  // A curve is as good as the true one, but where only a few go round. There it is cut up.
+  const pieces = Math.max(1, Math.ceil((16 * motif.longest) / round));
+  const wound = ({ start, segments, holes }: Outline): Outline => {
+    let from = start;
+    return {
+      start: place(start).at,
+      segments: segments.flatMap((segment) => {
+        if (segment.kind !== 'curve') throw new Error('Only curves can be wound.');
+        const cut = halves(from, segment, pieces);
+        from = segment.to;
+        return cut.map(([begin, { c1, c2, to }]): Segment => {
+          const [one, other] = [place(begin), place(to)];
+          return { kind: 'curve', c1: one.handle(c1), c2: other.handle(c2), to: other.at };
+        });
+      }),
+      ...(holes && { holes: holes.map(wound) }),
+    };
   };
-  // One curve to a side is as good as the true one, but where only a few go round.
-  const pieces = Math.max(1, Math.ceil(16 / round));
-  const corners = [
-    [-half, -half],
-    [half, -half],
-    [half, half],
-    [-half, half],
-  ] as const;
-  const segments = corners.flatMap(([x, y], i): Segment[] => {
-    const [nextX, nextY] = corners[(i + 1) % 4]!;
-    const [dx, dy] = [(nextX - x) / pieces, (nextY - y) / pieces];
-    return Array.from({ length: pieces }, (_, k) => {
-      const [fromX, fromY, toX, toY] = [x + dx * k, y + dy * k, x + dx * (k + 1), y + dy * (k + 1)];
-      const [from, to] = [place(fromX, fromY), place(toX, toY)];
-      const [leaving, coming] = [pace(fromX, fromY, dx, dy), pace(toX, toY, dx, dy)];
-      return {
-        kind: 'curve',
-        c1: point(from.x + leaving.x / 3, from.y + leaving.y / 3),
-        c2: point(to.x - coming.x / 3, to.y - coming.y / 3),
-        to,
-      };
-    });
-  });
-  return { start: place(-half, -half), segments };
+  return wound(motif.outline(kind, inward));
+}
+
+type Curve = Segment & { kind: 'curve' };
+
+/** The same curve in so many equal parts, each with where it begins. */
+function halves(from: Point, curve: Curve, parts: number): [Point, Curve][] {
+  const between = (p: Point, q: Point, t: number) => point(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t);
+  const cut: [Point, Curve][] = [];
+  let [start, { c1, c2 }] = [from, curve];
+  for (let left = parts; left > 1; left--) {
+    const t = 1 / left;
+    const [p, q, r] = [between(start, c1, t), between(c1, c2, t), between(c2, curve.to, t)];
+    const [s, u] = [between(p, q, t), between(q, r, t)];
+    const at = between(s, u, t);
+    cut.push([start, { kind: 'curve', c1: p, c2: s, to: at }]);
+    [start, c1, c2] = [at, u, r];
+  }
+  cut.push([start, { kind: 'curve', c1, c2, to: curve.to }]);
+  return cut;
 }
 
 /**
@@ -142,13 +189,13 @@ export function coverWound(
     level,
   }: { across: number; down: number; grown: number; strays: boolean; level: boolean },
 ): { shown: Placed[]; round: Placed[]; stamps: number } {
-  const { a, b, nearest, centre } = wound;
+  const { a, b, nearest, centre, motif } = wound;
+  const kinds = motif.at.length;
   const square = a * a + b * b;
   const rate = (2 * Math.PI) / wound.round;
   const own = (Math.atan2(a, b) * 180) / Math.PI;
-  const outline = woundSquare(wound, 0.5);
-  const ring = [outline.start, ...outline.segments.flatMap((s) => (s.kind === 'curve' ? [s.to, s.c1, s.c2] : [s.to]))];
-  const reach = Math.max(...ring.map(({ x, y }) => Math.hypot(x, y)));
+  const rings = motif.at.map((_, kind) => pointsOf(woundTile(wound, kind, 0)));
+  const reach = Math.max(...rings.flat().map(({ x, y }) => Math.hypot(x, y)));
   const furthest = Math.hypot(Math.max(centre.x, across - centre.x), Math.max(centre.y, down - centre.y));
   // As far out as a tile can be and reach back in, in turns of the sum. Beyond a few tiles further they grow so fast that
   // they would never stop reaching.
@@ -165,7 +212,7 @@ export function coverWound(
   const round: Placed[] = [];
 
   /** Looks at the tile `out` turns of the sum further out than the nearest and `about` of a turn round, at (dx, dy). */
-  const put = (out: number, about: number, dx: number, dy: number) => {
+  const put = (kind: number, out: number, about: number, dx: number, dy: number) => {
     const size = Math.sqrt(dx * dx + dy * dy) * rate;
     const [x, y] = [centre.x + dx, centre.y + dy];
     const most = reach * size * grown;
@@ -177,7 +224,7 @@ export function coverWound(
       const angle = (turn * Math.PI) / 180;
       const [c, s] = [Math.cos(angle) * size * grown, Math.sin(angle) * size * grown];
       let [left, right, up, below] = [Infinity, -Infinity, Infinity, -Infinity];
-      for (const point of ring) {
+      for (const point of rings[kind]!) {
         const [px, py] = [x + point.x * c - point.y * s, y + point.x * s + point.y * c];
         left = Math.min(left, px);
         right = Math.max(right, px);
@@ -190,33 +237,50 @@ export function coverWound(
       }
     }
     // The sliver is for the very smallest, which is just as large as its stamp.
-    const tile = Math.floor((2 * Math.PI * out) / Math.log(LARGER) + sliver);
-    stamps = Math.max(stamps, tile + 1);
-    to.push({ x, y, tile, size, scale: size / sides[tile]!, turn: level ? 0 : turn });
+    const stamp = Math.floor((2 * Math.PI * out) / Math.log(LARGER) + sliver);
+    stamps = Math.max(stamps, stamp + 1);
+    to.push({ x, y, tile: stamp * kinds + kind, size, scale: size / sides[stamp]!, turn: level ? 0 : turn });
   };
 
+  /** How much further round a step across the pattern goes, and how much further out. */
+  const goes = ({ x, y }: Point) => ({ about: (x * a + y * b) / square, out: (x * b - y * a) / square });
+  // Rows go along whichever step goes further round, and forwards.
+  const [u, v] = motif.steps;
+  const [longer, shorter] = Math.abs(goes(u).about) >= Math.abs(goes(v).about) ? [u, v] : [v, u];
+  const step = goes(longer).about < 0 ? point(-longer.x, -longer.y) : longer;
+  const each = goes(step);
+  const next = goes(shorter);
+  const grows = Math.exp(2 * Math.PI * each.out);
+  const [c, s] = [grows * Math.cos(2 * Math.PI * each.about), grows * Math.sin(2 * Math.PI * each.about)];
+
   /**
-   * One row of tiles from (x, y), `stepX` or `stepY` on each time, until once round. A step is the same turn and scaling
-   * wherever it is taken, so the sum itself is only worked out for the first.
+   * One row of tiles, the `index`th, until once round. A step is the same turn and scaling wherever it is taken, so the
+   * sum itself is only worked out for the first.
    */
-  const row = (x: number, y: number, stepX: number, stepY: number) => {
-    let [out, about] = [(x * b - y * a) / square, (x * a + y * b) / square];
-    const [outStep, aboutStep] = [(stepX * b - stepY * a) / square, (stepX * a + stepY * b) / square];
+  const row = (kind: number, index: number) => {
+    const off = motif.at[kind]!;
+    const [x, y] = [shorter.x * index + off.x, shorter.y * index + off.y];
+    const first = Math.ceil(-goes(point(x, y)).about / each.about - sliver);
+    let { about, out } = goes(point(x + step.x * first, y + step.y * first));
     const far = nearest * Math.exp(2 * Math.PI * out);
     let [dx, dy] = [far * Math.cos(2 * Math.PI * about), far * Math.sin(2 * Math.PI * about)];
-    const grows = Math.exp(2 * Math.PI * outStep);
-    const [c, s] = [grows * Math.cos(2 * Math.PI * aboutStep), grows * Math.sin(2 * Math.PI * aboutStep)];
     // The last is held off by a sliver, as it is the first of all come round again.
-    for (; about < 1 - sliver; about += aboutStep, out += outStep) {
-      if (out > -sliver && out <= last) put(out, about, dx, dy);
+    for (; about < 1 - sliver; about += each.about, out += each.out) {
+      if (out > -sliver && out <= last) put(kind, out, about, dx, dy);
       [dx, dy] = [dx * c - dy * s, dx * s + dy * c];
     }
   };
-  // Row by row, the way that has fewer rows.
-  if (a >= b) {
-    for (let y = -Math.ceil(last * a); y <= b; y++) row(Math.ceil((-y * b) / a), y, 1, 0);
-  } else {
-    for (let x = Math.ceil(last * b) + a; x >= 0; x--) row(x, Math.ceil((-x * a) / b), 0, 1);
+  // How much further out each row is than the one before, at the same place round; and the rows that come into the ring
+  // from the nearest to the last, for a tile anywhere in a repeat.
+  const rise = next.out - (next.about * each.out) / each.about;
+  const ends = motif.at.flatMap((off) => {
+    const { about, out } = goes(off);
+    return [0, last].flatMap((to) => [0, 1].map((at) => (to - out - ((at - about) * each.out) / each.about) / rise));
+  });
+  const [low, high] = [Math.floor(Math.min(...ends)), Math.ceil(Math.max(...ends))];
+  // From the outside in.
+  for (let i = 0; i <= high - low; i++) {
+    for (let kind = 0; kind < kinds; kind++) row(kind, rise < 0 ? low + i : high - i);
   }
   return { shown, round, stamps };
 }

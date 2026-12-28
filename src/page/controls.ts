@@ -3,6 +3,7 @@
  * own names and limits, shows the settings in it, and says when one is changed.
  */
 import { BLOCKS } from '../core/blocks';
+import { MOTIFS } from '../core/creatures';
 import { FLOWS } from '../core/flow';
 import { CORNERS } from '../core/hilbert';
 import { swatch } from '../core/mosaic';
@@ -13,11 +14,12 @@ import { SHAPE_IDS, SHAPES } from '../core/shapes';
 import { FALLBACK_TEXT, FONTS } from '../core/words';
 
 type NumberKey = keyof typeof LIMITS;
-type ListKey = 'tabs' | 'block' | 'corners' | 'background' | 'font' | 'direction' | 'scaling' | 'flow';
+type ListKey = 'tabs' | 'block' | 'motif' | 'corners' | 'background' | 'font' | 'direction' | 'scaling' | 'flow';
 
 const LISTS: Record<ListKey, Record<string, string>> = {
   tabs: TABS,
   block: BLOCKS,
+  motif: MOTIFS,
   corners: CORNERS,
   background: BACKGROUNDS,
   direction: DIRECTIONS,

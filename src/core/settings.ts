@@ -3,6 +3,7 @@
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
 import { BLOCKS, type BlockShape } from './blocks';
+import { MOTIFS, type MotifName } from './creatures';
 import { FLOWS, type Flow } from './flow';
 import { CORNERS, type Corners } from './hilbert';
 import type { JitterOptions } from './jitter';
@@ -63,6 +64,7 @@ export const DEFAULTS: Readonly<Settings> = {
   shrink: 0,
   flow: 'none',
   soft: 0,
+  motif: 'square',
   centrex: 50,
   centrey: 50,
   winding: 30,
@@ -130,6 +132,7 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     shrink: number('shrink'),
     flow: choice('flow', Object.keys(FLOWS) as Flow[], DEFAULTS.flow),
     soft: number('soft'),
+    motif: choice('motif', Object.keys(MOTIFS) as MotifName[], DEFAULTS.motif),
     centrex: number('centrex'),
     centrey: number('centrey'),
     winding: number('winding'),
@@ -146,9 +149,9 @@ const QUIET_KEYS: readonly string[] = [
 ];
 
 export function toLink(settings: Settings): string {
-  // To keep the link short, and lose nothing. Softness came after the shapes that have it, so it is no part of what
-  // their links always say.
-  const own: readonly string[] = SHAPES[settings.shape].options.filter((key) => key !== 'soft');
+  // To keep the link short, and lose nothing. Softness and what is wound came after the shapes that have them, so they
+  // are no part of what the links always say.
+  const own: readonly string[] = SHAPES[settings.shape].options.filter((key) => key !== 'soft' && key !== 'motif');
   const told = Object.entries(settings).filter(
     ([key, value]) => !QUIET_KEYS.includes(key) || own.includes(key) || value !== DEFAULTS[key as keyof Settings],
   );

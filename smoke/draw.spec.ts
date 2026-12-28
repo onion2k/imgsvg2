@@ -203,6 +203,22 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
     'a loose spiral',
     { zoom: 1, settings: { shape: 'spiral', flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
   ],
+  ...(['fish', 'birds'] as const).flatMap((motif): [string, Omit<Case, 'renderer'>][] => [
+    [`${motif}, near the centre`, { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, across: 24 } }],
+    [`${motif}, very near`, { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, size: 60, across: 24 } }],
+    // The file's own drawing of twice as many takes the browser half a minute, with no card.
+    [`small ${motif}`, { settings: { shape: 'spiral', motif, across: 50 } }],
+    [`${motif} with no gap`, { zoom: 4, settings: { shape: 'spiral', motif, gap: 0, across: 24 } }],
+    [`${motif} with a wide gap`, { zoom: 1, settings: { shape: 'spiral', motif, gap: 6, across: 24 } }],
+    [
+      `part clear ${motif}`,
+      { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', motif, background: 'none', across: 24 } },
+    ],
+    [
+      `loose ${motif}`,
+      { zoom: 1, settings: { shape: 'spiral', motif, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
+    ],
+  ]),
   ['soft squares, near', { zoom: 4, settings: { shape: 'square', soft: 100, across: 24 } }],
   ['soft stones', { zoom: 1, settings: { shape: 'penrose', soft: 100, across: 24 } }],
   ['soft stones, very near', { zoom: 10, settings: { shape: 'penrose', soft: 100, size: 60, gap: 6, across: 12 } }],
@@ -286,7 +302,7 @@ const BRIGHT = {
 };
 const WIDTHS = [343, 686, 1200];
 
-for (const [shape, soft] of [
+for (const [shape, soft, motif = 'square'] of [
   ['hex', 0],
   ['square', 0],
   ['square', 100],
@@ -297,14 +313,16 @@ for (const [shape, soft] of [
   ['truchet', 0],
   ['blocks', 0],
   ['spiral', 0],
+  ['spiral', 0, 'fish'],
+  ['spiral', 0, 'birds'],
   ['words', 0],
 ] as const) {
   for (const gap of [0, 1]) {
-    test(`${soft ? 'soft ' : ''}${shape} with a gap of ${gap} is as bright at 200 across as the file`, async ({
+    test(`${soft ? 'soft ' : ''}${shape}${motif === 'square' ? '' : ` of ${motif}`} with a gap of ${gap} is as bright at 200 across as the file`, async ({
       page,
     }) => {
       const found = await page.evaluate(([settings, widths]) => window.harness.brightness(settings, widths), [
-        { shape, soft, gap, across: 200, size: 10, variance: 0 },
+        { shape, soft, motif, gap, across: 200, size: 10, variance: 0 },
         WIDTHS,
       ] as const);
       expect(found.widths).toHaveLength(3);
@@ -312,7 +330,7 @@ for (const [shape, soft] of [
       const limit = shape === 'words' ? BRIGHT.words : BRIGHT.webgl;
       for (const { width, file, canvas, webgl } of found.widths) {
         console.log(
-          `bright ${shape} gap ${gap} at ${width}: truth ${found.truth} file ${file} canvas ${canvas} webgl ${webgl}`,
+          `bright ${shape} ${motif} gap ${gap} at ${width}: truth ${found.truth} file ${file} canvas ${canvas} webgl ${webgl}`,
         );
         expect.soft(Math.abs(canvas - file), `canvas at ${width}`).toBeLessThanOrEqual(BRIGHT.canvas);
         expect.soft(Math.abs(webgl - found.truth), `webgl at ${width}`).toBeLessThanOrEqual(limit);
@@ -322,25 +340,29 @@ for (const [shape, soft] of [
 }
 
 // Where the average tile is large enough to be drawn as it is, those about the centre are still a pixel or two.
-for (const [across, scale] of [
+for (const [across, scale, motif = 'square'] of [
   [24, 0.95],
   [24, 1.6],
   [24, 4],
   [100, 1],
   [100, 2],
+  [24, 0.95, 'fish'],
+  [24, 1.6, 'fish'],
+  [100, 1, 'birds'],
+  [24, 4, 'birds'],
 ] as const) {
   for (const gap of [0, 1, 3]) {
-    test(`the centre of a spiral ${across} across with a gap of ${gap} is as bright at ${scale} as the file`, async ({
+    test(`the centre of a spiral of ${motif}, ${across} across, with a gap of ${gap} is as bright at ${scale} as the file`, async ({
       page,
     }) => {
       // Wide enough to be mostly tiles, and not the dot.
       const side = Math.round((across === 24 ? 90 : 160) * scale);
       const found = await page.evaluate(([settings, ...rest]) => window.harness.centre(settings, ...rest), [
-        { across, gap, size: 13, variance: 0 },
+        { across, motif, gap, size: 13, variance: 0 },
         scale,
         side,
       ] as const);
-      console.log(`centre ${across} gap ${gap} at ${scale}: ${JSON.stringify(found)}`);
+      console.log(`centre ${motif} ${across} gap ${gap} at ${scale}: ${JSON.stringify(found)}`);
       expect.soft(Math.abs(found.canvas - found.file), 'canvas').toBeLessThanOrEqual(BRIGHT.canvas);
       expect.soft(Math.abs(found.webgl - found.truth), 'webgl').toBeLessThanOrEqual(BRIGHT.webgl);
     });

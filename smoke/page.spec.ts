@@ -352,6 +352,36 @@ test('Spiral winds the tiles into where its sliders say, and keeps that while ot
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Spiral pattern in grey.');
 });
 
+test('Spiral is of squares, fish or birds, and keeps which while others are chosen', async ({ page, draw }) => {
+  await open(page, draw, 'shape=spiral&across=10');
+  const tile = page.getByRole('radiogroup', { name: 'Tile', exact: true });
+  await expect(tile.getByRole('radio', { name: 'Square' })).toBeChecked();
+  await expect.poll(() => source(page)).toMatch(/scale\(/);
+  expect(page.url()).not.toContain('motif');
+  const files = [await source(page)];
+  for (const [name, id] of [
+    ['Fish', 'fish'],
+    ['Birds', 'birds'],
+  ] as const) {
+    await tile.getByRole('radio', { name }).check();
+    await expect.poll(() => source(page)).not.toBe(files.at(-1));
+    await expect(page).toHaveURL(new RegExp(`motif=${id}`));
+    files.push(await source(page));
+    // Marks are holes, each a path of its own within the tile's.
+    expect(files.at(-1)).toMatch(/d="M[^"M]*ZM[^"M]*ZM/);
+  }
+  await page.locator('input[name=shape][value=square]').check();
+  await expect(tile).toBeHidden();
+  await page.locator('input[name=shape][value=spiral]').check();
+  await expect.poll(() => source(page)).toBe(files.at(-1));
+  await page.reload();
+  await expect(tile.getByRole('radio', { name: 'Birds' })).toBeChecked();
+  await expect.poll(() => source(page)).toBe(files.at(-1));
+  await tile.getByRole('radio', { name: 'Square' }).check();
+  await expect.poll(() => source(page)).toBe(files[0]);
+  await expect(page).not.toHaveURL(/motif/);
+});
+
 test('Softness bends the sides of the shapes that have it, and is kept for the next', async ({ page, draw }) => {
   await open(page, draw, 'shape=square&across=20');
   await expect(page).toHaveURL(/shape=square/);
