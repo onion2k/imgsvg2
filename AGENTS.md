@@ -100,7 +100,11 @@ page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
 
-- Only Chromium is tested. Safari, Firefox and SVG editors are not.
+- The browser tests run in Chromium alone. Firefox 156 and the WebKit of macOS 26.7, which is Safari's, were worked by hand
+  on 2026-12-28: every shape, both renderers, and in Firefox the controls, the download and a pinch. No real phone, iOS
+  or SVG editor has been tried.
+- Playwright's own WebKit shows nothing of a canvas drawn in a worker, not even a plain one, so its pictures of the
+  preview are blank. That is not Safari's doing, nor the page's.
 - Safari before 16.4, and any browser without `OffscreenCanvas` in a worker, is told it cannot draw the preview.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
 - Words are only seen in this machine's fonts.
