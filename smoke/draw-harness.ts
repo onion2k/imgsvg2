@@ -8,6 +8,7 @@ import { DEFAULTS, settle, type Settings } from '../src/core/settings';
 import { planAtlas } from '../src/draw/atlas';
 import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
+import type { Stamp } from '../src/core/stamp';
 import { readyStamp } from '../src/draw/stamp2d';
 import { webglRenderer } from '../src/draw/webgl';
 
@@ -43,8 +44,8 @@ export interface Figures {
   readonly mean: number;
   /**
    * How far out the colour is in the middle of things: the middle value, over the squares of one colour all through in
-   * the file, and not the background's, of how far out each is. Softer edges do not reach there, so a shade a few levels
-   * wrong stands out.
+   * the file, and not the background's, of how far out the four pixels in the middle of each are. Softer edges do not
+   * reach there, so a shade a few levels wrong stands out.
    */
   readonly flat: number;
   /**
@@ -219,12 +220,15 @@ function figures(file: Float32Array, drawn: Float32Array, view: View, scene: Sce
       const first = (top * width + left) * 4;
       let even = true;
       const apart = [0, 0, 0, 0];
+      const middle = [0, 0, 0, 0];
       for (let y = top; y < top + BLOCK; y++) {
         for (let x = left; x < left + BLOCK; x++) {
           const i = (y * width + x) * 4;
           ink += file[i + 3]! + drawn[i + 3]!;
+          const inside = x > left && x < left + BLOCK - 1 && y > top && y < top + BLOCK - 1;
           for (let c = 0; c < 4; c++) {
             apart[c]! += drawn[i + c]! - file[i + c]!;
+            if (inside) middle[c]! += drawn[i + c]! - file[i + c]!;
             even &&= file[i + c] === file[first + c];
           }
         }
@@ -239,7 +243,7 @@ function figures(file: Float32Array, drawn: Float32Array, view: View, scene: Sce
       sum += total / 4;
       squares++;
       const bare = ground.length > 0 && ground.every((value, c) => file[first + c] === value);
-      if (even && !bare) flats.push(out);
+      if (even && !bare) flats.push(Math.max(...middle.map(Math.abs)) / (BLOCK - 2) ** 2);
     }
   }
   flats.sort((a, b) => a - b);
@@ -458,9 +462,20 @@ export const harness = {
     return figures(file, drawn, view, scene);
   },
 
-  /** The darkest red anywhere, of a white picture with no gap drawn at its own size, and how many pixels are not white. */
-  seam(shape: Settings['shape'], renderer: Kind, soft = 0): { darkest: number; bare: number } {
-    const scene = lay({ shape, across: 12, size: 11, gap: 0, variance: 0, soft }, 'white');
+  /**
+   * The darkest red anywhere, of a white picture with no gap drawn at its own size, and how many pixels are not white. A
+   * creature's marks are left out, since the background is meant to show through those.
+   */
+  seam(
+    shape: Settings['shape'],
+    renderer: Kind,
+    soft = 0,
+    creature: Settings['creature'] = 'fish',
+  ): { darkest: number; bare: number } {
+    const laid = lay({ shape, across: 12, size: 11, gap: 0, variance: 0, soft, creature }, 'white');
+    const unmarked = (stamp: Stamp): Stamp =>
+      stamp.kind === 'path' ? { ...stamp, d: stamp.d.slice(0, stamp.d.indexOf('Z') + 1) } : stamp;
+    const scene = shape === 'creatures' ? { ...laid, stamps: laid.stamps.map(unmarked) } : laid;
     const surface = new OffscreenCanvas(1, 1);
     const drawing = make(renderer, surface);
     drawing.show(scene);

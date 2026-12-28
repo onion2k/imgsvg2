@@ -1,12 +1,11 @@
 /**
  * What can be wound into a spiral: a square, or one of the creatures in `drawings.ts`, each a pattern that covers the
- * plane. A creature is cut in for the gap, or out where there is none, in one whole piece.
+ * plane, and the creatures can be laid flat as well. A creature is cut in for the gap, or out where there is none, in one whole piece.
  */
 import { BEETLE, BIRD, CAT, FISH, LIZARD, MANTA, TURTLE, type Creature, type Pair } from './drawings';
 import { point, signedArea, type Outline, type Point, type Segment } from './outline';
 
-export const MOTIFS = {
-  square: 'Square',
+export const CREATURES = {
   fish: 'Fish',
   birds: 'Birds',
   turtles: 'Turtles',
@@ -15,6 +14,9 @@ export const MOTIFS = {
   beetles: 'Beetles',
   cats: 'Cats',
 } as const;
+export type CreatureName = keyof typeof CREATURES;
+
+export const MOTIFS = { square: 'Square', ...CREATURES } as const;
 export type MotifName = keyof typeof MOTIFS;
 
 export interface Motif {
@@ -307,6 +309,22 @@ const changed = ({ start, segments, holes }: Outline, by: number, about = point(
     ...(holes && { holes: holes.map((hole) => changed(hole, by, about)) }),
   };
 };
+
+/** The outline, and its holes, turned about the middle by so many degrees. */
+export function turnedBy({ start, segments, holes }: Outline, degrees: number): Outline {
+  const at = turning(degrees);
+  return {
+    start: at(start),
+    segments: segments.map((s) => (s.kind === 'curve' ? curve(at(s.c1), at(s.c2), at(s.to)) : { ...s, to: at(s.to) })),
+    ...(holes && { holes: holes.map((hole) => turnedBy(hole, degrees)) }),
+  };
+}
+
+export function turning(degrees: number): (p: Point) => Point {
+  const angle = (degrees * Math.PI) / 180;
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return ({ x, y }) => point(x * c - y * s, x * s + y * c);
+}
 
 function creature({ points, corners, steps, turned, limit, about, eyes, strokes }: Creature): Motif {
   const all = points.map((pair) => point(...pair));

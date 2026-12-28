@@ -120,7 +120,7 @@ test('a chosen picture is tiled, in its own colours and proportions, and downloa
 test('every shape can be picked, and a reload keeps what was chosen', async ({ page, draw }) => {
   await open(page, draw);
   const shapes = page.locator('#shapes').getByRole('radio');
-  await expect(shapes).toHaveCount(22);
+  await expect(shapes).toHaveCount(23);
   const seen = new Set<string>();
   for (const label of await page.locator('#shapes label').all()) {
     const name = (await label.evaluate((element) => element.lastChild!.textContent))!.trim();
@@ -128,7 +128,7 @@ test('every shape can be picked, and a reload keeps what was chosen', async ({ p
     await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', `The ${name} pattern in grey.`);
     seen.add(await source(page));
   }
-  expect(seen.size).toBe(22);
+  expect(seen.size).toBe(23);
 
   await page.getByRole('radio', { name: 'Heart' }).check();
   await slider(page, 'Across').fill('30');
@@ -350,6 +350,40 @@ test('Spiral winds the tiles into where its sliders say, and keeps that while ot
   await expect(sliders[1]!).toHaveValue('70');
   await expect.poll(() => source(page)).toBe(files.at(-1));
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Spiral pattern in grey.');
+});
+
+test('Creatures is of seven, and keeps which while others are chosen', async ({ page, draw }) => {
+  await open(page, draw, 'shape=square&across=10');
+  const creature = page.getByRole('combobox', { name: 'Creature', exact: true });
+  await expect(creature).toBeHidden();
+  await page.locator('input[name=shape][value=creatures]').check();
+  await expect(creature).toHaveValue('fish');
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Creatures pattern in grey.');
+  // Marks are holes, each a path of its own within the tile's.
+  const holed = /d="M[^"M]*ZM[^"M]*ZM/;
+  await expect.poll(() => source(page)).toMatch(holed);
+  const files = [await source(page)];
+  const names = ['Fish', 'Birds', 'Turtles', 'Manta rays', 'Lizards', 'Beetles', 'Cats'];
+  await expect(creature.getByRole('option')).toHaveText(names);
+  for (const name of names.slice(1)) {
+    await creature.selectOption({ label: name });
+    await expect.poll(() => source(page)).not.toBe(files.at(-1));
+    files.push(await source(page));
+    expect(files.at(-1)).toMatch(holed);
+    // Every one the same size, unlike the spiral's.
+    expect(files.at(-1)).not.toMatch(/scale\(/);
+  }
+  expect(new Set(files).size).toBe(7);
+  await expect(page).toHaveURL(/creature=cats/);
+  // What the spiral winds is chosen apart from this.
+  await page.locator('input[name=shape][value=spiral]').check();
+  await expect(creature).toBeHidden();
+  await expect(page.getByRole('combobox', { name: 'Tile', exact: true })).toHaveValue('square');
+  await page.locator('input[name=shape][value=creatures]').check();
+  await expect.poll(() => source(page)).toBe(files.at(-1));
+  await page.reload();
+  await expect(creature).toHaveValue('cats');
+  await expect.poll(() => source(page)).toBe(files.at(-1));
 });
 
 test('Spiral is of squares or creatures, and keeps which while others are chosen', async ({ page, draw }) => {

@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
+import { CREATURES, type CreatureName } from '../src/core/creatures';
 import { SHAPE_IDS, SHAPES } from '../src/core/shapes';
 import type { Case, Figures, Kind } from './draw-harness';
 
@@ -37,6 +38,8 @@ test.beforeAll(async () => {
   const [first] = Array.isArray(built) ? built : [built];
   bundle = (first as unknown as { output: [{ code: string }] }).output[0].code;
 });
+
+const CREATURE_NAMES = Object.keys(CREATURES) as CreatureName[];
 
 const problems: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -83,7 +86,7 @@ const CANVAS_LETTERS: Required<Limits> = {
 const WEBGL: Required<Limits> = {
   block: 40, // 35, small letters.
   mean: 3.6, // 3.2, small letters.
-  flat: 2, // 0.94.
+  flat: 2, // 0.5.
   placed: 0.75, // 0.66; a pixel's shift makes it 11 or more.
 };
 /** The cases WebGL is known to draw further from the file, and why. */
@@ -100,6 +103,12 @@ const WEBGL_WORSE: Record<string, Limits> = {
   'turned letters, near': { block: 52 }, // 48.
   'small turned letters': { mean: 4.2 }, // 3.7.
   'turned emoji and a letter': { block: 95, mean: 5.5 }, // 88 and 5.1.
+  // Marks half a pixel wide, which the browser draws too faint and WebGL a little too strong. Against the file drawn
+  // eight times as large and averaged, WebGL is the nearer over the whole picture. Beetles have only two squares of one
+  // colour, both beside a mark, to be told `flat` by.
+  'part clear flat mantas': { block: 46 }, // 42.
+  'part clear flat beetles': { block: 49, flat: 6 }, // 45 and 4.8.
+  'small flat beetles': { flat: 13 }, // 11.5.
 };
 
 function limitsFor(renderer: Kind, name: string): Required<Limits> {
@@ -203,30 +212,44 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
     'a loose spiral',
     { zoom: 1, settings: { shape: 'spiral', flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
   ],
-  ...(['fish', 'birds', 'turtles', 'mantas', 'lizards', 'beetles', 'cats'] as const).flatMap(
-    (motif): [string, Omit<Case, 'renderer'>][] => [
-      [`${motif}, near the centre`, { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, across: 24 } }],
+  ...CREATURE_NAMES.flatMap((creature): [string, Omit<Case, 'renderer'>][] => {
+    const flat = { shape: 'creatures', creature } as const;
+    return [
+      [`flat ${creature}, near`, { zoom: 4, settings: { ...flat, across: 24 } }],
+      [`flat ${creature}, very near`, { zoom: 10, settings: { ...flat, size: 60, across: 12 } }],
+      // Twice as many are half a minute's work for the browser, with no card, as they are in the spiral.
+      [`small flat ${creature}`, { settings: { ...flat, across: 50 } }],
+      [`flat ${creature} with no gap`, { zoom: 4, settings: { ...flat, gap: 0, across: 24 } }],
+      [`flat ${creature} with a wide gap`, { zoom: 1, settings: { ...flat, gap: 6, across: 24 } }],
       [
-        `${motif}, very near`,
-        { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, size: 60, across: 24 } },
-      ],
-      // The file's own drawing of twice as many takes the browser half a minute, with no card.
-      [`small ${motif}`, { settings: { shape: 'spiral', motif, across: 50 } }],
-      [`${motif} with no gap`, { zoom: 4, settings: { shape: 'spiral', motif, gap: 0, across: 24 } }],
-      [`${motif} with a wide gap`, { zoom: 1, settings: { shape: 'spiral', motif, gap: 6, across: 24 } }],
-      [
-        `part clear ${motif}`,
-        { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', motif, background: 'none', across: 24 } },
+        `part clear flat ${creature}`,
+        { picture: 'alpha', zoom: 1, settings: { ...flat, background: 'none', across: 24 } },
       ],
       [
-        `loose ${motif}`,
-        {
-          zoom: 1,
-          settings: { shape: 'spiral', motif, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 },
-        },
+        `loose flat ${creature}`,
+        { zoom: 1, settings: { ...flat, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
       ],
+    ];
+  }),
+  ...CREATURE_NAMES.flatMap((motif): [string, Omit<Case, 'renderer'>][] => [
+    [`${motif}, near the centre`, { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, across: 24 } }],
+    [`${motif}, very near`, { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, size: 60, across: 24 } }],
+    // The file's own drawing of twice as many takes the browser half a minute, with no card.
+    [`small ${motif}`, { settings: { shape: 'spiral', motif, across: 50 } }],
+    [`${motif} with no gap`, { zoom: 4, settings: { shape: 'spiral', motif, gap: 0, across: 24 } }],
+    [`${motif} with a wide gap`, { zoom: 1, settings: { shape: 'spiral', motif, gap: 6, across: 24 } }],
+    [
+      `part clear ${motif}`,
+      { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', motif, background: 'none', across: 24 } },
     ],
-  ),
+    [
+      `loose ${motif}`,
+      {
+        zoom: 1,
+        settings: { shape: 'spiral', motif, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 },
+      },
+    ],
+  ]),
   ['soft squares, near', { zoom: 4, settings: { shape: 'square', soft: 100, across: 24 } }],
   ['soft stones', { zoom: 1, settings: { shape: 'penrose', soft: 100, across: 24 } }],
   ['soft stones, very near', { zoom: 10, settings: { shape: 'penrose', soft: 100, size: 60, gap: 6, across: 12 } }],
@@ -255,6 +278,8 @@ for (const renderer of RENDERERS) {
   // A test to each, since all of them in one take longer than a test is allowed on a busy machine.
   for (const [name, wanted] of EDGES) {
     test(`${renderer} draws ${name} as the file is drawn`, async ({ page }) => {
+      // With no card and much else going on, the browser can be most of a minute over the file of small tiles.
+      test.setTimeout(90_000);
       close(await compare(page, { ...wanted, renderer }), renderer, name);
     });
   }
@@ -268,7 +293,16 @@ for (const renderer of RENDERERS) {
       expect.soft(darkest, shape).toBeGreaterThan(250);
       compared++;
     }
-    expect(compared).toBe(14);
+    expect(compared).toBe(15);
+  });
+
+  test(`${renderer} leaves no background showing between creatures laid flat`, async ({ page }) => {
+    for (const creature of CREATURE_NAMES) {
+      const wanted = ['creatures', renderer, 0, creature] as const;
+      const { darkest } = await page.evaluate((given) => window.harness.seam(...given), wanted);
+      console.log(`${renderer} seam ${creature}: ${darkest}`);
+      expect.soft(darkest, creature).toBeGreaterThan(250);
+    }
   });
 
   test(`${renderer} leaves no background showing between soft tiles that touch`, async ({ page }) => {
@@ -310,7 +344,7 @@ const BRIGHT = {
 };
 const WIDTHS = [343, 686, 1200];
 
-for (const [shape, soft, motif = 'square'] of [
+for (const [shape, soft, which] of [
   ['hex', 0],
   ['square', 0],
   ['square', 100],
@@ -325,14 +359,17 @@ for (const [shape, soft, motif = 'square'] of [
   ['spiral', 0, 'birds'],
   ['spiral', 0, 'turtles'],
   ['spiral', 0, 'lizards'],
+  ['creatures', 0, 'fish'],
+  ['creatures', 0, 'turtles'],
+  ['creatures', 0, 'lizards'],
   ['words', 0],
 ] as const) {
   for (const gap of [0, 1]) {
-    test(`${soft ? 'soft ' : ''}${shape}${motif === 'square' ? '' : ` of ${motif}`} with a gap of ${gap} is as bright at 200 across as the file`, async ({
+    test(`${soft ? 'soft ' : ''}${shape}${which ? ` of ${which}` : ''} with a gap of ${gap} is as bright at 200 across as the file`, async ({
       page,
     }) => {
       const found = await page.evaluate(([settings, widths]) => window.harness.brightness(settings, widths), [
-        { shape, soft, motif, gap, across: 200, size: 10, variance: 0 },
+        { shape, soft, motif: which, creature: which, gap, across: 200, size: 10, variance: 0 },
         WIDTHS,
       ] as const);
       expect(found.widths).toHaveLength(3);
@@ -340,7 +377,7 @@ for (const [shape, soft, motif = 'square'] of [
       const limit = shape === 'words' ? BRIGHT.words : BRIGHT.webgl;
       for (const { width, file, canvas, webgl } of found.widths) {
         console.log(
-          `bright ${shape} ${motif} gap ${gap} at ${width}: truth ${found.truth} file ${file} canvas ${canvas} webgl ${webgl}`,
+          `bright ${shape} ${which ?? ''} gap ${gap} at ${width}: truth ${found.truth} file ${file} canvas ${canvas} webgl ${webgl}`,
         );
         expect.soft(Math.abs(canvas - file), `canvas at ${width}`).toBeLessThanOrEqual(BRIGHT.canvas);
         expect.soft(Math.abs(webgl - found.truth), `webgl at ${width}`).toBeLessThanOrEqual(limit);

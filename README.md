@@ -21,8 +21,8 @@ It is at https://imgsvg.ooer.com, served by Netlify from `main` as `netlify.toml
 ## Shapes
 
 Hexagon, triangle, cross, flower, Cairo pentagon, bricks, fans, square, circle, heart, tapestry, cross stitch, puzzle, words,
-Hilbert, paint: every shape the first version had. And six it did not: Penrose, eightfold, hat, Truchet,
-blocks and spiral.
+Hilbert, paint: every shape the first version had. And seven it did not: Penrose, eightfold, hat, Truchet,
+blocks, spiral and creatures.
 
 A puzzle is always whole, with a flat frame, and has a choice of tabs. Words are set in your own text. The letters in the
 SVG are text in a common fixed-width font, not outlines, so they look a little different on a computer without it.
@@ -40,6 +40,9 @@ gains in detail the edges lose. They would shrink for ever, so at a tenth of the
 In place of squares it can be fish, birds, turtles, manta rays, lizards, beetles or cats. Fish and beetles all go one way. Half of the
 others go the other way, as that is how they fit. Winding sends them round the centre, or into it. They fit together exactly, and their
 eyes and other marks are cut out, so the background shows through. Where a wide gap would cost them a tail or a leg they shrink whole.
+
+Creatures is the same seven laid flat, all of one size. Fish swim to the right and beetles stand upright. Of the others half
+stand upright and half are upside down. Which is shown is chosen apart from what the spiral winds.
 
 Truchet is squares with two lines through each, which join up into a maze of loops, round or slanted. It shares its corners and
 thickness with Hilbert. Its lines never touch, so round ones cover at most some three fifths of the picture.

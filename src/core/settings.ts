@@ -3,7 +3,7 @@
  * so a key given out here is kept. A link is read as if anyone had written it: what is not known is left at its default.
  */
 import { BLOCKS, type BlockShape } from './blocks';
-import { MOTIFS, type MotifName } from './creatures';
+import { CREATURES, MOTIFS, type CreatureName, type MotifName } from './creatures';
 import { FLOWS, type Flow } from './flow';
 import { CORNERS, type Corners } from './hilbert';
 import type { JitterOptions } from './jitter';
@@ -65,6 +65,7 @@ export const DEFAULTS: Readonly<Settings> = {
   flow: 'none',
   soft: 0,
   motif: 'square',
+  creature: 'fish',
   centrex: 50,
   centrey: 50,
   winding: 30,
@@ -133,6 +134,7 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     flow: choice('flow', Object.keys(FLOWS) as Flow[], DEFAULTS.flow),
     soft: number('soft'),
     motif: choice('motif', Object.keys(MOTIFS) as MotifName[], DEFAULTS.motif),
+    creature: choice('creature', Object.keys(CREATURES) as CreatureName[], DEFAULTS.creature),
     centrex: number('centrex'),
     centrey: number('centrey'),
     winding: number('winding'),

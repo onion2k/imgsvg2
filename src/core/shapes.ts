@@ -3,7 +3,7 @@
  * letters are not, and lay themselves out.
  */
 import { blocksOf, SIDES, type Block, type BlockShape, type Looked } from './blocks';
-import { motifOf, type MotifName } from './creatures';
+import { CREATURES, motifOf, turnedBy, turning, type CreatureName, type MotifName } from './creatures';
 import { cornersOf, coverEndless, type Endless } from './endless';
 import { wholeGrid } from './grid';
 import { hat } from './hat';
@@ -43,6 +43,8 @@ export interface ShapeOptions {
   soft: number;
   /** Spiral: what is wound. */
   motif: MotifName;
+  /** Creatures. */
+  creature: CreatureName;
   /** Spiral: where it winds into, as percentages of the picture. */
   centrex: number;
   centrey: number;
@@ -396,7 +398,18 @@ const paint: Shape = {
 };
 
 export type ShapeId =
-  TilingId | 'blocks' | 'spiral' | 'truchet' | 'penrose' | 'octagon' | 'hat' | 'puzzle' | 'words' | 'hilbert' | 'paint';
+  | TilingId
+  | 'blocks'
+  | 'spiral'
+  | 'creatures'
+  | 'truchet'
+  | 'penrose'
+  | 'octagon'
+  | 'hat'
+  | 'puzzle'
+  | 'words'
+  | 'hilbert'
+  | 'paint';
 
 /** The largest part of a small tile's side that it may reach over its neighbour by. */
 const MOST_OVER = 0.25;
@@ -430,6 +443,49 @@ const spiral: Shape = {
   },
 };
 
+/** One of the creatures as a pattern to repeat. They are drawn heading right, as a fish does; the rest stand up. */
+function standing(name: CreatureName): Tiling {
+  const motif = motifOf(name);
+  const angle = name === 'fish' ? 0 : -90;
+  const put = turning(angle);
+  return {
+    name: CREATURES[name],
+    description: '',
+    tessellates: true,
+    steps: [put(motif.steps[0]), put(motif.steps[1])],
+    tiles: motif.at.map((place, kind) => {
+      const { x, y, width, height } = boundsOf(turnedBy(motif.outline(kind, 0), angle), 1);
+      return {
+        at: put(place),
+        box: { left: x, right: x + width, top: y, bottom: y + height },
+        outline: (inward) => turnedBy(motif.outline(kind, inward), angle),
+      };
+    }),
+  };
+}
+
+const stood = Object.fromEntries(
+  Object.keys(CREATURES).map((name) => [name, once(() => standing(name as CreatureName))]),
+) as Record<CreatureName, () => Tiling>;
+
+const creatures: Shape = {
+  name: 'Creatures',
+  description: 'Fish, birds and five more that fit together exactly.',
+  tessellates: true,
+  options: ['creature'],
+  swatch: { finer: 1.5 },
+  layOut: ({ across, down, inward, grown, strays, flowing, pitch, creature }) => {
+    const tiling = stood[creature]();
+    return {
+      // In a flow each lies level, to be turned by the flow alone.
+      stamps: tiling.tiles.map((tile, kind) =>
+        pathStamp(flowing ? motifOf(creature).outline(kind, inward) : tile.outline(inward), pitch),
+      ),
+      placed: cover(tiling, across, down, grown, strays),
+    };
+  },
+};
+
 /** By the id each has in a link. An id that has been given out is kept. */
 export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   ...(Object.fromEntries(TILING_IDS.map((id) => [id, repeated(TILINGS[id])])) as Record<TilingId, Shape>),
@@ -444,5 +500,6 @@ export const SHAPES: Readonly<Record<ShapeId, Shape>> = {
   truchet,
   blocks,
   spiral,
+  creatures,
 };
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];

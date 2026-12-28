@@ -24,6 +24,14 @@ exports[`writes the file it always has: circle 1`] = `
 ]
 `;
 
+exports[`writes the file it always has: creatures 1`] = `
+[
+  "3fa6e018bd1d9efe",
+  "22f24cc3e8d174f7",
+  "6ceae47c29986bc2",
+]
+`;
+
 exports[`writes the file it always has: cross 1`] = `
 [
   "9a68a843a4e50ebd",

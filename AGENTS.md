@@ -24,8 +24,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
     served from `public/`.
   - `blocks.ts`: squares split where the picture differs most from their average, found once for a picture and a detail.
-  - `creatures.ts`: what the spiral winds: a square or a creature, as an outline, its marks and the steps that repeat it, cut in or
-    out for the gap in one whole piece. `drawings.ts`: the creatures themselves, as plain numbers.
+  - `creatures.ts`: what the spiral winds, and Creatures lays flat: a square or a creature, as an outline, its marks and the steps
+    that repeat it, cut in or out for the gap in one whole piece. `drawings.ts`: the creatures themselves, as plain numbers.
   - `spiral.ts`: a repeating pattern wound into a centre by the complex exponential, so that one tile does for all, turned and
     scaled; how many go round for the average tile to have an area of 1; and the dot in the middle.
   - `soft.ts`: straight sides bent into curves that still fit, cut for the gap, and held back where it is too wide for them.
@@ -76,8 +76,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   `fixed` for one that nothing moves or scales. Scaling sorts by the setting's scale alone. `finest` says how small the smallest is, or
   the preview draws small ones too dark.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
-  corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `MOTIFS` too, and to the lists in that
-  test, `smoke/draw.spec.ts` and `smoke/page.spec.ts`. Where shrinking would bring a tail up against a neighbour, say `about` where.
+  corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
+  test, `test/flat.test.ts`, `smoke/draw.spec.ts` and `smoke/page.spec.ts`. Where shrinking would bring a tail up against a
+  neighbour, say `about` where.
+- **A pattern made of what the spiral winds:** `standing` in `shapes.ts` turns a creature into a `Tiling`, for `cover` to lay as any
+  other. A new creature is taken up by itself. `CREATURES` is all there are, and `MOTIFS` those and the square.
 - **A shape that can be softened:** `square`: `softens`, and each tile's `corners`, with any corner of a neighbour that lies along a
   side, as in `bricksTiling`. Add it to the fieldset named Edges, and to the lists in `test/soft.test.ts` and `smoke/page.spec.ts`.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
@@ -118,6 +121,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Creatures:** every gap, as a tail can pinch off at one of them alone; no gap, where neighbours meet in no more than an overlap and
   only marks and shades tell them apart; 4 across, where each is bent half round the centre; marks on a background of their own colour; the
   widest gap, where one that curls round a neighbour could touch it. With no gap, a new tile size cuts some 30 outlines at once.
+- **Creatures laid flat:** each reaches well past its middle, so one that shows by a foot alone must be laid; in a flow they no longer fit.
+  Marks are meant to show the background, so the test for seams leaves them out.
 - **Softness:** 0 must write what was always written; a point at 100%, where sides meet like a needle; the widest gap, and the
   waist of the thin diamond, whose sides can pass each other; tiles that bulge in from outside, which come after the rest so that no
   shade moves. Look at every size and gap after changing how it is held back: what goes wrong is a hair wide, and at a few of them.
