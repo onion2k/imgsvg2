@@ -1213,3 +1213,24 @@ test('an SVG with styles and a picture inside it is read whole, for all that the
   await expect(page.getByText('whole.svg', { exact: true })).toBeVisible();
   await expect.poll(() => painted(page, [[0.25, 0.5], [0.75, 0.5]])).toEqual([[255, 0, 0, 255], [0, 0, 255, 255]]); // prettier-ignore
 });
+
+for (const label of ['Choose a picture', 'Open picture']) {
+  test(`a picture chosen with "${label}" before the page's script has come is used once it has`, async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/assets/index-*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    await page
+      .getByLabel(label)
+      .setInputFiles({ name: 'halves.png', mimeType: 'image/png', buffer: await pictureFile(page) });
+    await expect(page.locator('#shapes input')).toHaveCount(0);
+    release();
+    await expect(page.locator('#picture-name')).toHaveText('halves.png');
+    await expect(page.getByRole('button', { name: 'Download SVG' })).toBeEnabled();
+    // Let go of, as any other is, so that choosing the same file again is still a change.
+    expect(await page.getByLabel('Open picture').inputValue()).toBe('');
+  });
+}

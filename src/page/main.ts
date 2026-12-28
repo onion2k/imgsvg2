@@ -213,13 +213,12 @@ async function use(chosen: File | undefined): Promise<void> {
   }
 }
 
-for (const input of [file, firstFile]) {
-  input.addEventListener('change', () => {
-    void use(input.files?.[0]);
-    // So that choosing the same file again, once it has been edited, is still a change.
-    input.value = '';
-  });
+function take(input: HTMLInputElement): void {
+  void use(input.files?.[0]);
+  // So that choosing the same file again, once it has been edited, is still a change.
+  input.value = '';
 }
+for (const input of [file, firstFile]) input.addEventListener('change', () => take(input));
 find('shuffle', HTMLButtonElement).addEventListener('click', () => {
   change({ seed: (settings.seed % LIMITS.seed.max) + 1 });
 });
@@ -328,3 +327,5 @@ showControls(settings);
 // The settings are shown on the grey picture until there is one of the user's.
 give({ width: grey.width, height: grey.height, data: new Uint8ClampedArray(grey.data) });
 draw();
+// On a slow connection a picture can be chosen before this has come to hear of it.
+for (const input of [file, firstFile]) take(input);
