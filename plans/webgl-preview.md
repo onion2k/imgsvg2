@@ -1,6 +1,6 @@
 # WebGL2 preview
 
-State: built 2026-12-28, not committed.
+State: built 2026-12-28.
 Facts hold on `dcaeba1`.
 
 ## Context
