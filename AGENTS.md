@@ -42,7 +42,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
     it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
     own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
-    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, which is the way to it backwards.
+    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.

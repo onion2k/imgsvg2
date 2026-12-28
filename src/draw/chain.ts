@@ -67,6 +67,8 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
     return both.numbers;
   });
   const { stamps } = scene;
+  /** The first's stamps are numbered as they were, before those that only the others have. */
+  const own = from.stamps.map((_, i) => i);
   const first: Rebuilt = { scene, source: Int32Array.from(from.tiles, (_, i) => i) };
 
   const made = (picture: number, recolour: number): Rebuilt => {
@@ -86,7 +88,9 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
     return { ...scene, tiles: tiles.map((tile) => ({ ...tile, stamp: mine[tile.stamp]! })) };
   };
 
-  const pathTo = (picture: number, paths: readonly Path[]): Path => paths[picture - 1] ?? usual('sweep');
+  /** Home, which has no path of its own, is gone to by that of the last. */
+  const pathTo = (picture: number, paths: readonly Path[]): Path =>
+    paths[(picture || links.length) - 1] ?? usual('sweep');
   const wordOf = (moment: number, paths: readonly Path[], recolour: number): string => {
     const step = stepAt(moment, pictures);
     const versions = [step.from, step.to].map((picture) => (picture ? links[picture - 1]!.version : 0));
@@ -104,7 +108,7 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       if (step?.word !== word) {
         const [one, other] = [made(old, recolour), made(to, recolour)];
         const goes = { scene: other.scene, source: old ? between(one, other) : other.source };
-        const both = { stamps, numbers: numbers[to - 1]! };
+        const both = { stamps, numbers: to ? numbers[to - 1]! : own };
         step = { word, at: moving(leaving(old, recolour), goes, both, pathTo(to, paths), settings.seed) };
       }
       return step.at(part);

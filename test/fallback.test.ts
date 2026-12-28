@@ -576,7 +576,7 @@ describe('several pictures', () => {
     expect(together.engine.svg(9)).toEqual(together.engine.svg(0));
   });
 
-  it('are gone through one after another, and home the way the last one came', () => {
+  it('are gone through one after another, and home with the motion of the last', () => {
     const { r, engine } = holding(PICTURES);
     const scenes = [0, 1, 2, 3].map((moment) => seen({ r, engine }, moment));
     expect(new Set(scenes.map((one) => JSON.stringify(one))).size).toBe(4);
@@ -585,8 +585,8 @@ describe('several pictures', () => {
       for (const scene of scenes) expect(now).not.toBe(JSON.stringify(scene));
     }
     const alone = holding([PICTURES[2]!]);
-    alone.engine.look({ ...at(0.25), paths: [usual('flip')] });
-    expect(seen({ r, engine }, 3.75)).toEqual(all(drawing(alone.r).tiles));
+    alone.engine.look({ ...at(1.25), paths: [usual('flip')] });
+    expect(seen({ r, engine }, 3.25)).toEqual(all(drawing(alone.r).tiles));
     expect(seen({ r, engine }, 4)).toEqual(scenes[0]);
     // The stamps of all of them were made once.
     expect(drawing(r).shows).toBe(2);

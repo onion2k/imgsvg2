@@ -185,12 +185,12 @@ describe('there and back', () => {
     expect(at(second + 20)).toBeGreaterThan(1);
   });
 
-  it('is the same way back as it was there, run backwards', () => {
+  it('goes home as it goes anywhere, from the start of the crossing to its end', () => {
     for (const part of [0.1, 0.25, 0.8]) {
       expect(stepAt(part, 2)).toEqual({ from: 0, to: 1, part });
       const home = stepAt(1 + part, 2);
-      expect([home.from, home.to]).toEqual([0, 1]);
-      expect(home.part).toBeCloseTo(1 - part, 12);
+      expect([home.from, home.to]).toEqual([1, 0]);
+      expect(home.part).toBeCloseTo(part, 12);
     }
   });
 
@@ -224,7 +224,7 @@ describe('there and back', () => {
 });
 
 describe('from picture to picture', () => {
-  it('stands at each in turn, and goes home from the last by the way that came to it', () => {
+  it('stands at each in turn, and goes home from the last', () => {
     const route = by(3);
     expect(lengthOf(route)).toBe(4 * 4800);
     for (let picture = 0; picture < 4; picture++) {
@@ -237,7 +237,7 @@ describe('from picture to picture', () => {
       { from: 2, to: 3, part: 0.25 },
       { from: 2, to: 3, part: 1 },
     ]);
-    expect(stepAt(3.25, 4)).toEqual({ from: 0, to: 3, part: 0.75 });
+    expect(stepAt(3.25, 4)).toEqual({ from: 3, to: 0, part: 0.25 });
     // Past the end, or with pictures taken away since, it is the first again.
     for (const moment of [0, 4, 9]) expect(stepAt(moment, 4)).toEqual({ from: 0, to: 1, part: 0 });
   });

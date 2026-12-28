@@ -66,7 +66,7 @@ export interface Path {
 
 /** The way through several pictures: from the first to each of the others, and home again. */
 export interface Route {
-  /** How the tiles come to each picture after the first. They go home from the last as they came to it, backwards. */
+  /** How the tiles come to each picture after the first. They go home from the last with the motion they came to it with. */
   readonly paths: readonly Path[];
   /** How long they take to cross, and how long each picture stands, in seconds. */
   readonly duration: number;
@@ -219,8 +219,8 @@ export function stepAt(
 ): { readonly from: number; readonly to: number; readonly part: number } {
   if (moment <= 0 || moment >= pictures) return { from: 0, to: 1, part: 0 };
   const last = pictures - 1;
-  // Home is the way there backwards, as though it had gone straight to the last.
-  if (moment > last) return { from: 0, to: last, part: 1 - (moment - last) };
+  // Home is a crossing like any other. Were it the way there run backwards, its wave would go against its direction.
+  if (moment > last) return { from: last, to: 0, part: moment - last };
   const to = Math.ceil(moment);
   return { from: to - 1, to, part: moment - (to - 1) };
 }

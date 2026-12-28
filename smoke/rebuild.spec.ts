@@ -415,11 +415,11 @@ test('a video is saved that a browser plays, with the frames of the preview', as
   await expect(button(page, 'Save video')).toBeEnabled();
   const video = (await readFile(await download.path())).toString('base64');
 
-  // Halfway there is 3 seconds in, and halfway back 7.8.
+  // Halfway there is 3 seconds in, and halfway home 7.8.
   const wanted = await page.evaluate(
     async (average) => {
       const found = [];
-      for (const moment of [0, 0.5, 1, 0.5]) {
+      for (const moment of [0, 0.5, 1, 1.5]) {
         await window.imgsvg.rebuild(moment);
         // As large as the video is.
         found.push(average((await window.imgsvg.pixels(1080 / (20 * 13))).data));
