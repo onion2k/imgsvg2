@@ -37,9 +37,9 @@ Spiral is squares that wind into a centre and shrink as they go, as in Escher's 
 Winding goes from rings, through a spiral, to an even weave. There are about as many tiles as Square would have, so what the centre
 gains in detail the edges lose. They would shrink for ever, so at a tenth of the usual size a plain dot takes over.
 
-In place of squares it can be fish, which all swim one way, or birds, half of which fly the other way. Winding sends them round the
-centre, or into it. They fit together exactly, and their eyes and fins are cut out, so the background shows through. Where a wide gap
-would cost them their tails they shrink whole.
+In place of squares it can be fish, birds, turtles, manta rays, lizards, beetles or cats. Fish and beetles all go one way. Half of the
+others go the other way, as that is how they fit. Winding sends them round the centre, or into it. They fit together exactly, and their
+eyes and other marks are cut out, so the background shows through. Where a wide gap would cost them a tail or a leg they shrink whole.
 
 Truchet is squares with two lines through each, which join up into a maze of loops, round or slanted. It shares its corners and
 thickness with Hilbert. Its lines never touch, so round ones cover at most some three fifths of the picture.

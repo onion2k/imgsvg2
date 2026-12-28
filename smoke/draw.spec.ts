@@ -203,22 +203,30 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
     'a loose spiral',
     { zoom: 1, settings: { shape: 'spiral', flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
   ],
-  ...(['fish', 'birds'] as const).flatMap((motif): [string, Omit<Case, 'renderer'>][] => [
-    [`${motif}, near the centre`, { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, across: 24 } }],
-    [`${motif}, very near`, { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, size: 60, across: 24 } }],
-    // The file's own drawing of twice as many takes the browser half a minute, with no card.
-    [`small ${motif}`, { settings: { shape: 'spiral', motif, across: 50 } }],
-    [`${motif} with no gap`, { zoom: 4, settings: { shape: 'spiral', motif, gap: 0, across: 24 } }],
-    [`${motif} with a wide gap`, { zoom: 1, settings: { shape: 'spiral', motif, gap: 6, across: 24 } }],
-    [
-      `part clear ${motif}`,
-      { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', motif, background: 'none', across: 24 } },
+  ...(['fish', 'birds', 'turtles', 'mantas', 'lizards', 'beetles', 'cats'] as const).flatMap(
+    (motif): [string, Omit<Case, 'renderer'>][] => [
+      [`${motif}, near the centre`, { zoom: 4, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, across: 24 } }],
+      [
+        `${motif}, very near`,
+        { zoom: 10, pan: [0.5, 0.5], settings: { shape: 'spiral', motif, size: 60, across: 24 } },
+      ],
+      // The file's own drawing of twice as many takes the browser half a minute, with no card.
+      [`small ${motif}`, { settings: { shape: 'spiral', motif, across: 50 } }],
+      [`${motif} with no gap`, { zoom: 4, settings: { shape: 'spiral', motif, gap: 0, across: 24 } }],
+      [`${motif} with a wide gap`, { zoom: 1, settings: { shape: 'spiral', motif, gap: 6, across: 24 } }],
+      [
+        `part clear ${motif}`,
+        { picture: 'alpha', zoom: 1, settings: { shape: 'spiral', motif, background: 'none', across: 24 } },
+      ],
+      [
+        `loose ${motif}`,
+        {
+          zoom: 1,
+          settings: { shape: 'spiral', motif, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 },
+        },
+      ],
     ],
-    [
-      `loose ${motif}`,
-      { zoom: 1, settings: { shape: 'spiral', motif, flow: 'waves', scatter: 30, twist: 20, shrink: 30, across: 24 } },
-    ],
-  ]),
+  ),
   ['soft squares, near', { zoom: 4, settings: { shape: 'square', soft: 100, across: 24 } }],
   ['soft stones', { zoom: 1, settings: { shape: 'penrose', soft: 100, across: 24 } }],
   ['soft stones, very near', { zoom: 10, settings: { shape: 'penrose', soft: 100, size: 60, gap: 6, across: 12 } }],
@@ -315,6 +323,8 @@ for (const [shape, soft, motif = 'square'] of [
   ['spiral', 0],
   ['spiral', 0, 'fish'],
   ['spiral', 0, 'birds'],
+  ['spiral', 0, 'turtles'],
+  ['spiral', 0, 'lizards'],
   ['words', 0],
 ] as const) {
   for (const gap of [0, 1]) {
@@ -350,6 +360,11 @@ for (const [across, scale, motif = 'square'] of [
   [24, 1.6, 'fish'],
   [100, 1, 'birds'],
   [24, 4, 'birds'],
+  [24, 0.95, 'turtles'],
+  [24, 1.6, 'mantas'],
+  [100, 1, 'lizards'],
+  [24, 1.6, 'beetles'],
+  [100, 1, 'cats'],
 ] as const) {
   for (const gap of [0, 1, 3]) {
     test(`the centre of a spiral of ${motif}, ${across} across, with a gap of ${gap} is as bright at ${scale} as the file`, async ({

@@ -1,11 +1,20 @@
 /**
- * What can be wound into a spiral: a square, a fish or a bird, each a pattern that covers the plane. The fish and the
- * bird are drawings of our own, bent as little as it took for them to fit: a solver found, for every way round, the
- * nearest outline whose sides come in pairs that match, and these are its points.
+ * What can be wound into a spiral: a square, or one of the creatures in `drawings.ts`, each a pattern that covers the
+ * plane. A creature is cut in for the gap, or out where there is none, in one whole piece.
  */
+import { BEETLE, BIRD, CAT, FISH, LIZARD, MANTA, TURTLE, type Creature, type Pair } from './drawings';
 import { point, signedArea, type Outline, type Point, type Segment } from './outline';
 
-export const MOTIFS = { square: 'Square', fish: 'Fish', birds: 'Birds' } as const;
+export const MOTIFS = {
+  square: 'Square',
+  fish: 'Fish',
+  birds: 'Birds',
+  turtles: 'Turtles',
+  mantas: 'Manta rays',
+  lizards: 'Lizards',
+  beetles: 'Beetles',
+  cats: 'Cats',
+} as const;
 export type MotifName = keyof typeof MOTIFS;
 
 export interface Motif {
@@ -22,117 +31,6 @@ export interface Motif {
   /** One of the tiles, all of curves, cut in by `inward` from every side for the gap, or reaching out where it is less. */
   outline(kind: number, inward: number): Outline;
 }
-
-type Pair = readonly [number, number];
-interface Creature {
-  readonly points: readonly Pair[];
-  /** The points where three tiles meet. The sides between them are what match, so each is a curve of its own. */
-  readonly corners: readonly number[];
-  readonly steps: readonly [Point, Point];
-  /** Where the same creature is, turned half round, if the pattern has it so. */
-  readonly turned?: Point;
-  /** How far in it can be cut before its narrowest part is gone. */
-  readonly limit: number;
-  /** Where each eye is, and how large. */
-  readonly eyes: readonly (readonly [number, number, number])[];
-  /** Strokes, each through three points. */
-  readonly strokes: readonly (readonly [Pair, Pair, Pair])[];
-}
-
-const FISH: Creature = {
-  // prettier-ignore
-  points: [
-    [-0.8935, 0.3452], [-0.8233, 0.3393], [-0.7587, 0.2118], [-0.6453, 0.1341], [-0.5177, 0.1722], [-0.3971, 0.2635],
-    [-0.2651, 0.3383], [-0.1645, 0.4171], [-0.0768, 0.452], [0.0147, 0.4482], [0.1356, 0.4677], [0.2573, 0.486],
-    [0.3976, 0.4365], [0.5368, 0.3597], [0.6352, 0.2122], [0.714, 0.086], [0.7108, -0.0433], [0.636, -0.1722],
-    [0.4949, -0.2414], [0.4072, -0.2762], [0.3065, -0.355], [0.1745, -0.4298], [0.0539, -0.5212], [-0.0737, -0.5593],
-    [-0.187, -0.4816], [-0.2517, -0.354], [-0.3219, -0.3481], [-0.461, -0.2714], [-0.6013, -0.2218], [-0.723, -0.2402],
-    [-0.844, -0.2597], [-0.9354, -0.2559], [-0.7942, -0.1867], [-0.7195, -0.0578], [-0.7163, 0.0715], [-0.795, 0.1977],
-  ],
-  corners: [0, 8, 13, 18, 26, 31],
-  steps: [point(0.5716, -0.6934), point(-0.8587, -0.7079)],
-  limit: 0.06,
-  eyes: [[0.5, -0.07, 0.062]],
-  strokes: [
-    [
-      [0.35, -0.19],
-      [0.265, 0.03],
-      [0.34, 0.3],
-    ],
-    [
-      [0.1, 0.075],
-      [-0.02, 0.105],
-      [-0.09, 0.17],
-    ],
-    [
-      [-0.06, 0.225],
-      [0.01, 0.255],
-      [0.1, 0.25],
-    ],
-    [
-      [-0.05, -0.43],
-      [-0.01, -0.35],
-      [0.01, -0.26],
-    ],
-    [
-      [-0.16, -0.38],
-      [-0.13, -0.31],
-      [-0.12, -0.24],
-    ],
-    [
-      [-0.63, -0.11],
-      [-0.55, -0.08],
-      [-0.46, -0.06],
-    ],
-    [
-      [-0.62, 0.03],
-      [-0.54, 0.03],
-      [-0.45, 0.02],
-    ],
-  ],
-};
-
-const BIRD: Creature = {
-  // prettier-ignore
-  points: [
-    [0.3577, -0.4782], [0.2864, -0.6207], [0.215, -0.7632], [0.058, -0.8188], [-0.0813, -0.8665], [-0.143, -0.7778],
-    [-0.1581, -0.6359], [-0.1916, -0.4882], [-0.2252, -0.3406], [-0.2402, -0.1987], [-0.302, -0.1099], [-0.4412, -0.1576],
-    [-0.5983, -0.2133], [-0.6007, -0.0514], [-0.5948, 0.0964], [-0.595, 0.2246], [-0.4159, 0.2304], [-0.2726, 0.1714],
-    [-0.2137, 0.262], [-0.2032, 0.4044], [-0.1744, 0.553], [-0.1456, 0.7016], [-0.1351, 0.844], [-0.0762, 0.9346],
-    [0.0671, 0.8755], [0.102, 0.7767], [0.2167, 0.6943], [0.2843, 0.5717], [0.3036, 0.4205], [0.3229, 0.2693],
-    [0.3905, 0.1467], [0.5052, 0.0643], [0.5401, -0.0345], [0.3611, -0.0404], [0.3612, -0.1686], [0.3553, -0.3163],
-  ],
-  corners: [0, 2, 12, 16, 24, 32],
-  steps: [point(0.956, -0.2649), point(0.9904, 1.8175)],
-  turned: point(0.6072, 0.8411),
-  limit: 0.045,
-  eyes: [
-    [0.3, 0.01, 0.024],
-    [0.3, 0.095, 0.024],
-  ],
-  strokes: [
-    [
-      [0.17, 0.24],
-      [0.11, 0.44],
-      [0, 0.69],
-    ],
-    [
-      [0.18, -0.15],
-      [0.14, -0.36],
-      [0.02, -0.63],
-    ],
-    [
-      [-0.36, 0.085],
-      [-0.43, 0.095],
-      [-0.51, 0.11],
-    ],
-    [
-      [-0.36, -0.025],
-      [-0.43, -0.04],
-      [-0.51, -0.055],
-    ],
-  ],
-};
 
 /** Half as wide as a stroke is at its middle. It comes to a point at both ends. */
 const STROKE = 0.02;
@@ -220,19 +118,44 @@ function fitted(points: readonly Point[], leaving: Point, coming: Point): Curve[
   return [...fitted(points.slice(0, at + 1), leaving, way), ...fitted(points.slice(at), way, coming)];
 }
 
-/** How far it is from a point to the nearest side of a polygon, or less than `enough` as soon as that is known. */
-function clear(points: readonly Point[], { x, y }: Point, enough: number): boolean {
+/** The least a square of the grid is to a side, in tiles. Smaller, and a side would lie in too many of them. */
+const SQUARE = 0.05;
+
+/**
+ * Whether a point is at least `enough` from every side of a polygon. It is asked of a thousand points, so each side is
+ * first put down in every square of a grid that it could be too near to, and only those of a point's own are looked at.
+ */
+export function clearOf(points: readonly Point[], enough: number): (at: Point) => boolean {
   const least = enough * enough;
-  for (let i = 0; i < points.length; i++) {
-    const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
-    const [dx, dy] = [b.x - a.x, b.y - a.y];
-    const [px, py] = [x - a.x, y - a.y];
-    const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
-    const [offX, offY] = [px - t * dx, py - t * dy];
-    if (offX * offX + offY * offY < least) return false;
-  }
-  return true;
+  const square = Math.max(SQUARE, enough);
+  const place = (v: number) => Math.floor(v / square);
+  const grid = new Map<string, number[]>();
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length]!;
+    for (let x = place(Math.min(a.x, b.x) - enough); x <= place(Math.max(a.x, b.x) + enough); x++) {
+      for (let y = place(Math.min(a.y, b.y) - enough); y <= place(Math.max(a.y, b.y) + enough); y++) {
+        const key = `${x},${y}`;
+        const there = grid.get(key);
+        if (there) there.push(i);
+        else grid.set(key, [i]);
+      }
+    }
+  });
+  return ({ x, y }) => {
+    for (const i of grid.get(`${place(x)},${place(y)}`) ?? []) {
+      const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const [px, py] = [x - a.x, y - a.y];
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+      const [offX, offY] = [px - t * dx, py - t * dy];
+      if (offX * offX + offY * offY < least) return false;
+    }
+    return true;
+  };
 }
+
+/** More than a sum can be out by. */
+const SLIVER = 1e-9;
 
 const crossOf = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
 
@@ -259,10 +182,23 @@ function unhung(points: Point[], sharp: boolean[]): [Point[], boolean[]] {
  * or a loop too small to see in a corner. The crossing becomes a corner.
  */
 function unlooped(points: Point[], sharp: boolean[]): [Point[], boolean[]] {
+  // The box about each side. Nearly every two lie apart, which is told far sooner than where their lines would cross.
+  const boxes = points.map((p, i) => {
+    const q = points[(i + 1) % points.length]!;
+    return [
+      Math.min(p.x, q.x) - SLIVER,
+      Math.max(p.x, q.x) + SLIVER,
+      Math.min(p.y, q.y) - SLIVER,
+      Math.max(p.y, q.y) + SLIVER,
+    ] as const;
+  });
   for (let i = 0; i < points.length; i++) {
+    const [left, right, top, bottom] = boxes[i]!;
     const a = points[i]!;
     const ab = minus(points[(i + 1) % points.length]!, a);
     for (let j = i + 2; j < points.length - (i === 0 ? 1 : 0); j++) {
+      const box = boxes[j]!;
+      if (box[0] > right || box[1] < left || box[2] > bottom || box[3] < top) continue;
       const c = points[j]!;
       const cd = minus(points[(j + 1) % points.length]!, c);
       const under = crossOf(ab, cd);
@@ -287,7 +223,7 @@ function unlooped(points: Point[], sharp: boolean[]): [Point[], boolean[]] {
  */
 function moved(points: readonly Point[], inward: number): Outline {
   // The points run anticlockwise on screen, so the inside is to the left.
-  const enough = Math.abs(inward) * 0.995;
+  const clear = clearOf(points, Math.abs(inward) * 0.995);
   let kept: Point[] = [];
   let sharp: boolean[] = [];
   let missed = false;
@@ -304,7 +240,7 @@ function moved(points: readonly Point[], inward: number): Outline {
       const [c, s] = [Math.cos(angle), Math.sin(angle)];
       const way = point(one.x * c - one.y * s, one.x * s + one.y * c);
       const at = point(p.x + way.y * reach, p.y - way.x * reach);
-      if (!clear(points, at, enough)) {
+      if (!clear(at)) {
         missed = true;
         continue;
       }
@@ -362,16 +298,17 @@ function stroke([from, middle, to]: readonly [Pair, Pair, Pair]): Outline {
   return { start: a, segments: [...through([a, left!, c]), ...through([c, right!, a])] };
 }
 
-const changed = ({ start, segments, holes }: Outline, by: number): Outline => {
-  const at = ({ x, y }: Point) => point(x * by, y * by);
+/** The outline, so many times the size about a place, or turned half round it where that is less than nought. */
+const changed = ({ start, segments, holes }: Outline, by: number, about = point(0, 0)): Outline => {
+  const at = ({ x, y }: Point) => point(about.x * (1 - by) + x * by, about.y * (1 - by) + y * by);
   return {
     start: at(start),
     segments: segments.map((s) => (s.kind === 'curve' ? curve(at(s.c1), at(s.c2), at(s.to)) : { ...s, to: at(s.to) })),
-    ...(holes && { holes: holes.map((hole) => changed(hole, by)) }),
+    ...(holes && { holes: holes.map((hole) => changed(hole, by, about)) }),
   };
 };
 
-function creature({ points, corners, steps, turned, limit, eyes, strokes }: Creature): Motif {
+function creature({ points, corners, steps, turned, limit, about, eyes, strokes }: Creature): Motif {
   const all = points.map((pair) => point(...pair));
   const sides = corners.map((from, i) => {
     const to = corners[i + 1] ?? corners[0]! + all.length;
@@ -393,7 +330,11 @@ function creature({ points, corners, steps, turned, limit, eyes, strokes }: Crea
     if (found) return found;
     const cut = Math.min(inward, limit);
     // Past what its tail can bear the whole creature shrinks, by as much as a square does.
-    const made = changed({ ...(cut === 0 ? whole : moved(fine, cut)), holes }, 1 - 2 * Math.max(0, inward - limit));
+    const made = changed(
+      { ...(cut === 0 ? whole : moved(fine, cut)), holes },
+      1 - 2 * Math.max(0, inward - limit),
+      about,
+    );
     if (known.size > 60) known.clear();
     known.set(inward, made);
     return made;
@@ -421,5 +362,14 @@ const square: Motif = {
   },
 };
 
-const ALL: Record<MotifName, Motif> = { square, fish: creature(FISH), birds: creature(BIRD) };
+const ALL: Record<MotifName, Motif> = {
+  square,
+  fish: creature(FISH),
+  birds: creature(BIRD),
+  turtles: creature(TURTLE),
+  mantas: creature(MANTA),
+  lizards: creature(LIZARD),
+  beetles: creature(BEETLE),
+  cats: creature(CAT),
+};
 export const motifOf = (name: MotifName): Motif => ALL[name];

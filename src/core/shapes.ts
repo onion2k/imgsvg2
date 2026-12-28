@@ -403,7 +403,7 @@ const MOST_OVER = 0.25;
 
 const spiral: Shape = {
   name: 'Spiral',
-  description: 'Squares, fish or birds that wind into a centre and shrink as they go.',
+  description: 'Squares or creatures that wind into a centre and shrink as they go.',
   tessellates: true,
   options: ['motif', 'centrex', 'centrey', 'winding'],
   swatch: { finer: 3 },
