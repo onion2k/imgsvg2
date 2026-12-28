@@ -2,7 +2,7 @@
  * What passes between the page and the worker that draws for it, said once for both. Every request that is numbered is
  * answered once, under its number.
  */
-import type { MovementId } from '../core/movement';
+import type { Motion } from '../core/movement';
 import type { Settings } from '../core/settings';
 import type { Bitmap, Film, Kind, Look, Written } from '../draw/engine';
 
@@ -35,7 +35,7 @@ export type ToWorker =
   /** The picture to make from the first one's tiles, or none. */
   | { type: 'second'; picture: Picture | undefined }
   /** Asked apart from the rest, as it takes seconds, and answered with `filmed` or `unfilmed`. */
-  | { type: 'film'; movement: MovementId; recolour: number }
+  | { type: 'film'; motion: Motion; recolour: number }
   /** Calls the film off. */
   | { type: 'cut' }
   | Request;

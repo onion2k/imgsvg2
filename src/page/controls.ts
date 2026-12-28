@@ -17,6 +17,8 @@ type NumberKey = keyof typeof LIMITS;
 interface Limits {
   readonly min: number;
   readonly max: number;
+  /** From one value to the next, which is 1 unless it says. */
+  readonly step?: number;
 }
 type ListKey =
   'tabs' | 'block' | 'motif' | 'creature' | 'corners' | 'background' | 'font' | 'direction' | 'scaling' | 'flow';
@@ -73,10 +75,11 @@ function numberBox(box: HTMLInputElement, typed: (value: string) => void) {
   });
   // Enter, or leaving it, shows what the number was settled to.
   for (const end of ['change', 'blur']) box.addEventListener(end, () => (box.value = shown));
-  return (value: number, { min, max }: Limits) => {
+  return (value: number, { min, max, step = 1 }: Limits) => {
     shown = String(value);
     box.min = String(min);
     box.max = String(max);
+    box.step = String(step);
     if (document.activeElement !== box) box.value = shown;
   };
 }
@@ -95,9 +98,10 @@ export function numberControl(
   slider.addEventListener('input', () => changed(slider.value));
   place.append(make('label', { htmlFor: id }, name), slider, make('span', { className: 'field' }, box, unit));
   return (value, limits) => {
-    const { min, max } = limits;
+    const { min, max, step = 1 } = limits;
     slider.min = String(min);
     slider.max = String(max);
+    slider.step = String(step);
     slider.value = String(value);
     slider.style.setProperty('--at', `${max > min ? ((value - min) / (max - min)) * 100 : 0}%`);
     slider.ariaValueText = `${value} ${unit}`.trim();

@@ -50,6 +50,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `pair.ts`: two pictures under the same settings, for the engine: the match so far, and what to draw at a moment. A renderer is
     shown the stamps of both once, and then only told where the tiles are, by `move`.
   - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
+  - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
     large and averages them down, or the whole mosaic comes out too dark or too light.
   - `canvas.ts`: the same in 2D, where there is no WebGL2 worth having.
@@ -85,7 +86,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape whose tiles are one tile at many sizes:** `spiral`: each place says its `scale`, over that of its stamp, its `size`, and
   `fixed` for one that nothing moves or scales. Scaling sorts by the setting's scale alone. `finest` says how small the smallest is, or
   the preview draws small ones too dark.
-- **A movement:** `sweep` in `movement.ts`: when each tile leaves, how long it takes and how far its path bends. It must be there by 1.
+- **A movement:** `swirl` in `movement.ts`: `MOVEMENTS`, `WAYS` for its directions and `SUITS` for what it starts with. Its order runs from 0
+  to 1, and a tile must be there by 1. One in which tiles stay put is `flipping`. The controls and the video take it up by themselves.
+- **Something else to say of a motion:** `spin`: `Motion`, `MOTION_LIMITS`, and `pathOf` if it changes the paths, or they are not made again.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
   test, `test/flat.test.ts`, `smoke/draw.spec.ts` and `smoke/page.spec.ts`. Where shrinking would bring a tail up against a
@@ -145,6 +148,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   a second picture of other proportions, or a sliver; either part clear, or all of it, where there are too few tiles or too many;
   shapes whose stamps suit the picture (`suited`), whose tiles change outline halfway; tiles that start outside the picture, which must
   still arrive in time; a change while the match, the movement or the video is under way; Background at None, which is black in a video.
+- **Motion:** no pause at all; a tenth of a second to cross; all at once; each direction with tiles that start outside; a change in a pause, in the
+  crossing and on the way back; a tile nearly edge on, letters among them; Blocks and Spiral, whose tiles do not pair up in a flip; the dot, which never turns.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.

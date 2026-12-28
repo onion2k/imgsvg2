@@ -2,10 +2,13 @@
  * Draws a scene with the 2D canvas, the way the browser itself draws the SVG: every tile is filled from its outline
  * afresh at each view, so it is sharp at any zoom. It is what is used where WebGL2 is not to be had.
  */
-import type { Scene } from '../core/mosaic';
+import { narrowing, type Scene } from '../core/mosaic';
 import { tidy } from '../core/outline';
 import { edgesOf, fitSurface, inSight, solidAlpha, type Renderer, type Surface, type View } from './renderer';
 import { readyStamp, type ReadyStamp } from './stamp2d';
+
+/** What a tile that lies flat is put through, which is nothing. */
+const FLAT = [1, 0, 0, 1] as const;
 
 export function canvasRenderer(surface: Surface): Renderer {
   // Either kind of canvas gives the same context, which the types of the two together do not say.
@@ -59,11 +62,13 @@ export function canvasRenderer(surface: Surface): Renderer {
         const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180;
         const size = Number(tidy(tile.scale)) * view.scale;
         const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size];
+        // Turned first, and then narrowed the way it is turning over.
+        const [a, b, c, d] = tile.tip ? narrowing(tile.tip) : FLAT;
         context.setTransform(
-          cos,
-          sin,
-          -sin,
-          cos,
+          a * cos + c * sin,
+          b * cos + d * sin,
+          c * cos - a * sin,
+          d * cos - b * sin,
           places[i * 2]! * view.scale + view.x,
           places[i * 2 + 1]! * view.scale + view.y,
         );

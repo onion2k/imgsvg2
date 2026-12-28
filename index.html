@@ -205,10 +205,6 @@
                 <label><input type="radio" name="show" value="rebuilt" />Rebuilt</label>
               </div>
             </div>
-            <div class="row">
-              <label for="movement">Movement</label>
-              <select id="movement"></select>
-            </div>
             <div id="recolour-place" data-unit="%">Recolour</div>
             <div class="buttons">
               <button id="play" type="button"><span>Play</span></button>
@@ -217,7 +213,28 @@
                 <span>Save video</span>
               </button>
             </div>
+            <p id="film-length" class="hint"></p>
             <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
+            <div id="motion" role="group" aria-labelledby="motion-name">
+              <p id="motion-name" class="part">Motion</p>
+              <div class="row">
+                <label for="movement">Movement</label>
+                <select id="movement"></select>
+              </div>
+              <div class="row">
+                <label for="way">Direction</label>
+                <select id="way"></select>
+              </div>
+              <p id="scatter-hint" class="hint" hidden>Scatter goes all over, so it has no direction.</p>
+              <div id="duration-place" data-unit="s">Duration</div>
+              <div id="pause-place" data-unit="s">Pause</div>
+              <div id="spread-place" data-unit="%">Spread</div>
+              <div id="curve-place" data-unit="%">Curve</div>
+              <p id="flip-hint" class="hint" hidden>
+                Tiles that flip stay where they are, so their paths have no curve.
+              </p>
+              <div id="spin-place" data-unit="turns">Spin</div>
+            </div>
           </div>
           <p id="rebuild-word" class="hint" aria-live="polite"></p>
         </fieldset>

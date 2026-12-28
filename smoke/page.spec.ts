@@ -253,7 +253,7 @@ test('Hilbert and paint each show and use their own options', async ({ page, dra
   await expect(page).toHaveURL(/corners=square&thickness=30/);
   await changes(() => page.getByRole('radio', { name: 'Paint' }).check());
   await expect(slider(page, 'Thickness')).toBeHidden();
-  await changes(() => page.getByLabel('Direction').selectOption('random'));
+  await changes(() => page.getByRole('combobox', { name: 'Direction' }).selectOption('random'));
   await changes(() => slider(page, 'Stroke').fill('8'));
   await expect(page).toHaveURL(/direction=random&stroke=8/);
 });

@@ -9,7 +9,7 @@
  */
 import { sampler, type Pixels, type Sampler } from '../core/image';
 import { layMosaic, writeSvg, type Scene } from '../core/mosaic';
-import type { MovementId } from '../core/movement';
+import { pathOf, usual, type Motion } from '../core/movement';
 import { croppedLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 import { canvasRenderer } from './canvas';
@@ -25,7 +25,7 @@ export interface Look extends View {
   /** From 0, the first picture, which it is where this is left out, to 1, the second made from its tiles. */
   readonly moment?: number;
   /** How the tiles get from the one to the other. */
-  readonly movement?: MovementId;
+  readonly motion?: Motion;
   /** How far the tiles go towards the second picture's colours, from 0, where they keep their own, to 1. */
   readonly recolour?: number;
 }
@@ -90,11 +90,7 @@ export interface Engine {
    * A video of the tiles going there and back, of the pictures and settings as they are now, whatever they become
    * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
    */
-  film(
-    how: Pick<Look, 'movement' | 'recolour'>,
-    progress: (part: number) => void,
-    stopped: () => boolean,
-  ): Promise<Film>;
+  film(how: Pick<Look, 'motion' | 'recolour'>, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Bitmap;
 }
@@ -176,15 +172,15 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
     const { laid } = present();
-    const { movement = 'sweep', recolour = 0 } = look;
+    const { motion = usual('sweep'), recolour = 0 } = look;
     const moment = other ? (look.moment ?? 0) : 0;
     // One that has the stamps of both keeps them for the first picture too, as it comes round again and again.
     const both = moment > 0 || (pair && had?.scene === pair.scene) ? pairNow() : undefined;
     const now = both?.scene ?? laid;
-    const at = both ? `${moment} ${movement} ${recolour} ${both.version}` : '';
+    const at = both ? `${moment} ${pathOf(motion)} ${recolour} ${both.version}` : '';
     const fresh = had?.scene !== now;
     if (fresh) to.show(now);
-    if (both && (fresh || had.at !== at)) to.move(both.at(moment, movement, recolour));
+    if (both && (fresh || had.at !== at)) to.move(both.at(moment, motion, recolour));
     to.look(look);
     return { scene: now, at };
   };
@@ -346,7 +342,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       written.rebuilt = { recolour, file };
       return file;
     },
-    async film({ movement = 'sweep', recolour }, progress, stopped) {
+    async film({ motion = usual('sweep'), recolour }, progress, stopped) {
       const { settings } = present();
       if (!other) throw new Error('There is no second picture to film.');
       const both = pairNow();
@@ -362,11 +358,11 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         by.show(both.scene);
         const draw = (moment: number) => {
           if (lost) throw new LostContext();
-          by.move(both.at(moment, movement, recolour));
+          by.move(both.at(moment, motion, recolour));
           by.look(seen);
           return surface;
         };
-        return { bytes: await makeFilm({ view: seen, draw, progress, stopped }), shape: settings.shape };
+        return { bytes: await makeFilm({ view: seen, motion, draw, progress, stopped }), shape: settings.shape };
       } finally {
         discard(by);
         // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.

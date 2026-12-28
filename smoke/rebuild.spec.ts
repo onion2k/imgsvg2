@@ -200,6 +200,101 @@ test('the tiles are recoloured as far as is asked, in the drawing and the file, 
   expect(await source(page)).toBe(first);
 });
 
+test('the motion is told how to go, by the keyboard too', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const motion = group(page).getByRole('group', { name: 'Motion' });
+  const menu = (name: string) => motion.getByRole('combobox', { name, exact: true });
+  const slider = (name: string) => motion.getByRole('slider', { name, exact: true });
+  const at = (moment: number) =>
+    page.evaluate(async (when) => {
+      await window.imgsvg.rebuild(when);
+      return (await window.imgsvg.pixels(0.5)).data.join();
+    }, moment);
+  const values = () => Promise.all(['Duration', 'Pause', 'Spread', 'Curve', 'Spin'].map((name) => slider(name).inputValue())); // prettier-ignore
+  await expect(menu('Movement')).toHaveValue('sweep');
+  await expect(menu('Direction')).toHaveValue('left');
+  expect(await values()).toEqual(['3.6', '1.2', '32', '8', '0']);
+  const [first, plain, last] = [await at(0), await at(0.4), await at(1)];
+
+  // Each changes the way there, and none the ends.
+  const seen = new Set([plain]);
+  await menu('Direction').selectOption('From the bottom right');
+  seen.add(await at(0.4));
+  await slider('Spread').press('End');
+  seen.add(await at(0.4));
+  await slider('Curve').press('End');
+  seen.add(await at(0.4));
+  await slider('Spin').press('ArrowRight');
+  seen.add(await at(0.4));
+  expect(seen.size).toBe(5);
+  expect([await at(0), await at(1)]).toEqual([first, last]);
+
+  // Another movement brings its own, and keeps what is not its own.
+  await motion.getByLabel('Duration, as a number').fill('2.5');
+  await menu('Movement').selectOption('Swirl');
+  await expect(menu('Direction')).toHaveValue('out');
+  expect(await values()).toEqual(['2.5', '1.2', '43', '45', '1']);
+  await menu('Movement').selectOption('Scatter');
+  await expect(menu('Direction')).toBeDisabled();
+  await expect(page.locator('#scatter-hint')).toBeVisible();
+  await menu('Movement').selectOption('Flip');
+  await expect(menu('Direction')).toBeEnabled();
+  await expect(slider('Curve')).toBeDisabled();
+  await expect(page.locator('#flip-hint')).toBeVisible();
+  seen.add(await at(0.4));
+  expect(seen.size).toBe(6);
+  expect([await at(0), await at(1)]).toEqual([first, last]);
+
+  // Numbers are held to their limits and to tenths.
+  await expect(page.locator('#film-length')).toHaveText('The video is 7.4 seconds long.');
+  const pause = motion.getByLabel('Pause, as a number');
+  await pause.fill('0.349');
+  await pause.press('Enter');
+  await expect(pause).toHaveValue('0.3');
+  await pause.fill('99');
+  await pause.press('Enter');
+  await expect(pause).toHaveValue('5');
+  await expect(slider('Pause')).toHaveValue('5');
+  await expect(page.locator('#film-length')).toHaveText('The video is 15 seconds long.');
+});
+
+test('a change to the motion while it plays lets it go on from where it is', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const look = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+  const ends = [await look()];
+  await group(page).getByRole('radio', { name: 'First' }).check();
+  await drawn(page);
+  ends.push(await look());
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await group(page).getByLabel('Duration, as a number').fill('10');
+  await button(page, 'Play').click();
+  await expect.poll(async () => ends.includes(await look())).toBe(false);
+  for (const name of ['Duration', 'Pause', 'Spread', 'Curve', 'Spin']) {
+    await group(page).getByRole('slider', { name, exact: true }).press('ArrowRight');
+    // It is on its way still, and neither back at an end nor stopped.
+    expect(ends).not.toContain(await look());
+    await expect(button(page, 'Stop')).toBeVisible();
+  }
+  const seen = await look();
+  await expect.poll(look).not.toBe(seen);
+  await button(page, 'Stop').click();
+});
+
+test('a video is as long as the motion', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0&shape=square');
+  await chooseSecond(page);
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await group(page).getByRole('combobox', { name: 'Movement' }).selectOption('Flip');
+  const downloading = page.waitForEvent('download', { timeout: 30_000 });
+  await button(page, 'Save video').click();
+  const bytes = await readFile(await (await downloading).path());
+  // How many frames there are is said in the table of their sizes, after its name, its version and one size for all.
+  expect(bytes.readUInt32BE(bytes.indexOf('stsz') + 12)).toBe(60);
+});
+
 test('recolouring what moves lets it go on, and calls off a video', async ({ page, draw }) => {
   await open(page, draw);
   await chooseSecond(page);

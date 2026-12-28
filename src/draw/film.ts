@@ -2,7 +2,7 @@
  * The movement as a video: each frame is drawn on a canvas of its own by the renderer the preview has, and encoded by
  * the browser. It gives way after every frame, so that the preview is still drawn and it can be called off.
  */
-import { LASTS, momentAt } from '../core/movement';
+import { lengthOf, momentAt, type Motion } from '../core/movement';
 import { writeMp4, type Sample } from '../core/mp4';
 import type { Surface, View } from './renderer';
 
@@ -12,7 +12,7 @@ export class CannotFilm extends Error {}
 export class FilmStopped extends Error {}
 
 export const RATE = 30;
-export const FRAMES = Math.round((LASTS / 1000) * RATE);
+export const framesOf = (motion: Motion): number => Math.round((lengthOf(motion) / 1000) * RATE);
 
 const LONGEST = 1080;
 /** An encoder takes nothing smaller. */
@@ -69,11 +69,13 @@ async function chooseCodec(size: { width: number; height: number }): Promise<Vid
 
 export async function makeFilm({
   view,
+  motion,
   draw,
   progress,
   stopped,
 }: {
   readonly view: View;
+  readonly motion: Motion;
   /** Draws a moment, and gives what it is drawn on. */
   readonly draw: (moment: number) => Surface;
   /** How much of it is made, from 0 to 1. */
@@ -81,6 +83,7 @@ export async function makeFilm({
   readonly stopped: () => boolean;
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { width, height } = view;
+  const frames = framesOf(motion);
   const config = await chooseCodec({ width, height });
   // A video has nothing clear in it, so whatever is clear is laid on black.
   const canvas = new OffscreenCanvas(width, height);
@@ -110,15 +113,15 @@ export async function makeFilm({
   };
   try {
     encoder.configure(config);
-    for (let i = 0; i < FRAMES; i++) {
+    for (let i = 0; i < frames; i++) {
       context.fillStyle = '#000000';
       context.fillRect(0, 0, width, height);
-      context.drawImage(draw(momentAt((i * 1000) / RATE)), 0, 0);
+      context.drawImage(draw(momentAt((i * 1000) / RATE, motion)), 0, 0);
       const timing = { timestamp: Math.round((i * 1e6) / RATE), duration: Math.round(1e6 / RATE) };
       const frame = new VideoFrame(canvas, timing);
       encoder.encode(frame, { keyFrame: i % STARTS === 0 });
       frame.close();
-      progress((i + 1) / FRAMES);
+      progress((i + 1) / frames);
       do {
         await pause();
         check();
@@ -129,6 +132,6 @@ export async function makeFilm({
   } finally {
     if (encoder.state !== 'closed') encoder.close();
   }
-  if (!description || samples.length !== FRAMES) throw new Error('The encoder left some of the video out.');
+  if (!description || samples.length !== frames) throw new Error('The encoder left some of the video out.');
   return writeMp4({ width, height, rate: RATE, samples, description });
 }

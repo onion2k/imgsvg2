@@ -332,8 +332,18 @@ input[type='range']:disabled {
   flex: 1;
 }
 
-#rebuild-options > * {
+#rebuild-options > *,
+#motion > * {
   margin-top: 8px;
+}
+
+#rebuild-options > #motion {
+  margin-top: 16px;
+}
+
+/* The name of a part within a group. */
+.part {
+  font-weight: 600;
 }
 
 /* One of a few: every answer on show. */

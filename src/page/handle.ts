@@ -3,7 +3,7 @@
  * own file so that it can be tested with no worker, and so that each request can be seen to be answered once.
  */
 import { createEngine, type Engine, type Hooks } from '../draw/engine';
-import type { MovementId } from '../core/movement';
+import type { Motion } from '../core/movement';
 import { CannotFilm, FilmStopped } from '../draw/film';
 import type { FromWorker, ToWorker } from './messages';
 
@@ -18,7 +18,7 @@ export function createHandler(
   /** Goes up with each film, and as one is called off: only the newest goes on. */
   let films = 0;
 
-  const film = async (from: Engine, how: { movement: MovementId; recolour: number }) => {
+  const film = async (from: Engine, how: { motion: Motion; recolour: number }) => {
     const mine = ++films;
     try {
       const told = (part: number) => post({ type: 'filming', part });

@@ -33,8 +33,8 @@ export interface WebglOptions {
 /** The largest atlas asked for, on a card that would take larger: past this it is slow to draw and to send. */
 const LARGEST = 4096;
 
-/** Numbers to each instance: x, y, turn, scale, stamp as floats, then colour and alpha as four bytes. */
-const FLOATS = 6;
+/** Numbers to each instance: x, y, turn, scale, stamp as floats, then colour and alpha as four bytes, then its tip. */
+const FLOATS = 8;
 
 /** Texels to each stamp in the table of stamps: its box, its place in the atlas, and what kind it is. */
 const TEXELS = 3;
@@ -45,6 +45,7 @@ layout(location=1) in vec2 at;
 layout(location=2) in vec2 turnScale;
 layout(location=3) in float stamp;
 layout(location=4) in vec4 colour;
+layout(location=5) in vec2 tip;
 uniform vec3 view;
 uniform vec2 size;
 uniform float times;
@@ -62,12 +63,14 @@ void main() {
   if (kind.y > 0.5) box += vec4(-1.0, -1.0, 2.0, 2.0) / view.x;
   vec2 p = (box.xy + corner * box.zw) * turnScale.y;
   float c = cos(turnScale.x), n = sin(turnScale.x);
-  vec2 q = (vec2(c * p.x - n * p.y, n * p.x + c * p.y) + at) * view.x + view.yz;
+  vec2 r = vec2(c * p.x - n * p.y, n * p.x + c * p.y);
+  // One that is turning over is narrowed along its tip.
+  vec2 q = (r - tip * dot(tip, r) + at) * view.x + view.yz;
   // The file's letters stand on whole pixels of the canvas, of which "times" of these make one, so they are moved to
   // stand on the same ones. A turned letter stands where it falls. One turned by less than the file writes, which is a
-  // tenth of a degree, is upright there.
-  if (what.z > 0.5 && abs(turnScale.x) < radians(0.05)) {
-    float base = at.y * view.x + view.z + ceil(what.w * turnScale.y * view.x / times * 64.0) / 64.0 * times;
+  // tenth of a degree, is upright there, and so is one that is turning over straight up or across.
+  if (what.z > 0.5 && abs(turnScale.x) < radians(0.05) && abs(tip.x * tip.y) < 1e-4) {
+    float base = at.y * view.x + view.z + ceil(what.w * turnScale.y * (1.0 - tip.y * tip.y) * view.x / times * 64.0) / 64.0 * times;
     q.y += floor(base / times + 0.5) * times - base;
   }
   gl_Position = vec4(q.x / size.x * 2.0 - 1.0, 1.0 - q.y / size.y * 2.0, 0.0, 1.0);
@@ -129,6 +132,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
   if (!measure) throw new Error('No canvas to measure letters on.');
   // Asked for now, since a context that is lost gives no extensions.
   const loser = gl.getExtension('WEBGL_lose_context');
+  const slanted = gl.getExtension('EXT_texture_filter_anisotropic');
   // A context that has been given back may still have its loss to report, which is no fault of anything made here.
   gl.getError();
 
@@ -161,6 +165,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
   each(2, 2, gl.FLOAT, false, 8);
   each(3, 1, gl.FLOAT, false, 16);
   each(4, 4, gl.UNSIGNED_BYTE, true, 20);
+  each(5, 2, gl.FLOAT, false, 24);
 
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -277,6 +282,20 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     if (times > 1) larger.resolve(region, times, view.height);
   };
 
+  /**
+   * A tile that is nearly edge on is far finer one way than the other, and by itself the card would blur it both ways.
+   * Asked for only while some are, as it is slower and would change what lies flat.
+   */
+  let sharpened = 1;
+  const sharpen = (tips: boolean) => {
+    if (!slanted) return;
+    const wanted = tips ? Math.min(16, gl.getParameter(slanted.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 1;
+    if (wanted === sharpened) return;
+    sharpened = wanted;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texParameterf(gl.TEXTURE_2D, slanted.TEXTURE_MAX_ANISOTROPY_EXT, wanted);
+  };
+
   /** Kept from one frame to the next, and longer than is wanted where there are fewer tiles now. */
   let floats = new Float32Array(0);
   /** Sends where the tiles are, over the background, and says how many instances that makes. */
@@ -287,17 +306,21 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     const bytes = new Uint8Array(floats.buffer);
     if (background) {
       const [r, g, b] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16));
-      floats.set([0, 0, 0, 1, stamps.length]);
+      floats.set([0, 0, 0, 1, stamps.length, 0, 0, 0]);
       bytes.set([r!, g!, b!, 255], 20);
     }
     // One number at a time: a list made for each tile would be most of the work of a frame.
     let at = under * FLOATS;
-    for (const { x, y, turn = 0, scale, stamp, r, g, b, a } of tiles) {
+    let tips = false;
+    for (const { x, y, turn = 0, scale, stamp, r, g, b, a, tip } of tiles) {
       floats[at] = x;
       floats[at + 1] = y;
       floats[at + 2] = (turn * Math.PI) / 180;
       floats[at + 3] = scale;
       floats[at + 4] = stamp;
+      if (tip) tips = true;
+      floats[at + 6] = tip ? tip.x : 0;
+      floats[at + 7] = tip ? tip.y : 0;
       const colour = at * 4 + 20;
       bytes[colour] = r;
       bytes[colour + 1] = g;
@@ -305,6 +328,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
       bytes[colour + 3] = Math.round(solidAlpha(a) * 255);
       at += FLOATS;
     }
+    sharpen(tips);
     gl.bindBuffer(gl.ARRAY_BUFFER, data);
     gl.bufferData(gl.ARRAY_BUFFER, floats, gl.DYNAMIC_DRAW, 0, instances * FLOATS);
     return instances;

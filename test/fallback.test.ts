@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { greyPicture } from '../src/core/image';
 import type { Scene } from '../src/core/mosaic';
+import { usual } from '../src/core/movement';
 import { DEFAULTS, settle } from '../src/core/settings';
 import { createEngine, LOST_WAIT, type Kind } from '../src/draw/engine';
 import { LostContext, type Renderer, type Surface, type View } from '../src/draw/renderer';
@@ -393,7 +394,7 @@ describe('the worker’s messages', () => {
 
 describe('a second picture', () => {
   const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
-  const at = (moment: number, scale = 1) => ({ ...view(scale), moment, movement: 'scatter' as const });
+  const at = (moment: number, scale = 1) => ({ ...view(scale), moment, motion: usual('scatter') });
   const held = (r: ReturnType<typeof rig>) => {
     const all = engineOn(r);
     all.engine.second(second);
@@ -454,6 +455,24 @@ describe('a second picture', () => {
     expect(places(now.tiles)).toEqual(own);
     expect(engine.svg(true).svg).toBe(file);
     expect(engine.svg(false, 1)).toEqual(engine.svg());
+  });
+
+  it('is sent again for a change to the paths, and not for one to how long they take', () => {
+    const r = rig();
+    const { engine } = held(r);
+    const half = at(0.5);
+    engine.look(half);
+    const { tiles } = drawing(r);
+    const before = places(tiles);
+    const motion = usual('scatter');
+    engine.look({ ...half, motion: { ...motion, duration: 9, pause: 0 } });
+    expect(drawing(r).tiles).toBe(tiles);
+    engine.look({ ...half, motion: { ...motion, spread: 100, curve: 90 } });
+    expect(places(drawing(r).tiles)).not.toEqual(before);
+    engine.look({ ...half, motion: usual('flip') });
+    expect(drawing(r).tiles.some(({ tip }) => tip)).toBe(true);
+    engine.look(half);
+    expect(places(drawing(r).tiles)).toEqual(before);
   });
 
   it('is forgotten when it is taken away, and nothing is as if it had been', () => {

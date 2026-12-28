@@ -5,7 +5,7 @@
  * can draw no more, a new one takes its place.
  */
 import type { Settings } from '../core/settings';
-import type { MovementId } from '../core/movement';
+import { usual, type Motion } from '../core/movement';
 import type { Bitmap, Film, Kind, Look, Written } from '../draw/engine';
 import type { FromWorker, Picture, ToWorker } from './messages';
 import { createQueue } from './queue';
@@ -34,7 +34,7 @@ export interface Preview {
   /** The picture to make from the first one's tiles, handed over like the first, or none. */
   second(picture: Picture | undefined): void;
   /** Which moment is looked at from now on, from 0 for the first picture to 1 for the rebuilt one. */
-  at(moment: number, movement: MovementId): void;
+  at(moment: number, motion: Motion): void;
   /** How far the tiles go towards the second picture's colours from now on, from 0 to 1: drawn, in the file and filmed. */
   recolour(part: number): void;
   /** Works a little at which tile goes where, and says whether that is done. */
@@ -44,7 +44,7 @@ export interface Preview {
   /** How large that file is, in bytes. */
   bytes(rebuilt: boolean): Promise<number>;
   /** A video of the tiles going there and back. It is turned away with a NoFilm, which says why. */
-  film(movement: MovementId, progress: (part: number) => void): Promise<Film>;
+  film(motion: Motion, progress: (part: number) => void): Promise<Film>;
   /** Calls the film off. */
   cut(): void;
   pixels(scale: number): Promise<Bitmap>;
@@ -87,7 +87,7 @@ export function createPreview({
   /** The canvas in the screen's own pixels. */
   let screen: Size = { width: 1, height: 1 };
 
-  let time: { moment: number; movement: MovementId } = { moment: 0, movement: 'sweep' };
+  let time: { moment: number; motion: Motion } = { moment: 0, motion: usual('sweep') };
   let recolour = 0;
   let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
 
@@ -191,16 +191,16 @@ export function createPreview({
   return {
     picture: (picture) => post({ type: 'picture', picture }, [picture.data.buffer]),
     second: (picture) => post({ type: 'second', picture }, picture ? [picture.data.buffer] : []),
-    at: (moment, movement) => {
-      time = { moment, movement };
+    at: (moment, motion) => {
+      time = { moment, motion };
     },
     recolour: (part) => {
       recolour = part;
     },
-    film: (movement, progress) =>
+    film: (motion, progress) =>
       new Promise((done, refused) => {
         filming = { progress, done, refused };
-        post({ type: 'film', movement, recolour });
+        post({ type: 'film', motion, recolour });
       }),
     cut: () => post({ type: 'cut' }),
     show(settings, next, told) {

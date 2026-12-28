@@ -48,6 +48,11 @@ export interface DrawnTile {
   readonly set?: number | undefined;
   /** For one that nothing moves or scales, which lies over the rest. */
   readonly fixed?: true | undefined;
+  /**
+   * For one that is turning over: which way, and how far. Along it the tile is as narrow as 1 less the square of its
+   * length, so that nought is flat and 1 is edge on. No file that is given out has one.
+   */
+  readonly tip?: { readonly x: number; readonly y: number } | undefined;
 }
 
 /** A mosaic laid out, in pixels, and not yet drawn or written. */
@@ -198,12 +203,21 @@ function reachOf(stamp: Stamp): number {
 const inSight = (x: number, y: number, reach: number, width: number, height: number): boolean =>
   x + reach > 0 && y + reach > 0 && x - reach < width && y - reach < height;
 
+/** What a tile that is turning over is put through once it is turned and scaled: a, b, c and d of a matrix. */
+export const narrowing = ({ x, y }: { readonly x: number; readonly y: number }): [number, number, number, number] => [
+  1 - x * x,
+  -x * y,
+  -x * y,
+  1 - y * y,
+];
+
 export function writeSvg({ width, height, background, stamps, tiles }: Scene): string {
-  const uses = tiles.map(({ x, y, turn, scale, stamp, r, g, b, a }) => {
+  const uses = tiles.map(({ x, y, turn, scale, stamp, r, g, b, a, tip }) => {
+    const across = tip && ` matrix(${narrowing(tip).map(tidy).join(' ')} 0 0)`;
     const turned = turn === undefined ? '' : ` rotate(${Math.round(turn * 10) / 10})`;
     const grow = scale === 1 ? '' : ` scale(${tidy(scale)})`;
     const fill = `fill="#${hex(r)}${hex(g)}${hex(b)}"${a > 0.995 ? '' : ` fill-opacity="${tidy(a)}"`}`;
-    return `<use href="#t${stamp}" transform="translate(${tidy(x)} ${tidy(y)})${turned}${grow}" ${fill}/>`;
+    return `<use href="#t${stamp}" transform="translate(${tidy(x)} ${tidy(y)})${across ?? ''}${turned}${grow}" ${fill}/>`;
   });
   const shapes = stamps.map((stamp, i) => stampMarkup(stamp, `id="t${i}"`));
   const size = `width="${tidy(width)}" height="${tidy(height)}"`;

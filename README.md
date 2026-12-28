@@ -79,8 +79,11 @@ Both ends look like the pictures that were chosen: each tile starts in the first
 travels. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
 and greens, which suits pictures with much in common. At 50% they are as light and dark as the second picture and half way to its colours.
 
-Play sends the tiles there and back, as a sweep, a swirl or a scatter. Save video makes that an MP4 of 9.6 seconds, 1080 pixels on its
-longer side, that loops without a jump. It is made in the browser, and neither picture leaves it. Download SVG saves whichever of
+Play sends the tiles there and back, as a sweep, a swirl or a scatter, or flips them. A flip is the quietest: every tile stays where it is
+and turns over, like a card, to show the second picture on its back. Motion says which way they go, how long they take and how long each
+picture stands, how many are on their way at once, how far their paths curve, and how often they spin. Save video makes that an MP4, 9.6
+seconds long unless it is told otherwise, and 1080 pixels on its longer side, that loops without a jump. It is made in the browser, and
+neither picture leaves it. Download SVG saves whichever of
 the two is on show. A link cannot hold a picture, so the second is not in it.
 
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size

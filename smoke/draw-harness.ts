@@ -10,6 +10,7 @@ import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
 import { croppedLike } from '../src/core/rebuild';
 import { sampler } from '../src/core/image';
+import { usual, type Motion } from '../src/core/movement';
 import { pairOf } from '../src/draw/pair';
 import type { Stamp } from '../src/core/stamp';
 import { readyStamp } from '../src/draw/stamp2d';
@@ -32,6 +33,8 @@ export interface Case {
   readonly fault?: Fault;
   /** The tiles this far on their way to a second picture, from 0 to 1. */
   readonly moment?: number;
+  /** How they go, where it is not a plain scatter. */
+  readonly motion?: Partial<Motion>;
   readonly width?: number;
   readonly height?: number;
 }
@@ -270,7 +273,12 @@ const lay = (settings: Partial<Settings>, kind: Picture): Scene =>
   layMosaic(picture(kind), settle({ ...DEFAULTS, ...settings }));
 
 /** The scene as it is shown to a renderer, and the tiles then moved on it, as the engine has them. */
-function onTheWay(settings: Partial<Settings>, kind: Picture, moment: number): { start: Scene; scene: Scene } {
+function onTheWay(
+  settings: Partial<Settings>,
+  kind: Picture,
+  moment: number,
+  motion?: Partial<Motion>,
+): { start: Scene; scene: Scene } {
   const [image, all] = [picture(kind), settle({ ...DEFAULTS, ...settings })];
   const other = croppedLike(picture(kind === 'white' ? 'busy' : 'white'), image);
   // Its left part darker, or white would be all alike.
@@ -280,7 +288,10 @@ function onTheWay(settings: Partial<Settings>, kind: Picture, moment: number): {
   const second = { ...other, data };
   const pair = pairOf(layMosaic(image, all), { image: second, sample: sampler(second) }, all);
   pair.finish(Infinity);
-  return { start: pair.scene, scene: { ...pair.scene, tiles: [...pair.at(moment, 'scatter', 0.5)] } };
+  return {
+    start: pair.scene,
+    scene: { ...pair.scene, tiles: [...pair.at(moment, { ...usual('scatter'), ...motion }, 0.5)] },
+  };
 }
 
 async function drawBoth({
@@ -291,10 +302,11 @@ async function drawBoth({
   renderer,
   fault,
   moment,
+  motion,
   width = 600,
   height = 400,
 }: Case) {
-  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment);
+  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment, motion);
   const scene = moved?.scene ?? lay(settings, kind);
   const view = viewOf(scene, zoom, width, height, pan);
   const surface = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });

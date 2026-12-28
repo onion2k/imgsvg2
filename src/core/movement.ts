@@ -4,32 +4,137 @@ import { seeded } from './random';
 import type { Rebuilt } from './rebuild';
 import { stampMarkup, type Stamp } from './stamp';
 
-export type MovementId = 'sweep' | 'swirl' | 'scatter';
+export type MovementId = 'sweep' | 'swirl' | 'scatter' | 'flip';
 
-export const MOVEMENTS: Record<MovementId, string> = { sweep: 'Sweep', swirl: 'Swirl', scatter: 'Scatter' };
+export const MOVEMENTS: Record<MovementId, string> = {
+  sweep: 'Sweep',
+  swirl: 'Swirl',
+  scatter: 'Scatter',
+  flip: 'Flip',
+};
 
-interface Movement {
-  /** How long each tile is on its way, as part of the whole. */
-  readonly lasts: number;
-  /** When it sets off, by where it is, from 0 to 1 each way, and its own luck. No later than what `lasts` leaves. */
-  readonly leaves: (x: number, y: number, luck: number) => number;
-  /** How far its path bends to one side, as part of its length. */
-  readonly bends: (luck: number) => number;
+export type WayId =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'out'
+  | 'out-clockwise'
+  | 'in'
+  | 'in-clockwise'
+  | 'chance';
+
+const SIDES = {
+  left: 'From the left',
+  right: 'From the right',
+  top: 'From the top',
+  bottom: 'From the bottom',
+  'top-left': 'From the top left',
+  'top-right': 'From the top right',
+  'bottom-left': 'From the bottom left',
+  'bottom-right': 'From the bottom right',
+} as const;
+
+/** The ways each movement can go, the first of which is the usual one. */
+export const WAYS: Record<MovementId, Partial<Record<WayId, string>>> = {
+  sweep: SIDES,
+  swirl: {
+    out: 'Outwards, anticlockwise',
+    'out-clockwise': 'Outwards, clockwise',
+    in: 'Inwards, anticlockwise',
+    'in-clockwise': 'Inwards, clockwise',
+  },
+  scatter: { chance: 'All over' },
+  flip: { ...SIDES, out: 'Outwards', in: 'Inwards', chance: 'All over' },
+};
+
+/** All there is to say about how the tiles go. */
+export interface Motion {
+  readonly movement: MovementId;
+  readonly way: WayId;
+  /** How long they take to cross, and how long each picture stands, in seconds. */
+  readonly duration: number;
+  readonly pause: number;
+  /** How much of the crossing each tile is on its way for, in hundredths: at 100 they all go at once. */
+  readonly spread: number;
+  /** How far the most curved path goes to one side, in hundredths of its length. */
+  readonly curve: number;
+  /** How many whole turns a tile makes on its way or, where it flips, how many more times it goes round. */
+  readonly spin: number;
 }
 
-const HOW: Record<MovementId, Movement> = {
-  sweep: {
-    lasts: 0.32,
-    leaves: (x, y, luck) => 0.62 * (0.8 * x + 0.2 * y) + 0.06 * luck,
-    bends: (luck) => 0.15 * (luck - 0.5),
-  },
-  swirl: {
-    lasts: 0.43,
-    leaves: (x, y, luck) => 0.45 * Math.min(1, Math.hypot(x - 0.5, y - 0.5) * Math.SQRT2) + 0.12 * luck,
-    bends: () => 0.45,
-  },
-  scatter: { lasts: 0.5, leaves: (_x, _y, luck) => 0.5 * luck, bends: (luck) => 0.25 * (luck - 0.5) },
+export const MOTION_LIMITS = {
+  duration: { min: 1, max: 10, step: 0.1 },
+  pause: { min: 0, max: 5, step: 0.1 },
+  spread: { min: 10, max: 100, step: 1 },
+  curve: { min: 0, max: 100, step: 1 },
+  spin: { min: 0, max: 3, step: 1 },
+} as const;
+
+/** What suits each movement, and would make another look like something else. */
+const SUITS: Record<MovementId, Pick<Motion, 'way' | 'spread' | 'curve'>> = {
+  sweep: { way: 'left', spread: 32, curve: 8 },
+  swirl: { way: 'out', spread: 43, curve: 45 },
+  scatter: { way: 'chance', spread: 50, curve: 13 },
+  flip: { way: 'left', spread: 25, curve: 0 },
 };
+
+/** A movement as it is until it is told otherwise. What does not belong to one movement is kept from the last. */
+export const usual = (
+  movement: MovementId,
+  { duration, pause, spin }: Pick<Motion, 'duration' | 'pause' | 'spin'> = { duration: 3.6, pause: 1.2, spin: 0 },
+): Motion => ({ movement, ...SUITS[movement], duration, pause, spin });
+
+/** What the paths of the tiles hang on, told apart as a word: not how long they take. */
+export const pathOf = ({ movement, way, spread, curve, spin }: Motion): string =>
+  [movement, way, spread, curve, spin].join(' ');
+
+/** Which way a wave goes, each way being the more of 1 the more it goes along that than the other. */
+const WAVES: Partial<Record<WayId, readonly [x: number, y: number]>> = {
+  left: [0.8, 0.2],
+  right: [-0.8, 0.2],
+  top: [0.2, 0.8],
+  bottom: [0.2, -0.8],
+  'top-left': [0.5, 0.5],
+  'top-right': [-0.5, 0.5],
+  'bottom-left': [0.5, -0.5],
+  'bottom-right': [-0.5, -0.5],
+};
+
+/** When a tile sets off, from 0 for the first to 1 for the last, by where it is, from 0 to 1 each way, and its luck. */
+function orderOf(way: WayId): (x: number, y: number, luck: number) => number {
+  const wave = WAVES[way];
+  if (wave) {
+    const [across, down] = wave;
+    const along = (part: number, weight: number) => Math.abs(weight) * (weight < 0 ? 1 - part : part);
+    return (x, y, luck) => (0.62 * (along(x, across) + along(y, down)) + 0.06 * luck) / 0.68;
+  }
+  if (way === 'chance') return (_x, _y, luck) => luck;
+  const inwards = way.startsWith('in');
+  return (x, y, luck) => {
+    const far = Math.min(1, Math.hypot(x - 0.5, y - 0.5) * Math.SQRT2);
+    return (0.45 * (inwards ? 1 - far : far) + 0.12 * luck) / 0.57;
+  };
+}
+
+/** Which way a tile tips over, as a length of 1: the way the wave goes, so that it seems to be what turns it. */
+function tipOf(way: WayId): (x: number, y: number) => { x: number; y: number } {
+  const wave = WAVES[way];
+  if (wave) {
+    const [x, y] = wave.map((part) => (Math.abs(part) < 0.5 ? 0 : Math.sign(part)));
+    const far = Math.hypot(x!, y!);
+    return () => ({ x: x! / far, y: y! / far });
+  }
+  if (way === 'chance') return () => ({ x: 1, y: 0 });
+  return (x, y) => {
+    const far = Math.hypot(x, y);
+    return far < 1e-6 ? { x: 1, y: 0 } : { x: x / far, y: y / far };
+  };
+}
 
 /** How much larger a tile is halfway, where it has a third of the picture or more to cross. */
 const LIFTS = 0.35;
@@ -37,19 +142,47 @@ const LIFTS = 0.35;
 /** So that the paths are not drawn from the chances the mosaic is. */
 const PATHS = 0x1b873593;
 
-/** How long the pictures stand and the tiles take to cross, in milliseconds. */
-const STANDS = 1200;
-const CROSSES = 3600;
-/** There and back. */
-export const LASTS = 2 * (STANDS + CROSSES);
-/** When the tiles set off from each picture. */
-export const STARTS = { first: STANDS, rebuilt: 2 * STANDS + CROSSES } as const;
+/** How long the pictures stand and the tiles take to cross, in milliseconds: whole ones, for any tenth of a second. */
+const timesOf = ({ duration, pause }: Motion) => ({
+  stands: pause * 1000,
+  crosses: duration * 1000,
+});
+
+/** There and back, in milliseconds. */
+export function lengthOf(motion: Motion): number {
+  const { stands, crosses } = timesOf(motion);
+  return 2 * (stands + crosses);
+}
+
+/** When the tiles set off from each picture, in milliseconds. */
+export function startsOf(motion: Motion): { readonly first: number; readonly rebuilt: number } {
+  const { stands, crosses } = timesOf(motion);
+  return { first: stands, rebuilt: 2 * stands + crosses };
+}
 
 /** Which moment it is, from 0 for the first picture to 1 for the rebuilt one, so long after the start. */
-export function momentAt(elapsed: number): number {
-  const now = elapsed % LASTS;
-  const crossed = (from: number) => Math.min(1, Math.max(0, (now - from) / CROSSES));
-  return crossed(STARTS.first) - crossed(STARTS.rebuilt);
+export function momentAt(elapsed: number, motion: Motion): number {
+  const { crosses } = timesOf(motion);
+  const { first, rebuilt } = startsOf(motion);
+  const now = elapsed % lengthOf(motion);
+  const crossed = (from: number) => Math.min(1, Math.max(0, (now - from) / crosses));
+  return crossed(first) - crossed(rebuilt);
+}
+
+/** How long after the start it is under other times, for the tiles to be where they are and going the same way. */
+export function retimed(elapsed: number, was: Motion, now: Motion): number {
+  const legs = (motion: Motion) => {
+    const { stands, crosses } = timesOf(motion);
+    return [stands, crosses, stands, crosses];
+  };
+  const [old, fresh] = [legs(was), legs(now)];
+  let [left, passed] = [elapsed % lengthOf(was), 0];
+  for (let i = 0; i < old.length; i++) {
+    if (left < old[i]!) return passed + (left / old[i]!) * fresh[i]!;
+    left -= old[i]!;
+    passed += fresh[i]!;
+  }
+  return 0;
 }
 
 /** The stamps of two scenes together, so that both can be drawn without making them again. */
@@ -102,10 +235,84 @@ interface Mover {
   readonly leaves: number;
   readonly bends: number;
   readonly lifts: number;
-  /** How far it turns, the short way round. */
+  /** How far it turns: the short way round, and then as often as it is to spin. */
   readonly turns: number;
   /** Rewritten at every moment, as there can be 60,000 of them to a frame. */
   readonly now: Live;
+}
+
+/** Chance for a place, the same in both pictures however many tiles each has. */
+function luckAt({ x, y }: DrawnTile, seed: number): number {
+  let mixed = Math.imul(Math.round(x * 16) ^ seed, 0x9e3779b1) ^ Math.imul(Math.round(y * 16), 0x85ebca6b);
+  mixed = Math.imul(mixed ^ (mixed >>> 15), 0x2c1b3c6d);
+  return ((mixed ^ (mixed >>> 13)) >>> 0) / 2 ** 32;
+}
+
+interface Flipper {
+  readonly tile: DrawnTile;
+  readonly leaves: number;
+  readonly way: { readonly x: number; readonly y: number };
+  /** Rewritten at every moment, with the tile narrowed. */
+  readonly now: Live & { tip: { x: number; y: number } };
+}
+
+/**
+ * Every tile turning over where it is, with the second picture on its back. Nothing goes from one place to another, so
+ * each picture's tiles are seen to by themselves: they show while their own side is up. Two in one place turn as one, as
+ * where it is says when.
+ */
+function flipping(
+  from: Scene,
+  scene: Scene,
+  numbers: readonly number[],
+  { way, spread, spin }: Motion,
+  seed: number,
+): (moment: number) => readonly DrawnTile[] {
+  const lasts = spread / 100;
+  const [order, tips] = [orderOf(way), tipOf(way)];
+  const { width, height } = from;
+  const flipper = (tile: DrawnTile): Flipper => {
+    const [x, y] = [inside(tile.x / width), inside(tile.y / height)];
+    return {
+      tile,
+      leaves: (1 - lasts) * order(x, y, luckAt(tile, seed ^ PATHS)),
+      way: tips(tile.x - width / 2, tile.y - height / 2),
+      now: { ...tile, tip: { x: 0, y: 0 } },
+    };
+  };
+  const ends = scene.tiles.map((tile): DrawnTile => ({ ...tile, stamp: numbers[tile.stamp]! }));
+  const [fronts, backs] = [from.tiles, ends].map((tiles) => tiles.filter(({ fixed }) => !fixed).map(flipper));
+  const [oldDot, newDot] = [from.tiles, ends].map((tiles) => tiles.find(({ fixed }) => fixed));
+  const dot = newDot && { ...newDot };
+  // Once over, and as many whole turns more as it is to spin.
+  const halves = 1 + 2 * spin;
+
+  const tiles: DrawnTile[] = [];
+  const add = ({ tile, leaves, way: { x, y }, now }: Flipper, moment: number, back: boolean) => {
+    const part = (moment - leaves) / lasts;
+    if (part <= 0 || part >= 1) {
+      if (part >= 1 === back) tiles.push(tile);
+      return;
+    }
+    // Slow to start and to stop, and no quicker between than it need be, or the edge would go by unseen.
+    const turned = (halves * (1 - Math.cos(Math.PI * part))) / 2;
+    if (Math.floor(turned + 0.5) % 2 === (back ? 0 : 1)) return;
+    const narrowed = Math.sqrt(1 - Math.abs(Math.cos(Math.PI * turned)));
+    now.tip.x = x * narrowed;
+    now.tip.y = y * narrowed;
+    tiles.push(now);
+  };
+  return (moment) => {
+    if (moment <= 0) return from.tiles;
+    if (moment >= 1) return ends;
+    tiles.length = 0;
+    for (const one of fronts!) add(one, moment, false);
+    for (const one of backs!) add(one, moment, true);
+    // It lies over the smallest tiles, which must not show, so it only changes colour.
+    if (dot && oldDot) tint(dot, oldDot, newDot, eased(moment));
+    if (dot ?? oldDot) tiles.push((dot ?? oldDot)!);
+    return tiles;
+  };
 }
 
 /**
@@ -116,10 +323,16 @@ export function moving(
   from: Scene,
   { scene, source }: Rebuilt,
   { stamps, numbers }: Joined,
-  kind: MovementId,
+  motion: Motion,
   seed: number,
 ): (moment: number) => readonly DrawnTile[] {
-  const { lasts, leaves, bends } = HOW[kind];
+  if (motion.movement === 'flip') return flipping(from, scene, numbers, motion, seed);
+  const { way, spin } = motion;
+  const lasts = motion.spread / 100;
+  const order = orderOf(way);
+  // In a swirl they all bend one way, and otherwise each to its own side.
+  const swirls = motion.movement === 'swirl' ? (way.endsWith('-clockwise') ? -1 : 1) : undefined;
+  const bends = (luck: number) => (motion.curve / 100) * (swirls ?? 2 * luck - 1);
   const { width, height } = from;
   const random = seeded(seed ^ PATHS);
   const lucks = from.tiles.map(() => random());
@@ -134,10 +347,10 @@ export function moving(
       from: tile,
       to,
       // The same for all that one tile parts into, so that they set off together.
-      leaves: leaves(inside(tile.x / width), inside(tile.y / height), luck),
+      leaves: (1 - lasts) * order(inside(tile.x / width), inside(tile.y / height), luck),
       bends: bends(luck),
       lifts: LIFTS * Math.min(1, far * 3),
-      turns: to ? ((((to.turn ?? 0) - (tile.turn ?? 0)) % 360) + 540) % 360 - 180 : 0, // prettier-ignore
+      turns: 360 * spin + (to ? ((((to.turn ?? 0) - (tile.turn ?? 0)) % 360) + 540) % 360 - 180 : 0), // prettier-ignore
       now: { ...tile },
     };
   };
@@ -150,6 +363,7 @@ export function moving(
 
   const put = ({ from: old, to, bends: bend, lifts, turns, now }: Mover, part: number): Live => {
     const e = eased(part);
+    if (spin || old.turn !== undefined || to?.turn !== undefined) now.turn = (old.turn ?? 0) + turns * e;
     if (!to) {
       now.scale = old.scale * (1 - e);
       return now;
@@ -159,7 +373,6 @@ export function moving(
     const aside = Math.sin(Math.PI * e) * bend;
     now.x = old.x + dx * e - dy * aside;
     now.y = old.y + dy * e + dx * aside;
-    if (old.turn !== undefined || to.turn !== undefined) now.turn = (old.turn ?? 0) + turns * e;
     now.stamp = part < 0.5 ? old.stamp : to.stamp;
     // By how large it looks, or one that changes its outline on the way would jump in size.
     const size = between(old.scale * sizes[old.stamp]!, to.scale * sizes[to.stamp]!, e);

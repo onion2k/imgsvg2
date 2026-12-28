@@ -2,6 +2,7 @@
  * Both renderers against the browser's own drawing of the file, which is what the download will look like. The harness
  * is bundled from src and run in a blank page, since nothing in the page uses the renderers yet.
  */
+import { usual } from '../src/core/movement';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
@@ -103,6 +104,10 @@ const WEBGL_WORSE: Record<string, Limits> = {
   'turned letters, near': { block: 52 }, // 48.
   'small turned letters': { mean: 4.2 }, // 3.7.
   'turned emoji and a letter': { block: 95, mean: 5.5 }, // 88 and 5.1.
+  'spinning letters': { block: 46 }, // 42.
+  // Tiles a pixel or two wide for a frame or so, which the card blurs over their edges. By eye they are the same.
+  'flipping letters': { block: 85 }, // 78.
+  'flipping all but edge on': { placed: 1.06 }, // 0.97.
   // Marks half a pixel wide, which the browser draws too faint and WebGL a little too strong. Against the file drawn
   // eight times as large and averaged, WebGL is the nearer over the whole picture. Beetles have only two squares of one
   // colour, both beside a mark, to be told `flat` by.
@@ -433,6 +438,47 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
     moment: 0.6,
   },
   'moved all the way': { settings: { shape: 'blocks', across: 24 }, moment: 1 },
+  spinning: {
+    settings: { shape: 'triangle', across: 24 },
+    moment: 0.4,
+    motion: { spin: 2, spread: 100 },
+  },
+  'spinning letters': {
+    settings: { shape: 'words', text: 'Tiles', across: 16 },
+    moment: 0.35,
+    motion: { spin: 1, spread: 100 },
+  },
+  'flipping creatures': {
+    settings: { shape: 'creatures', creature: 'cats', across: 16 },
+    moment: 0.5,
+    motion: { ...usual('flip'), spread: 60 },
+  },
+  'flipping letters': {
+    settings: { shape: 'words', text: 'Tiles', across: 16 },
+    moment: 0.5,
+    motion: { ...usual('flip'), way: 'top-left', spread: 60 },
+  },
+  'flipping loose tiles': {
+    settings: { shape: 'pentagon', across: 20, twist: 90, scatter: 40 },
+    moment: 0.5,
+    motion: { ...usual('flip'), way: 'out', spread: 80 },
+  },
+  'flipping small tiles': {
+    settings: { shape: 'hex', across: 50 },
+    moment: 0.5,
+    motion: { ...usual('flip'), way: 'top', spread: 80 },
+  },
+  'flipping part clear': {
+    settings: { shape: 'penrose', across: 20, background: 'none' },
+    picture: 'alpha',
+    moment: 0.35,
+    motion: { ...usual('flip'), way: 'chance', spread: 100 },
+  },
+  'flipping all but edge on': {
+    settings: { shape: 'square', across: 16, gap: 0 },
+    moment: 0.49,
+    motion: { ...usual('flip'), spread: 100 },
+  },
   'moving, near': { settings: { shape: 'hex', across: 40, scaling: 'soft' }, zoom: 3, pan: [0.4, 0.6], moment: 0.7 },
 })) {
   for (const renderer of RENDERERS) {

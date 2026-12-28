@@ -4,7 +4,7 @@
  */
 import type { Sampler, Pixels } from '../core/image';
 import type { DrawnTile, Scene } from '../core/mosaic';
-import { joined, moving, type MovementId } from '../core/movement';
+import { joined, moving, pathOf, type Motion } from '../core/movement';
 import { laySecond, matcher, rebuilt, type Rebuilt } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 
@@ -20,7 +20,7 @@ export interface Pair {
    * The tiles from 0, the first picture, to 1, the second made from them, recoloured so far towards its colours. Good
    * until it is next asked.
    */
-  at(moment: number, movement: MovementId, recolour?: number): readonly DrawnTile[];
+  at(moment: number, motion: Motion, recolour?: number): readonly DrawnTile[];
   /** Works at the match for so long, in milliseconds, and says whether it is finished. */
   finish(ms: number): boolean;
   /** The second picture as it is made just now. */
@@ -38,7 +38,7 @@ export function pairOf(
   let finished = false;
   let version = 0;
   let made: { recolour: number; rebuilt: Rebuilt } | undefined;
-  let path: { kind: MovementId; recolour: number; at: (moment: number) => readonly DrawnTile[] } | undefined;
+  let path: { kind: string; recolour: number; at: (moment: number) => readonly DrawnTile[] } | undefined;
   const now = (recolour: number) => {
     if (made?.recolour !== recolour) made = { recolour, rebuilt: rebuilt(from, to, match.source, recolour) };
     return made.rebuilt;
@@ -48,9 +48,11 @@ export function pairOf(
     get version() {
       return version;
     },
-    at(moment, kind, recolour = 0) {
+    at(moment, motion, recolour = 0) {
+      // Not made again for a change to how long they take, which says only when each moment is.
+      const kind = pathOf(motion);
       if (path?.kind !== kind || path.recolour !== recolour)
-        path = { kind, recolour, at: moving(from, now(recolour), both, kind, settings.seed) };
+        path = { kind, recolour, at: moving(from, now(recolour), both, motion, settings.seed) };
       return path.at(moment);
     },
     finish(ms) {
