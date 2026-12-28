@@ -12,6 +12,7 @@ import { boundsOf, inset, point, polygon, toPath, type Outline } from './outline
 import { shuffled, strokeAngle, strokeStamp, type Direction } from './paint';
 import { cutPieces, pieceOutline, type Sides, type Tabs } from './puzzle';
 import { seeded } from './random';
+import { softened, type Soft } from './soft';
 import type { Stamp } from './stamp';
 import { cover, TILING_IDS, TILINGS, type Placed, type Tiling, type TilingId } from './tilings';
 import { fallsAlong, linesThrough, ROOM, type Falls } from './truchet';
@@ -36,6 +37,8 @@ export interface ShapeOptions {
   direction: Direction;
   /** Paint: how long a stroke is, in tiles. */
   stroke: number;
+  /** Some patterns of straight sides: how far these are bent, as a percentage. */
+  soft: number;
 }
 
 export interface Space extends ShapeOptions {
@@ -114,35 +117,55 @@ function pathsStamp(outlines: readonly Outline[], pitch: number): Stamp {
   };
 }
 
+/** Worked out when it is first wanted, and kept, as most who come by never want it. */
+function once<T>(make: () => T): () => T {
+  let made: T | undefined;
+  return () => (made ??= make());
+}
+
+const softStamps = (soft: Soft, percent: number, inward: number, pitch: number): Stamp[] =>
+  soft.outlines(percent / 100, inward).map((outline) => pathStamp(outline, pitch));
+
 function repeated(tiling: Tiling): Shape {
-  const { name, description, tessellates, tiles } = tiling;
+  const { name, description, tessellates, tiles, softens } = tiling;
+  const bent = once(() => softened(tiles.map(({ corners }) => corners!)));
   return {
     name,
     description,
     tessellates,
-    options: [],
-    layOut: ({ across, down, inward, grown, strays, pitch }) => ({
-      stamps: tiles.map((tile) => pathStamp(tile.outline(inward), pitch)),
-      placed: cover(tiling, across, down, grown, strays),
-    }),
+    options: softens ? ['soft'] : [],
+    layOut: ({ across, down, inward, grown, strays, pitch, soft }) => {
+      // With straight sides, what is written is what always was.
+      const bends = softens && soft > 0;
+      return {
+        stamps: bends
+          ? softStamps(bent(), soft, inward, pitch)
+          : tiles.map((tile) => pathStamp(tile.outline(inward), pitch)),
+        placed: cover(tiling, across, down, grown, strays, bends ? bent().boxes : undefined),
+      };
+    },
   };
 }
 
 function endless(tiling: Endless, swatch: Shape['swatch']): Shape {
-  const { name, description, kinds, tiles } = tiling;
+  const { name, description, kinds, tiles, softens } = tiling;
+  const bent = once(() => softened(cornersOf(tiling)));
+  const level = once(() => softened(kinds));
   return {
     name,
     description,
     tessellates: true,
-    options: [],
+    options: softens ? ['soft'] : [],
     swatch,
-    layOut: ({ across, down, inward, grown, strays, flowing, pitch, seed }) => {
-      const placed = coverEndless(tiling, { across, down, seed, grown, strays });
+    layOut: ({ across, down, inward, grown, strays, flowing, pitch, seed, soft }) => {
+      const bends = softens && soft > 0;
+      const boxes = bends ? bent().boxes : undefined;
+      const placed = coverEndless(tiling, { across, down, seed, grown, strays, boxes });
       return {
         // In a flow each lies level, to be turned by the flow alone: the way it lay in the tiling would hide it.
-        stamps: (flowing ? kinds : cornersOf(tiling)).map((corners) =>
-          pathStamp(polygon(inset(corners, inward)), pitch),
-        ),
+        stamps: bends
+          ? softStamps((flowing ? level : bent)(), soft, inward, pitch)
+          : (flowing ? kinds : cornersOf(tiling)).map((corners) => pathStamp(polygon(inset(corners, inward)), pitch)),
         placed: flowing ? placed.map(({ x, y, tile }) => ({ x, y, tile: tiles[tile]!.kind })) : placed,
       };
     },

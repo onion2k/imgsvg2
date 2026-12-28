@@ -317,6 +317,42 @@ test('Blocks suit the picture, square or round, and are never more than the squa
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', 'The Blocks pattern in grey.');
 });
 
+test('Softness bends the sides of the shapes that have it, and is kept for the next', async ({ page, draw }) => {
+  await open(page, draw, 'shape=square&across=20');
+  await expect(page).toHaveURL(/shape=square/);
+  expect(page.url()).not.toContain('soft');
+  await expect(slider(page, 'Softness')).toHaveValue('0');
+  const straight = await source(page);
+  expect(straight).not.toMatch(/d="[^"]*C/);
+
+  await slider(page, 'Softness').fill('60');
+  await expect.poll(() => source(page)).toMatch(/d="[^"]*C/);
+  await expect(page).toHaveURL(/soft=60/);
+  const soft = await source(page);
+  await slider(page, 'Softness').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(box(page, 'Softness, as a number')).toHaveValue('61');
+  await box(page, 'Softness, as a number').fill('60');
+  await expect.poll(() => source(page)).toBe(soft);
+
+  const having = [];
+  for (const shape of await page.locator('input[name=shape]').all()) {
+    await shape.check();
+    if (await slider(page, 'Softness').isVisible()) having.push(await shape.getAttribute('value'));
+  }
+  expect(having.sort()).toEqual(['bricks', 'octagon', 'penrose', 'pentagon', 'square', 'triangle']);
+  await page.getByRole('radio', { name: 'Square', exact: true }).first().check();
+  await expect(slider(page, 'Softness')).toHaveValue('60');
+  await expect.poll(() => source(page)).toBe(soft);
+  await page.reload();
+  await expect(slider(page, 'Softness')).toHaveValue('60');
+  await expect.poll(() => source(page)).toBe(soft);
+
+  await slider(page, 'Softness').fill('0');
+  await expect.poll(() => source(page)).toBe(straight);
+  await expect(page).not.toHaveURL(/soft/);
+});
+
 const menu = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 
 test('tiles are loosened with their sliders, boxes and the keyboard, and a reload keeps it', async ({ page, draw }) => {

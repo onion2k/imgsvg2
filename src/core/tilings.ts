@@ -22,6 +22,8 @@ export interface Tile {
   readonly box: Box;
   /** The outline about the centre, pulled in by `gap` on every side, or pushed out a little if it is below nought. */
   readonly outline: (gap: number) => Outline;
+  /** For a tile of straight sides: every place about its centre where a side of it, or of a neighbour, ends. */
+  readonly corners?: readonly Point[];
 }
 
 export interface Tiling {
@@ -31,14 +33,20 @@ export interface Tiling {
   readonly tessellates: boolean;
   readonly steps: readonly [Point, Point];
   readonly tiles: readonly Tile[];
+  /** Whether its sides can be bent, as soft.ts does. Each tile must then have its corners. */
+  readonly softens?: true;
 }
 
 const SQRT3 = Math.sqrt(3);
 
-/** A tile from its corners, given wherever they fall in the patch. */
-function polygonTile(corners: readonly Point[]): Tile {
+/**
+ * A tile from its corners, given wherever they fall in the patch. `ends` are those and any corner of a neighbour that
+ * lies along a side, in order.
+ */
+function polygonTile(corners: readonly Point[], ends = corners): Tile {
   const at = centroid(corners);
-  const about = corners.map((p) => point(p.x - at.x, p.y - at.y));
+  const aboutCentre = (p: Point) => point(p.x - at.x, p.y - at.y);
+  const about = corners.map(aboutCentre);
   return {
     at,
     box: {
@@ -48,6 +56,7 @@ function polygonTile(corners: readonly Point[]): Tile {
       bottom: Math.max(...about.map((p) => p.y)),
     },
     outline: (gap) => polygon(inset(about, gap)),
+    corners: ends.map(aboutCentre),
   };
 }
 
@@ -61,6 +70,7 @@ const square: Tiling = {
   tessellates: true,
   steps: [point(1, 0), point(0, 1)],
   tiles: [rectangle(1, 1)],
+  softens: true,
 };
 
 function bricksTiling(): Tiling {
@@ -71,7 +81,21 @@ function bricksTiling(): Tiling {
     description: 'Two-to-one bricks, each row offset by half a brick.',
     tessellates: true,
     steps: [point(width, 0), point(width / 2, height)],
-    tiles: [rectangle(width, height)],
+    tiles: [
+      polygonTile(
+        [point(0, 0), point(width, 0), point(width, height), point(0, height)],
+        // The bricks above and below end half way along.
+        [
+          point(0, 0),
+          point(width / 2, 0),
+          point(width, 0),
+          point(width, height),
+          point(width / 2, height),
+          point(0, height),
+        ],
+      ),
+    ],
+    softens: true,
   };
 }
 
@@ -99,6 +123,7 @@ function triangleTiling(): Tiling {
       polygonTile([point(0, 0), point(side, 0), point(side / 2, height)]),
       polygonTile([point(side, 0), point(side * 1.5, height), point(side / 2, height)]),
     ],
+    softens: true,
   };
 }
 
@@ -173,7 +198,8 @@ function pentagonTiling(): Tiling {
     description: 'The Cairo tiling: pentagons in interlocking fours.',
     tessellates: true,
     steps: [point(across, across), point(-across, across)],
-    tiles: [turned(0, 0), turned(2, 0), turned(1, across), turned(3, across)].map(polygonTile),
+    tiles: [turned(0, 0), turned(2, 0), turned(1, across), turned(3, across)].map((corners) => polygonTile(corners)),
+    softens: true,
   };
 }
 
@@ -384,9 +410,17 @@ export const FURTHEST = 1;
  * Nothing here depends on the shape: for each step down, it works out how far along the row can matter.
  *
  * Where tiles stray from their places, those that could stray into sight are added after the rest. The first are the
- * same tiles in the same order either way, since each takes its shade from the seed in turn.
+ * same tiles in the same order either way, since each takes its shade from the seed in turn. So it is with tiles whose
+ * sides are bent, which reach further: `boxes` are the boxes round those.
  */
-export function cover(tiling: Tiling, width: number, height: number, grown = 1, strays = false): Placed[] {
+export function cover(
+  tiling: Tiling,
+  width: number,
+  height: number,
+  grown = 1,
+  strays = false,
+  boxes?: readonly Box[],
+): Placed[] {
   const [a, b] = tiling.steps;
   const placed: Placed[] = [];
   const put = ({ at }: Tile, tile: number, row: number, from: number, to: number) => {
@@ -399,12 +433,14 @@ export function cover(tiling: Tiling, width: number, height: number, grown = 1, 
     const { first, last, along } = shown[tile]!;
     for (let row = first; row <= last; row++) put(it, tile, row, ...along(row));
   });
-  if (!strays) return placed;
+  if (!strays && !boxes) return placed;
   tiling.tiles.forEach((it, tile) => {
-    const { box, at } = it;
+    const { at } = it;
+    const box = boxes?.[tile] ?? it.box;
     // As far as it goes whichever way it is turned.
     const reach = grown * Math.hypot(Math.max(-box.left, box.right), Math.max(-box.top, box.bottom)) + FURTHEST;
-    const wide = rowsIn(tiling, at, { left: -reach, right: reach, top: -reach, bottom: reach }, width, height);
+    const about = strays ? { left: -reach, right: reach, top: -reach, bottom: reach } : scaled(box, grown);
+    const wide = rowsIn(tiling, at, about, width, height);
     const inner = shown[tile]!;
     for (let row = wide.first; row <= wide.last; row++) {
       const [from, to] = wide.along(row);

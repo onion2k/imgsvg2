@@ -193,6 +193,16 @@ const EDGES: [string, Omit<Case, 'renderer'>][] = [
     'loose blocks',
     { zoom: 1, settings: { shape: 'blocks', flow: 'swirl', scatter: 30, twist: 20, shrink: 30, across: 40 } },
   ],
+  ['soft squares, near', { zoom: 4, settings: { shape: 'square', soft: 100, across: 24 } }],
+  ['soft stones', { zoom: 1, settings: { shape: 'penrose', soft: 100, across: 24 } }],
+  ['soft stones, very near', { zoom: 10, settings: { shape: 'penrose', soft: 100, size: 60, gap: 6, across: 12 } }],
+  ['soft ribbons with no gap', { zoom: 4, settings: { shape: 'octagon', soft: 100, gap: 0, across: 24 } }],
+  ['small soft tiles', { settings: { shape: 'triangle', soft: 100, across: 100 } }],
+  ['soft pebbles, held back', { zoom: 1, settings: { shape: 'pentagon', soft: 100, gap: 6, across: 24 } }],
+  [
+    'loose soft bricks',
+    { zoom: 1, settings: { shape: 'bricks', soft: 80, flow: 'swirl', scatter: 30, twist: 20, across: 24 } },
+  ],
   ['a loose puzzle', { zoom: 1, settings: { shape: 'puzzle', flow: 'swirl', scatter: 30, twist: 20, across: 24 } }],
 ];
 
@@ -219,12 +229,27 @@ for (const renderer of RENDERERS) {
     const shapes = SHAPE_IDS.filter((id) => SHAPES[id].tessellates);
     let compared = 0;
     for (const shape of shapes) {
-      const darkest = await page.evaluate(([s, r]) => window.harness.seam(s, r), [shape, renderer] as const);
+      const { darkest } = await page.evaluate(([s, r]) => window.harness.seam(s, r), [shape, renderer] as const);
       console.log(`${renderer} seam ${shape}: ${darkest}`);
       expect.soft(darkest, shape).toBeGreaterThan(250);
       compared++;
     }
     expect(compared).toBe(13);
+  });
+
+  test(`${renderer} leaves no background showing between soft tiles that touch`, async ({ page }) => {
+    const shapes = SHAPE_IDS.filter((id) => SHAPES[id].options.includes('soft'));
+    expect(shapes).toHaveLength(6);
+    for (const shape of shapes) {
+      for (const soft of [50, 100]) {
+        const wanted = [shape, renderer, soft] as const;
+        const { darkest, bare } = await page.evaluate((given) => window.harness.seam(...given), wanted);
+        console.log(`${renderer} seam ${shape} at ${soft}%: ${darkest}, ${bare} bare`);
+        // Chrome's own canvas leaves a quarter of one pixel bare beside a point, where the file and WebGL have none. With
+        // no overlap there are hundreds.
+        expect.soft(bare, `${shape} at ${soft}%`).toBeLessThanOrEqual(renderer === 'canvas' ? 1 : 0);
+      }
+    }
   });
 
   test(`${renderer} draws one scene after another, and again once made anew`, async ({ page }) => {
@@ -251,11 +276,24 @@ const BRIGHT = {
 };
 const WIDTHS = [343, 686, 1200];
 
-for (const shape of ['hex', 'square', 'puzzle', 'heart', 'hilbert', 'truchet', 'blocks', 'words'] as const) {
+for (const [shape, soft] of [
+  ['hex', 0],
+  ['square', 0],
+  ['square', 100],
+  ['penrose', 100],
+  ['puzzle', 0],
+  ['heart', 0],
+  ['hilbert', 0],
+  ['truchet', 0],
+  ['blocks', 0],
+  ['words', 0],
+] as const) {
   for (const gap of [0, 1]) {
-    test(`${shape} with a gap of ${gap} is as bright at 200 across as the file`, async ({ page }) => {
+    test(`${soft ? 'soft ' : ''}${shape} with a gap of ${gap} is as bright at 200 across as the file`, async ({
+      page,
+    }) => {
       const found = await page.evaluate(([settings, widths]) => window.harness.brightness(settings, widths), [
-        { shape, gap, across: 200, size: 10, variance: 0 },
+        { shape, soft, gap, across: 200, size: 10, variance: 0 },
         WIDTHS,
       ] as const);
       expect(found.widths).toHaveLength(3);

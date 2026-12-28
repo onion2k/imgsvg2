@@ -417,18 +417,21 @@ export const harness = {
     return figures(file, drawn, view, scene);
   },
 
-  /** The darkest red anywhere, of a white picture with no gap drawn at its own size. */
-  seam(shape: Settings['shape'], renderer: Kind): number {
-    const scene = lay({ shape, across: 12, size: 11, gap: 0, variance: 0 }, 'white');
+  /** The darkest red anywhere, of a white picture with no gap drawn at its own size, and how many pixels are not white. */
+  seam(shape: Settings['shape'], renderer: Kind, soft = 0): { darkest: number; bare: number } {
+    const scene = lay({ shape, across: 12, size: 11, gap: 0, variance: 0, soft }, 'white');
     const surface = new OffscreenCanvas(1, 1);
     const drawing = make(renderer, surface);
     drawing.show(scene);
     drawing.look({ width: scene.width, height: scene.height, scale: 1, x: 0, y: 0 });
     const seen = seenOn(surface, scene.width, scene.height);
     drawing.dispose();
-    let darkest = 255;
-    for (let i = 0; i < seen.length; i += 4) darkest = Math.min(darkest, seen[i]!);
-    return darkest;
+    let [darkest, bare] = [255, 0];
+    for (let i = 0; i < seen.length; i += 4) {
+      darkest = Math.min(darkest, seen[i]!);
+      if (seen[i]! <= 250) bare++;
+    }
+    return { darkest, bare };
   },
 
   /** One renderer shown one scene after another and then, disposed of, another made on the same canvas. */

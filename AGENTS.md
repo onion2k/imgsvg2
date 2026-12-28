@@ -24,6 +24,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     Penrose and eightfold, by de Bruijn's method; `hat.ts` is the hat, by clusters of clusters, from hatviz, whose licence is
     served from `public/`.
   - `blocks.ts`: squares split where the picture differs most from their average, found once for a picture and a detail.
+  - `soft.ts`: straight sides bent into curves that still fit, cut for the gap, and held back where it is too wide for them.
   - `truchet.ts`: the lines through a square, and which way to turn it for them to run along a flow.
   - `puzzle.ts`, `words.ts`, `hilbert.ts`, `paint.ts`: the shapes that lay themselves out, on `grid.ts`, a grid of whole cells.
   - `jitter.ts`: how far each tile strays by chance. `flow.ts`: which way tiles lie. Both are put on in `mosaic.ts`, and a
@@ -67,6 +68,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A shape whose lines join from tile to tile:** `truchet`: `joined`, with `resized` for thickness and `steered` for a flow.
 - **A shape the picture lays out:** `blocks`: it reads `Space.picture`, and is `sized`: a stamp to each size, largest first, and
   each place says its `size`.
+- **A shape that can be softened:** `square`: `softens`, and each tile's `corners`, with any corner of a neighbour that lies along a
+  side, as in `bricksTiling`. Add it to the fieldset named Edges, and to the lists in `test/soft.test.ts` and `smoke/page.spec.ts`.
 - **An option of one shape:** `tabsize`: `ShapeOptions` and the shape's `options` in `shapes.ts`, then as a setting, in the
   fieldset with that shape's `data-options`, which may name several shapes.
 - **A setting:** `shrink`, or `flow` for one with a list. A new one is left out of a link at its default, by `QUIET_KEYS`, and
@@ -99,6 +102,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   picture is none, where chance decides; past 100 across its lines can be thinner than a pixel, and the file is drawn too light.
 - **Blocks:** never more than Square's tiles, even where every square differs alike; a flat picture has only the largest; the edge
   of a cut-out counts as detail; small lie over large. Moving Across finds them again, which with all else on takes a little longer than Hilbert.
+- **Softness:** 0 must write what was always written; a point at 100%, where sides meet like a needle; the widest gap, and the
+  waist of the thin diamond, whose sides can pass each other; tiles that bulge in from outside, which come after the rest so that no
+  shade moves. Look at every size and gap after changing how it is held back: what goes wrong is a hair wide, and at a few of them.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
 - **No picture yet:** every setting works and shows; there is nothing to download.
@@ -130,6 +136,7 @@ page looked at in a headless browser at a desk's width and a phone's.
   preview are blank. That is not Safari's doing, nor the page's.
 - Safari before 16.4, and any browser without `OffscreenCanvas` in a worker, is told it cannot draw the preview.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
+- With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.
 - There is no fuzzer, look test, mutation tool, accessibility scan or commit hook.
 

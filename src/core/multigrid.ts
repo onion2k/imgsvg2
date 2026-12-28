@@ -50,6 +50,7 @@ function multigrid({ name, description, faces, corners, whole }: Grid): Endless 
   return {
     name,
     description,
+    softens: true,
     kinds: corners.map(([angle]) => diamond(angle).map(({ x, y }) => point(x * side, y * side))),
     tiles,
     find: (across, down, seed, put) => {

@@ -62,6 +62,7 @@ export const DEFAULTS: Readonly<Settings> = {
   twist: 0,
   shrink: 0,
   flow: 'none',
+  soft: 0,
 };
 
 export const LIMITS = {
@@ -78,6 +79,7 @@ export const LIMITS = {
   twist: { min: 0, max: 180 },
   // Past this, too little of the picture is left to make out.
   shrink: { min: 0, max: 70 },
+  soft: { min: 0, max: 100 },
 } as const;
 
 /** The most text kept, so that a link stays one that can be sent. */
@@ -121,6 +123,7 @@ export function settle(wanted: Partial<Record<keyof Settings, unknown>>): Settin
     twist: number('twist'),
     shrink: number('shrink'),
     flow: choice('flow', Object.keys(FLOWS) as Flow[], DEFAULTS.flow),
+    soft: number('soft'),
   };
 }
 
@@ -134,8 +137,9 @@ const QUIET_KEYS: readonly string[] = [
 ];
 
 export function toLink(settings: Settings): string {
-  // To keep the link short, and lose nothing.
-  const own: readonly string[] = SHAPES[settings.shape].options;
+  // To keep the link short, and lose nothing. Softness came after the shapes that have it, so it is no part of what
+  // their links always say.
+  const own: readonly string[] = SHAPES[settings.shape].options.filter((key) => key !== 'soft');
   const told = Object.entries(settings).filter(
     ([key, value]) => !QUIET_KEYS.includes(key) || own.includes(key) || value !== DEFAULTS[key as keyof Settings],
   );

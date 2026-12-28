@@ -41,6 +41,13 @@ stars, and eightfold is squares and diamonds that fall into eight-pointed ones. 
 found in 2023 by David Smith, Joseph Samuel Myers, Craig S. Kaplan and Chaim Goodman-Strauss. Shuffle shows another part of
 the same tiling, and changing the detail closes in on the middle of the part that is shown.
 
+## Soft edges
+
+Triangle, pentagon, bricks, square, Penrose and eightfold have a Softness. It bends their straight sides until the corners are gone,
+and each runs on in a smooth line or comes to a point: squares become wavy scales, pentagons pebbles, and Penrose river stones. The
+tiles still fit exactly, and keep their area and their places. Where a wide gap would pinch a thin tile apart, all of them are drawn
+only as soft as it allows.
+
 ## Loose tiles
 
 Tiles need not sit exactly on their pattern. Position, Turn and Shrink let each stray by chance, up to as far as is set, and
