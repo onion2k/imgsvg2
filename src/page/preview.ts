@@ -35,6 +35,8 @@ export interface Preview {
   second(picture: Picture | undefined): void;
   /** Which moment is looked at from now on, from 0 for the first picture to 1 for the rebuilt one. */
   at(moment: number, movement: MovementId): void;
+  /** How far the tiles go towards the second picture's colours from now on, from 0 to 1: drawn, in the file and filmed. */
+  recolour(part: number): void;
   /** Works a little at which tile goes where, and says whether that is done. */
   finish(): Promise<boolean>;
   /** The file of the first picture, or of the rebuilt one. */
@@ -86,6 +88,7 @@ export function createPreview({
   let screen: Size = { width: 1, height: 1 };
 
   let time: { moment: number; movement: MovementId } = { moment: 0, movement: 'sweep' };
+  let recolour = 0;
   let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
 
   const view = (): Look => {
@@ -99,7 +102,7 @@ export function createPreview({
     // the far end of the longer one a long way out.
     const [from, to, length] =
       size.width >= size.height ? [x, (at.right - frame.left) * ratio, size.width] : [y, (at.bottom - frame.top) * ratio, size.height]; // prettier-ignore
-    return { ...screen, ...time, scale: (Math.round(to) - from) / length, x, y };
+    return { ...screen, ...time, recolour, scale: (Math.round(to) - from) / length, x, y };
   };
 
   const queue = createQueue({ send: post, view });
@@ -191,10 +194,13 @@ export function createPreview({
     at: (moment, movement) => {
       time = { moment, movement };
     },
+    recolour: (part) => {
+      recolour = part;
+    },
     film: (movement, progress) =>
       new Promise((done, refused) => {
         filming = { progress, done, refused };
-        post({ type: 'film', movement });
+        post({ type: 'film', movement, recolour });
       }),
     cut: () => post({ type: 'cut' }),
     show(settings, next, told) {
@@ -203,8 +209,8 @@ export function createPreview({
       queue.show(settings, told);
     },
     look: () => queue.look(),
-    svg: (rebuilt) => queue.ask({ type: 'svg', rebuilt }),
-    bytes: async (rebuilt) => (await queue.ask({ type: 'size', rebuilt })).bytes,
+    svg: (rebuilt) => queue.ask({ type: 'svg', rebuilt, recolour }),
+    bytes: async (rebuilt) => (await queue.ask({ type: 'size', rebuilt, recolour })).bytes,
     finish: async () => (await queue.ask({ type: 'finish' })).done,
     pixels: (scale) => queue.ask({ type: 'pixels', scale }),
     drawn: () => queue.idle(),

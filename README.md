@@ -71,9 +71,13 @@ between them.
 
 ## Rebuild
 
-A second picture can be made from the tiles of the first. Each is used once and keeps its colour, so an owl made from a parrot is a
-parrot's reds and greens. It goes where it suits the second picture best, by brightness and then by colour. Few colours are enough, and
-it can be made out from about 36 tiles across. The second picture is cropped to the proportions of the first.
+A second picture can be made from the tiles of the first. Each is used once, and goes where it suits the second picture best, by
+brightness and then by colour. It can be made out from about 36 tiles across. The second picture is cropped to the proportions of the
+first.
+
+Both ends look like the pictures that were chosen: each tile starts in the first one's colour and changes to the second one's as it
+travels. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
+and greens, which suits pictures with much in common. At 50% they are as light and dark as the second picture and half way to its colours.
 
 Play sends the tiles there and back, as a sweep, a swirl or a scatter. Save video makes that an MP4 of 9.6 seconds, 1080 pixels on its
 longer side, that loops without a jump. It is made in the browser, and neither picture leaves it. Download SVG saves whichever of

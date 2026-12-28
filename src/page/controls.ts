@@ -14,6 +14,10 @@ import { SHAPE_IDS, SHAPES } from '../core/shapes';
 import { FALLBACK_TEXT, FONTS } from '../core/words';
 
 type NumberKey = keyof typeof LIMITS;
+interface Limits {
+  readonly min: number;
+  readonly max: number;
+}
 type ListKey =
   'tabs' | 'block' | 'motif' | 'creature' | 'corners' | 'background' | 'font' | 'direction' | 'scaling' | 'flow';
 
@@ -60,46 +64,60 @@ function takeName(place: HTMLElement): string {
   return name;
 }
 
+/** A box for an exact number. While it is typed in it is left alone, or the 1 of 120 would become the least allowed. */
+function numberBox(box: HTMLInputElement, typed: (value: string) => void) {
+  let shown = '';
+  box.type = 'number';
+  box.addEventListener('input', () => {
+    if (box.value !== '') typed(box.value);
+  });
+  // Enter, or leaving it, shows what the number was settled to.
+  for (const end of ['change', 'blur']) box.addEventListener(end, () => (box.value = shown));
+  return (value: number, { min, max }: Limits) => {
+    shown = String(value);
+    box.min = String(min);
+    box.max = String(max);
+    if (document.activeElement !== box) box.value = shown;
+  };
+}
+
+/** A slider and a box for the same number, in a place in the page that has its name and may say its unit. */
+export function numberControl(
+  place: HTMLElement,
+  id: string,
+  changed: (value: string) => void,
+): (value: number, limits: Limits) => void {
+  const unit = place.dataset.unit ?? '';
+  const name = takeName(place);
+  const slider = make('input', { type: 'range', id });
+  const box = make('input', { ariaLabel: `${name}, as a number` });
+  const showBox = numberBox(box, changed);
+  slider.addEventListener('input', () => changed(slider.value));
+  place.append(make('label', { htmlFor: id }, name), slider, make('span', { className: 'field' }, box, unit));
+  return (value, limits) => {
+    const { min, max } = limits;
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.value = String(value);
+    slider.style.setProperty('--at', `${max > min ? ((value - min) / (max - min)) * 100 : 0}%`);
+    slider.ariaValueText = `${value} ${unit}`.trim();
+    showBox(value, limits);
+  };
+}
+
 export function fillControls(
   form: HTMLFormElement,
   onChange: (changes: Changes) => void,
 ): (settings: Settings) => void {
   const showers: ((settings: Settings) => void)[] = [];
 
-  /** A box for an exact number. While it is typed in it is left alone, or the 1 of 120 would become the least allowed. */
-  const numberBox = (key: NumberKey, box: HTMLInputElement) => {
-    let shown = '';
-    box.type = 'number';
-    box.addEventListener('input', () => {
-      if (box.value !== '') onChange({ [key]: box.value });
-    });
-    // Enter, or leaving it, shows what the number was settled to.
-    for (const end of ['change', 'blur']) box.addEventListener(end, () => (box.value = shown));
-    showers.push((settings) => {
-      shown = String(settings[key]);
-      box.min = String(LIMITS[key].min);
-      box.max = String(key === 'gap' ? widestGap(settings.size) : LIMITS[key].max);
-      if (document.activeElement !== box) box.value = shown;
-    });
-  };
+  const limitsOf = (key: NumberKey, settings: Settings): Limits =>
+    key === 'gap' ? { ...LIMITS.gap, max: widestGap(settings.size) } : LIMITS[key];
 
   for (const place of form.querySelectorAll<HTMLElement>('[data-number]')) {
     const key = place.dataset.number as NumberKey;
-    const unit = place.dataset.unit ?? '';
-    const name = takeName(place);
-    const slider = make('input', { type: 'range', id: key, name: key });
-    const box = make('input', { ariaLabel: `${name}, as a number` });
-    numberBox(key, box);
-    place.append(make('label', { htmlFor: key }, name), slider, make('span', { className: 'field' }, box, unit));
-    showers.push((settings) => {
-      const max = key === 'gap' ? widestGap(settings.size) : LIMITS[key].max;
-      const { min } = LIMITS[key];
-      slider.min = String(min);
-      slider.max = String(max);
-      slider.value = String(settings[key]);
-      slider.style.setProperty('--at', `${max > min ? ((settings[key] - min) / (max - min)) * 100 : 0}%`);
-      slider.ariaValueText = `${settings[key]} ${unit}`.trim();
-    });
+    const show = numberControl(place, key, (value) => onChange({ [key]: value }));
+    showers.push((settings) => show(settings[key], limitsOf(key, settings)));
   }
 
   for (const place of form.querySelectorAll<HTMLElement>('[data-choice]')) {
@@ -132,7 +150,8 @@ export function fillControls(
   const text = form.querySelector<HTMLInputElement>('#text')!;
   text.maxLength = LONGEST_TEXT;
   text.placeholder = FALLBACK_TEXT;
-  numberBox('seed', form.querySelector<HTMLInputElement>('#seed-number')!);
+  const showSeed = numberBox(form.querySelector('#seed-number')!, (seed) => onChange({ seed }));
+  showers.push(({ seed }) => showSeed(seed, LIMITS.seed));
 
   const optionSets = form.querySelectorAll<HTMLFieldSetElement>('[data-options]');
   showers.push((settings) => {

@@ -15,8 +15,8 @@ export interface Picture {
 
 /** What is asked about the scene as it is, once it is the newest one. */
 export type Question =
-  | { type: 'svg'; rebuilt: boolean }
-  | { type: 'size'; rebuilt: boolean }
+  | { type: 'svg'; rebuilt: boolean; recolour?: number }
+  | { type: 'size'; rebuilt: boolean; recolour?: number }
   /** Works a little at which tile goes where in the second picture, and is asked again until it is done. */
   | { type: 'finish' }
   | { type: 'pixels'; scale: number }
@@ -35,7 +35,7 @@ export type ToWorker =
   /** The picture to make from the first one's tiles, or none. */
   | { type: 'second'; picture: Picture | undefined }
   /** Asked apart from the rest, as it takes seconds, and answered with `filmed` or `unfilmed`. */
-  | { type: 'film'; movement: MovementId }
+  | { type: 'film'; movement: MovementId; recolour: number }
   /** Calls the film off. */
   | { type: 'cut' }
   | Request;

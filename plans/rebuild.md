@@ -131,3 +131,17 @@ are drawn in code or already in the project, as the zebra, owl and eagle are App
 - **The video** at 1080 square is 14.4 MB, and takes 1 s to make with WebGL and 5 with the 2D canvas. Its frames are within 0.6 of a level of the preview.
 - **The page's scripts** are 6.4 KB larger, zipped: 74.4 against 68.
 - **Deliberate bugs:** 18 put in. 14 were caught, three more once tests were sharpened, and the last showed a line that was not needed, now gone.
+
+## Afterwards: Recolour
+
+Asked for the same day, as two pictures with very different palettes made a poor second one. Six such pairs were tried: tiles keeping their colours were 36 to 68
+off in Lab. Of three remedies the clearest took all the light and dark from the second picture and half its colour.
+
+- [x] A slider from 0 to 100%, starting at 50 and later at 100. At 0 every file is as it was, to the byte, which changes criterion 1: it now holds at 0 alone.
+- [x] Lightness goes twice as fast as colour, so it is all there by 50. Sizes that show brightness go with it. A tile keeps its shade from Variance.
+- [x] Colours change on the way, in the preview, the file and the video. It is not in the link, like the rest of Rebuild.
+- **Dragging it** lays and matches nothing again: a change is drawn in 4 ms at 48 across, 17 in 2D and some 40 at 200, and holds the page for 18 at most.
+- **Deliberate bugs:** 13 put in, and all caught.
+- At 50% two pictures far apart still mix, so the parrot's red under a blue snowflake is purple.
+- **It starts at 100%,** as half was tried and was not enough: both ends are to look like what was uploaded. A tile's alpha goes with its colour, or one from the
+  faint edge of the first picture stayed faint in the second.

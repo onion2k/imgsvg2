@@ -10,13 +10,19 @@ import { bright, partClear, ring } from './pictures';
 
 const KINDS = Object.keys(MOVEMENTS) as MovementId[];
 
-function set(some: Partial<Settings>, kind: MovementId = 'sweep', first: Pixels = bright(), second: Pixels = ring()) {
+function set(
+  some: Partial<Settings>,
+  kind: MovementId = 'sweep',
+  first: Pixels = bright(),
+  second: Pixels = ring(),
+  recolour = 0,
+) {
   const settings = settle({ across: 20, ...some });
   const from = layMosaic(first, settings);
   const to = laySecond(croppedLike(second, first), settings);
   const match = matcher(from, to, settings.seed);
   match.work(Infinity);
-  const end = rebuilt(from, to, match.source);
+  const end = rebuilt(from, to, match.source, recolour);
   const both = joined(from, to);
   return { from, to, end, both, at: moving(from, end, both, kind, settings.seed) };
 }
@@ -145,5 +151,59 @@ describe('there and back', () => {
     expect(momentAt(STARTS.rebuilt)).toBe(1);
     expect(momentAt(STARTS.first + 20)).toBeGreaterThan(0);
     expect(momentAt(STARTS.rebuilt + 20)).toBeLessThan(1);
+  });
+});
+
+describe('recoloured tiles', () => {
+  const gap = (a: DrawnTile, b: DrawnTile) => Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+
+  it.each(CASES)('go the same way as they would in their own colours, in whole numbers: %s', (_, some) => {
+    // With no scaling, as a recoloured tile has the size of what it now looks like.
+    const calm = { ...some, variance: 0, scaling: 'none' as const };
+    const [own, other] = [0, 1].map((by) => set(calm, 'swirl', bright(), ring(), by));
+    for (const moment of [0, 0.2, 0.37, 0.8, 1]) {
+      const [was, now] = [plain(own!.at(moment)), plain(other!.at(moment))];
+      expect(now.map(({ x, y, scale, stamp }) => [x, y, scale, stamp])).toEqual(
+        was.map(({ x, y, scale, stamp }) => [x, y, scale, stamp]),
+      );
+      for (const { r, g, b } of now) expect([r, g, b].every(Number.isInteger)).toBe(true);
+      expect(now.some((tile, i) => gap(tile, was[i]!) > 5)).toBe(moment > 0);
+    }
+  });
+
+  it('are near their first colour as they set off and near their last as they arrive', () => {
+    // One tile going from red to blue, seen the whole way.
+    const alone = (r: number, b: number): Pixels => ({ width: 1, height: 1, data: Uint8ClampedArray.of(r, 0, b, 255) });
+    const { at } = set({ shape: 'square', across: 2, variance: 0 }, 'scatter', alone(200, 0), alone(0, 200), 1);
+    let before = plain(at(0));
+    for (let i = 1; i <= 500; i++) {
+      const now = plain(at(i / 500));
+      for (const tile of now) expect(before.some((was) => gap(was, tile) <= 4)).toBe(true);
+      before = now;
+    }
+    const half = plain(at(0.5));
+    expect(half.some(({ r, b }) => r > 0 && r < 200 && Math.abs(r + b - 200) <= 1)).toBe(true);
+    expect(at(1)[0]).toMatchObject({ r: 0, b: 200 });
+  });
+
+  it('grow solid as they go, where the first picture is faint', () => {
+    const faint = { ...bright(), data: Uint8ClampedArray.from(bright().data, (v, i) => (i % 4 === 3 ? 51 : v)) };
+    for (const shape of ['hex', 'spiral'] as const) {
+      const { at } = set({ shape }, 'scatter', faint, ring(), 1);
+      const seen = [0, 0.3, 0.5, 0.7, 1].map((moment) => plain(at(moment)).map(({ a }) => a));
+      const mean = seen.map((all) => all.reduce((sum, a) => sum + a, 0) / all.length);
+      for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1]!);
+      expect(seen[2]!.some((a) => a > 0.3 && a < 0.9)).toBe(true);
+      expect(mean[4]).toBeCloseTo(1, 6);
+      const dots = [0, 0.5, 1].map((moment) => at(moment).find(({ fixed }) => fixed)?.a);
+      if (shape === 'spiral') expect(dots[1]).toBeCloseTo((dots[0]! + dots[2]!) / 2, 6);
+    }
+  });
+
+  it('do not leave the dot in the middle to change all at once', () => {
+    const { at } = set({ shape: 'spiral', variance: 0 }, 'sweep', bright(), ring(), 1);
+    const dot = (moment: number) => ({ ...at(moment).find(({ fixed }) => fixed)! });
+    expect(gap(dot(0), dot(1))).toBeGreaterThan(20);
+    for (let i = 0; i < 300; i++) expect(gap(dot(i / 300), dot((i + 1) / 300))).toBeLessThan(6);
   });
 });

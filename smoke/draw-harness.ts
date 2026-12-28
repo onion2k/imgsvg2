@@ -280,7 +280,7 @@ function onTheWay(settings: Partial<Settings>, kind: Picture, moment: number): {
   const second = { ...other, data };
   const pair = pairOf(layMosaic(image, all), { image: second, sample: sampler(second) }, all);
   pair.finish(Infinity);
-  return { start: pair.scene, scene: { ...pair.scene, tiles: [...pair.at(moment, 'scatter')] } };
+  return { start: pair.scene, scene: { ...pair.scene, tiles: [...pair.at(moment, 'scatter', 0.5)] } };
 }
 
 async function drawBoth({

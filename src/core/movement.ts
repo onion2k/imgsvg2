@@ -85,6 +85,14 @@ const eased = (part: number): number => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2
 const inside = (part: number): number => Math.min(1, Math.max(0, part));
 const between = (from: number, to: number, part: number): number => from + (to - from) * part;
 
+/** A colour that changes does so as evenly as the tile moves. */
+function tint(now: Live, from: DrawnTile, to: DrawnTile, part: number): void {
+  now.r = Math.round(between(from.r, to.r, part));
+  now.g = Math.round(between(from.g, to.g, part));
+  now.b = Math.round(between(from.b, to.b, part));
+  now.a = between(from.a, to.a, part);
+}
+
 type Live = { -readonly [K in keyof DrawnTile]: DrawnTile[K] };
 
 interface Mover {
@@ -146,6 +154,7 @@ export function moving(
       now.scale = old.scale * (1 - e);
       return now;
     }
+    tint(now, old, to, e);
     const [dx, dy] = [to.x - old.x, to.y - old.y];
     const aside = Math.sin(Math.PI * e) * bend;
     now.x = old.x + dx * e - dy * aside;
@@ -166,7 +175,12 @@ export function moving(
     const partOf = (one: Mover) => (moment - one.leaves) / lasts;
     for (const one of left) if (!one.from.fixed && partOf(one) <= 0) tiles.push(one.from);
     for (const one of movers) if (!one.to!.fixed && partOf(one) >= 1) tiles.push(one.to!);
-    for (const one of movers) if (one.to!.fixed) tiles.push(one.to!);
+    for (const { from: old, to, now } of movers) {
+      if (!to!.fixed) continue;
+      // It goes nowhere, so its colour takes all the time there is.
+      if (old.fixed) tint(now, old, to!, eased(moment));
+      tiles.push(old.fixed ? now : to!);
+    }
     for (const one of all) {
       const part = partOf(one);
       if (part > 0 && part < 1 && !one.from.fixed) tiles.push(put(one, part));

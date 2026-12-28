@@ -4,6 +4,7 @@
  */
 import { LASTS, momentAt, MOVEMENTS, STARTS, type MovementId } from '../core/movement';
 import type { Film } from '../draw/engine';
+import { numberControl } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
 import { NoFilm, type Preview } from './preview';
 
@@ -24,6 +25,9 @@ export interface Rebuild {
   film(): Promise<Film>;
 }
 
+/** How far the tiles go towards the second picture's colours, in hundredths. All the way, both ends look like what was chosen. */
+const RECOLOUR = { min: 0, max: 100, usual: 100 } as const;
+
 /** The longest a frame may be taken to have lasted: a page that was hidden goes on from where it was. */
 const LONGEST_FRAME = 100;
 
@@ -32,11 +36,14 @@ export function createRebuild(
   {
     preview,
     redraw,
+    recoloured,
     save,
   }: {
     readonly preview: Preview;
     /** Something else is to be on show. */
     readonly redraw: () => void;
+    /** What is on show has other colours, and is drawn already: its file is another. */
+    readonly recoloured: () => void;
     readonly save: (parts: BlobPart, type: string, name: string) => void;
   },
 ): Rebuild {
@@ -137,6 +144,20 @@ export function createRebuild(
     });
   };
 
+  const recolourPlace = find('recolour-place');
+  const recolour = (to: number) => {
+    preview.recolour(to / RECOLOUR.max);
+    showRecolour(to, RECOLOUR);
+  };
+  const showRecolour = numberControl(recolourPlace, 'recolour', (value) => {
+    recolour(Math.round(Math.min(RECOLOUR.max, Math.max(RECOLOUR.min, Number(value) || 0))));
+    // What moves goes on, in the new colours. Which tile goes where is as it was, so nothing is laid again.
+    cut();
+    preview.look();
+    recoloured();
+  });
+  recolour(RECOLOUR.usual);
+
   const change = (picture: Parameters<Preview['second']>[0], called = '') => {
     held = picture !== undefined;
     preview.second(picture);
@@ -179,7 +200,7 @@ export function createRebuild(
   // These are not settings, which is what the form takes every other control for.
   group.addEventListener('input', (event) => {
     event.stopPropagation();
-    if (event.target === file) return;
+    if (event.target === file || recolourPlace.contains(event.target as Node)) return;
     show([...shows].find(({ checked }) => checked)?.value === 'rebuilt');
     // Another movement goes on from where this one has got to; what is being filmed is no longer what is asked for.
     if (event.target === movement) cut();

@@ -1,10 +1,11 @@
 /**
  * One picture made from the tiles of another: which tile goes to each place, and the still picture they make there. A
- * tile takes its colour with it, and its size where that was the settings' doing. All else is the place's own.
+ * tile takes its colour with it, and its size where that was the settings' doing. All else is the place's own. It can
+ * be recoloured as well, some or all of the way to the second picture, for two whose colours have little in common.
  */
 import { sampler, type Pixels } from './image';
-import { toLab } from './lab';
-import { layMosaic, stackedBy, type DrawnTile, type Scene } from './mosaic';
+import { toLab, toRgb } from './lab';
+import { channel, layMosaic, stackedBy, type DrawnTile, type Scene } from './mosaic';
 import { seeded } from './random';
 import type { Settings } from './settings';
 import { sortedBy } from './sort';
@@ -176,15 +177,40 @@ export interface Rebuilt {
   readonly source: Int32Array;
 }
 
-/** The second mosaic's places, each with the tile found for it. */
-export function rebuilt(from: Scene, to: Scene, source: Int32Array): Rebuilt {
+/** How light a tile is matters more than its colour, so by halfway it is as light or dark as the second picture. */
+const lightened = (recolour: number): number => Math.min(1, 2 * recolour);
+
+/** A tile's colour, this far on its way to what it would be in the second picture. It keeps its own shade. */
+function recoloured(tile: DrawnTile, there: DrawnTile, recolour: number): Pick<DrawnTile, 'r' | 'g' | 'b'> {
+  const { r, g, b, shade } = tile;
+  if (recolour <= 0) return { r, g, b };
+  const wanted = { r: channel(there.r + shade), g: channel(there.g + shade), b: channel(there.b + shade) };
+  if (recolour >= 1) return wanted;
+  const [has, wants] = [toLab(r, g, b), toLab(wanted.r, wanted.g, wanted.b)];
+  const mixed = has.map((part, i) => part + (wants[i]! - part) * (i === 0 ? lightened(recolour) : recolour));
+  const [red, green, blue] = toRgb(mixed[0]!, mixed[1]!, mixed[2]!);
+  return { r: red, g: green, b: blue };
+}
+
+/**
+ * The second mosaic's places, each with the tile found for it, recoloured from 0, its own colour, to 1, that of the
+ * second picture. A size that says how light a tile is goes with how light it has become.
+ */
+export function rebuilt(from: Scene, to: Scene, source: Int32Array, recolour = 0): Rebuilt {
+  const sized = (own: number, wanted: number) => (recolour <= 0 ? own : own + (wanted - own) * lightened(recolour));
   const tiles = Array.from(source, (tile, place): DrawnTile => {
-    const { r, g, b, a, scale, set } = from.tiles[tile]!;
+    const own = from.tiles[tile]!;
     const there = to.tiles[place]!;
-    const moved = { ...there, r, g, b, a };
+    const moved = {
+      ...there,
+      ...recoloured(own, there, recolour),
+      a: own.a + (there.a - own.a) * recolour,
+      shade: own.shade,
+    };
     if (there.fixed) return moved;
-    if (there.set === undefined) return { ...moved, scale };
-    return { ...moved, scale: (there.scale / there.set) * (set ?? 1), set: set ?? 1 };
+    if (there.set === undefined) return { ...moved, scale: sized(own.scale, there.scale) };
+    const set = sized(own.set ?? 1, there.set);
+    return { ...moved, scale: (there.scale / there.set) * set, set };
   });
   const places = tiles.map((_, i) => i);
   const by = stackedBy(to.stacked);

@@ -42,6 +42,8 @@ const group = (page: Page) => page.locator('#rebuild');
 const word = (page: Page) => page.locator('#rebuild-word');
 const button = (page: Page, name: string) => group(page).getByRole('button', { name, exact: true });
 
+const recolour = (page: Page) => group(page).getByRole('slider', { name: 'Recolour', exact: true });
+
 /** How light the drawing is, 0 to 255, at some places in it, each averaged over a small square. */
 const lights = (page: Page, places: [number, number][]) =>
   page.evaluate(async (at) => {
@@ -88,7 +90,12 @@ test('a second picture is made from the tiles of the first, and taken away again
     [0.1, 0.15],
   ]);
   expect(middle! - corner!).toBeGreaterThan(60);
+  await expect(recolour(page)).toHaveValue('100');
+  const second = await source(page);
+  await recolour(page).fill('0');
+  await drawn(page);
   const rebuilt = await source(page);
+  expect(rebuilt).not.toBe(second);
   const fills = (file: string) => [...file.matchAll(/fill="(#\w{6})"\/>\n?(?!<use.*<rect)/g)].map(([, fill]) => fill).sort(); // prettier-ignore
   expect(fills(rebuilt)).toEqual(fills(plain));
   expect(rebuilt).not.toBe(plain);
@@ -134,6 +141,101 @@ test('settings change what is rebuilt, and end the same however they were come t
   await open(page, draw, 'shape=penrose&across=40&variance=0');
   await chooseSecond(page);
   expect(await source(page)).toBe(dragged);
+});
+
+test('the tiles are recoloured as far as is asked, in the drawing and the file, and nothing else is', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const address = page.url();
+  const box = group(page).getByLabel('Recolour, as a number');
+  await expect(box).toHaveValue('100');
+  /** The mean of each channel in the middle, where the second picture is #fed, and by the edge, where it is #123. */
+  const colours = () =>
+    page.evaluate(async () => {
+      const { width, height, data } = await window.imgsvg.pixels(2);
+      return [0.5, 0.1].map((part) => {
+        const [x, y] = [Math.floor(width * part), Math.floor(height * part)];
+        const sums = [0, 0, 0];
+        for (let dy = -10; dy < 10; dy++)
+          for (let dx = -10; dx < 10; dx++)
+            for (let c = 0; c < 3; c++) sums[c]! += data[((y + dy) * width + x + dx) * 4 + c]! / 400;
+        return sums;
+      });
+    });
+  const far = (seen: number[][]) =>
+    [[255, 238, 221], [17, 34, 51]].flatMap((want, i) => want.map((value, c) => Math.abs(value - seen[i]![c]!))).reduce((a, b) => a + b); // prettier-ignore
+  const off: number[] = [];
+  const files = new Set<string>();
+  for (const to of ['0', '50', '100']) {
+    await box.fill(to);
+    await expect(recolour(page)).toHaveValue(to);
+    await drawn(page);
+    off.push(far(await colours()));
+    files.add(await source(page));
+  }
+  expect(files.size).toBe(3);
+  expect(off[1]).toBeLessThan(off[0]! * 0.8);
+  expect(off[2]).toBeLessThan(off[1]!);
+  // All of the second picture's colours are two, at the last, and those where its edge runs.
+  const fills = new Set((await source(page)).match(/#\w{6}/g));
+  expect(fills.has('#ffeedd') && fills.has('#112233')).toBe(true);
+  await expect(page.locator('#status')).toContainText('KB');
+
+  await box.fill('250');
+  await box.press('Enter');
+  await expect(box).toHaveValue('100');
+  await recolour(page).press('ArrowLeft');
+  await expect(box).toHaveValue('99');
+  expect(page.url()).toBe(address);
+
+  // The first picture has nothing to do with it.
+  await group(page).getByRole('radio', { name: 'First' }).check();
+  await drawn(page);
+  const first = await source(page);
+  await recolour(page).fill('20');
+  await drawn(page);
+  expect(await source(page)).toBe(first);
+});
+
+test('recolouring what moves lets it go on, and calls off a video', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  await button(page, 'Play').click();
+  await recolour(page).fill('100');
+  await expect(button(page, 'Stop')).toBeVisible();
+  const look = () => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+  const seen = await look();
+  await expect.poll(look).not.toBe(seen);
+  await button(page, 'Stop').click();
+  await button(page, 'Save video').click();
+  await expect(button(page, 'Cancel')).toBeVisible();
+  await recolour(page).fill('10');
+  await expect(button(page, 'Save video')).toBeVisible();
+});
+
+test('the ends look like the two pictures that were chosen, with nothing set', async ({ page, draw }) => {
+  await open(page, draw);
+  const alone = await source(page);
+  await chooseSecond(page);
+  const rebuilt = await source(page);
+  await group(page).getByRole('radio', { name: 'First' }).check();
+  await drawn(page);
+  expect(await source(page)).toBe(alone);
+  // The second by itself, of the proportions it is cropped to. In colours alone, as its edge may be sampled otherwise.
+  await page.locator('#second-remove').click();
+  const cropped = SECOND.buffer.toString().replace(/width="200" height="400" viewBox="0 0 200 400"/, 'width="300" height="200" viewBox="0 133.333 200 133.333"'); // prettier-ignore
+  await page.locator('#file').setInputFiles({ ...SECOND, name: 'cropped.svg', buffer: Buffer.from(cropped) });
+  await expect(page.locator('#picture-name')).toHaveText('cropped.svg');
+  await drawn(page);
+  const count = (file: string, colour: string) => file.split(colour).length;
+  const itself = await source(page);
+  for (const colour of ['#ffeedd', '#112233']) {
+    expect(count(itself, colour)).toBeGreaterThan(20);
+    expect(Math.abs(count(rebuilt, colour) - count(itself, colour))).toBeLessThan(count(itself, colour) * 0.05);
+  }
 });
 
 test('a second file that is not a picture is refused, and the last one stays', async ({ page, draw }) => {

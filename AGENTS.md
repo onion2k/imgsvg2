@@ -39,7 +39,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
   - `rebuild.ts`: a second picture from the first's tiles: `croppedLike`, `matcher`, which finds a tile for each place and can be left
-    at any point, and `rebuilt`, a scene like any other. `movement.ts`: the tiles at any moment between the two, and when each moment is.
+    at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
+    it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
+    own mosaic. `movement.ts`: the tiles at any moment between the two, and when each moment is.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
@@ -57,7 +59,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     time, the newest waiting. `draw.worker.ts` and `handle.ts`: the worker's end. `messages.ts`: what passes between them.
   - The page's own thread lays out, draws and writes nothing, or the controls would stick. `#mosaic` is an empty element
     that is sized and scrolled; the canvas sits still behind it.
-  - `rebuild.ts`: the Rebuild group. What it holds is not in the settings. The moment goes with the view in `look`, so late frames are
+  - `rebuild.ts`: the Rebuild group. What it holds is not in the settings. Recolour goes with the view too, so it lays and matches nothing again. The moment goes with the view in `look`, so late frames are
     dropped as late views are. The match is worked at in slices once changes rest, by asking `finish` until it is done.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
@@ -139,7 +141,8 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   shade moves. Look at every size and gap after changing how it is held back: what goes wrong is a hair wide, and at a few of them.
 - **Paint:** strokes lie past the edge, and are the dearest thing to draw: look at the time at the most tiles across.
 - **Scale:** `MOST_TILES` is the ceiling, and `across` comes down to keep under it.
-- **Rebuild:** a second picture of other proportions, or a sliver; either part clear, or all of it, where there are too few tiles or too many;
+- **Rebuild:** two pictures with no colours in common, at 0, 50 and 100% Recolour; the spiral's dot, which changes colour where it stands;
+  a second picture of other proportions, or a sliver; either part clear, or all of it, where there are too few tiles or too many;
   shapes whose stamps suit the picture (`suited`), whose tiles change outline halfway; tiles that start outside the picture, which must
   still arrive in time; a change while the match, the movement or the video is under way; Background at None, which is black in a video.
 - **No picture yet:** every setting works and shows; there is nothing to download.

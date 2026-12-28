@@ -128,7 +128,15 @@ function draw(): void {
     counts = { drawing, tiles, pixels, held };
     tell();
   });
-  if (!loaded || !preview) return;
+  weigh();
+}
+
+/** Asks how large the file is, once changes have rested. */
+function weigh(): void {
+  clearTimeout(sizing);
+  if (!loaded || !preview || broken) return;
+  const drawing = asked;
+  const rebuilt = rebuild?.rebuilt ?? false;
   sizing = window.setTimeout(() => {
     const matched = rebuilt ? rebuild!.matched() : Promise.resolve(true);
     // Where it was not, something has changed, and that will be asked about in its turn.
@@ -144,6 +152,13 @@ function draw(): void {
         () => {},
       );
   }, RESTED);
+}
+
+/** The mosaic has other colours and all else as it was, so only its file is another. */
+function recoloured(): void {
+  asked++;
+  forgetSize();
+  weigh();
 }
 
 let waiting = 0;
@@ -303,7 +318,7 @@ if (canPreview()) {
       fail(FAILED);
     },
   });
-  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), { preview, redraw: drawSoon, save });
+  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), { preview, redraw: drawSoon, recoloured, save });
 } else fail(CANNOT);
 
 const nextFrame = () => new Promise(requestAnimationFrame);

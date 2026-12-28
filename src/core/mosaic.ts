@@ -42,6 +42,8 @@ export interface DrawnTile {
   readonly b: number;
   /** 0 to 1. */
   readonly a: number;
+  /** How many levels lighter it is than the picture there, by chance. */
+  readonly shade: number;
   /** For a tile whose place has a scale of its own: how much of `scale` is the settings' doing. */
   readonly set?: number | undefined;
   /** For one that nothing moves or scales, which lies over the rest. */
@@ -154,6 +156,7 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       g: channel(colour.g + shift),
       b: channel(colour.b + shift),
       a: colour.a,
+      shade: shift,
       set: own === undefined ? undefined : set,
       fixed,
     };
@@ -233,7 +236,7 @@ function scaleOf(scaling: Scaling, colour: Colour, random: Random): number {
   }
 }
 
-const channel = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
+export const channel = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
 
 const hex = (value: number): string => value.toString(16).padStart(2, '0');
 

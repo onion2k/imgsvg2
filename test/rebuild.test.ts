@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Pixels } from '../src/core/image';
+import { toLab, toRgb } from '../src/core/lab';
 import { layMosaic, writeSvg, type DrawnTile, type Scene } from '../src/core/mosaic';
 import { croppedLike, laySecond, matcher, rebuilt, TRIES } from '../src/core/rebuild';
 import { settle, type Settings } from '../src/core/settings';
@@ -156,6 +157,100 @@ it('goes by the second picture as it is, not by the shades it would be given', (
   const { to, settings } = pair({ variance: 100 });
   const calm = laySecond(croppedLike(ring(), image), { ...settings, variance: 0 });
   expect(to.tiles).toEqual(calm.tiles);
+});
+
+describe('recolouring', () => {
+  /** How far one is from the other in lightness, and in colour alone. */
+  const apart = (one: DrawnTile, other: DrawnTile) => {
+    const [a, b] = [toLab(one.r, one.g, one.b), toLab(other.r, other.g, other.b)];
+    return { light: Math.abs(a[0] - b[0]), colour: Math.hypot(a[1] - b[1], a[2] - b[2]) };
+  };
+  const recoloured = (some: Partial<Settings>, by: number, first?: Pixels) => {
+    const { from, to, match } = make(some, first);
+    const { scene, source } = rebuilt(from, to, match.source, by);
+    const places = new Map(to.tiles.map((tile) => [key(tile), tile]));
+    const each = scene.tiles.map((tile, i) => ({ tile, own: from.tiles[source[i]!]!, place: places.get(key(tile))! }));
+    return { from, to, scene, each };
+  };
+
+  it('goes from a colour to how it looks and back to the same colour', () => {
+    for (let r = 0; r < 256; r += 15)
+      for (let g = 0; g < 256; g += 15)
+        for (let b = 0; b < 256; b += 15) {
+          const back = toRgb(...toLab(r, g, b));
+          for (const [i, was] of [r, g, b].entries()) expect(Math.abs(back[i]! - was)).toBeLessThanOrEqual(1);
+        }
+    // Brighter than there is comes out as bright as can be.
+    expect(toRgb(100, 90, 90).every((value) => value >= 0 && value <= 255 && Number.isInteger(value))).toBe(true);
+  });
+
+  it('is not done where it is not asked for', () => {
+    const { from, to, match } = make({ scaling: 'soft' });
+    expect(rebuilt(from, to, match.source, 0)).toEqual(rebuilt(from, to, match.source));
+  });
+
+  it.each(SHAPE_IDS)('is all the way the second picture itself: %s', (shape) => {
+    const { to, scene } = recoloured({ shape, scaling: 'soft', variance: 0 }, 1);
+    const look = ({ x, y, r, g, b, stamp, scale }: DrawnTile) => [x, y, r, g, b, stamp, scale.toFixed(9)].join(' ');
+    expect(scene.tiles.map(look).sort()).toEqual(to.tiles.map(look).sort());
+  });
+
+  it('is halfway as light and dark as the second, and half way to its colours', () => {
+    const { each } = recoloured({ variance: 0 }, 0.5);
+    let [light, colour, was] = [0, 0, 0];
+    for (const { tile, own, place } of each) {
+      light += apart(tile, place).light / each.length;
+      colour += apart(tile, place).colour / each.length;
+      was += apart(own, place).colour / each.length;
+    }
+    // A few colours are more than a screen can show, and are taken in.
+    expect(light).toBeLessThan(1.5);
+    expect(colour / was).toBeGreaterThan(0.4);
+    expect(colour / was).toBeLessThan(0.6);
+  });
+
+  it('comes nearer the more there is of it', () => {
+    const off = [0, 0.25, 0.5, 0.75, 1].map((by) => {
+      const { each } = recoloured({ variance: 0 }, by);
+      return each.reduce((sum, { tile, place }) => {
+        const { light, colour } = apart(tile, place);
+        return sum + Math.hypot(light, colour);
+      }, 0);
+    });
+    for (let i = 1; i < off.length; i++) expect(off[i]).toBeLessThan(off[i - 1]! * 0.85);
+  });
+
+  it('leaves each tile its own shade', () => {
+    const { each } = recoloured({ variance: 60 }, 1);
+    const shades = each.map(({ tile, place }) => tile.g - place.g);
+    expect(Math.max(...shades)).toBeGreaterThan(20);
+    expect(Math.min(...shades)).toBeLessThan(-8);
+    expect(Math.max(...shades.map(Math.abs))).toBeLessThanOrEqual(31);
+  });
+
+  it('takes a tile from a faint picture to as solid as the second is there, and no further than is asked', () => {
+    const faint = { ...image, data: Uint8ClampedArray.from(image.data, (value, i) => (i % 4 === 3 ? 51 : value)) };
+    for (const [by, a] of [
+      [0, 0.2],
+      [0.5, 0.6],
+      [1, 1],
+    ] as const)
+      // prettier-ignore
+      for (const { tile } of recoloured({}, by, faint).each) expect(tile.a).toBeCloseTo(a, 6);
+  });
+
+  it('gives a tile the size that goes with how light it now is', () => {
+    for (const shape of ['hex', 'spiral', 'blocks'] as const) {
+      for (const { tile, place } of recoloured({ shape, scaling: 'strong' }, 0.5).each)
+        expect(tile.scale).toBeCloseTo(place.scale, 9);
+    }
+  });
+
+  it('stacks the tiles by their new sizes', () => {
+    const { scene } = recoloured({ shape: 'hex', scaling: 'strong' }, 0.5);
+    const scales = scene.tiles.map(({ scale }) => scale);
+    expect(scales).toEqual([...scales].sort((a, b) => a - b));
+  });
 });
 
 describe('unlike pictures', () => {

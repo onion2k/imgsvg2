@@ -26,6 +26,8 @@ export interface Look extends View {
   readonly moment?: number;
   /** How the tiles get from the one to the other. */
   readonly movement?: MovementId;
+  /** How far the tiles go towards the second picture's colours, from 0, where they keep their own, to 1. */
+  readonly recolour?: number;
 }
 
 /** The file of a scene, and the shape it was made with, which names the download. */
@@ -83,12 +85,16 @@ export interface Engine {
    */
   finish(ms: number): boolean;
   /** The file of the first picture or, where there is a second, of that made from its tiles. */
-  svg(rebuilt?: boolean): Written;
+  svg(rebuilt?: boolean, recolour?: number): Written;
   /**
    * A video of the tiles going there and back, of the pictures and settings as they are now, whatever they become
    * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
    */
-  film(movement: MovementId, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
+  film(
+    how: Pick<Look, 'movement' | 'recolour'>,
+    progress: (part: number) => void,
+    stopped: () => boolean,
+  ): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Bitmap;
 }
@@ -130,7 +136,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   let view: Look | undefined;
   /** What the renderer has been shown: which scene, and which of its moments. */
   let shown: { scene: Scene; at: string } | undefined;
-  let written: { first?: Written; rebuilt?: Written } = {};
+  let written: { first?: Written; rebuilt?: { recolour: number; file: Written } } = {};
   let apart: { kind: Kind; surface: OffscreenCanvas; renderer: Renderer } | undefined;
   /** A loss asked for by a test, until it is heard of. */
   let asked: { restore: () => void; after: number | undefined; done: (lost: boolean) => void } | undefined;
@@ -170,15 +176,15 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
     const { laid } = present();
-    const { movement = 'sweep' } = look;
+    const { movement = 'sweep', recolour = 0 } = look;
     const moment = other ? (look.moment ?? 0) : 0;
     // One that has the stamps of both keeps them for the first picture too, as it comes round again and again.
     const both = moment > 0 || (pair && had?.scene === pair.scene) ? pairNow() : undefined;
     const now = both?.scene ?? laid;
-    const at = both ? `${moment} ${movement} ${both.version}` : '';
+    const at = both ? `${moment} ${movement} ${recolour} ${both.version}` : '';
     const fresh = had?.scene !== now;
     if (fresh) to.show(now);
-    if (both && (fresh || had.at !== at)) to.move(both.at(moment, movement));
+    if (both && (fresh || had.at !== at)) to.move(both.at(moment, movement, recolour));
     to.look(look);
     return { scene: now, at };
   };
@@ -313,7 +319,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       pair = undefined;
       written = {};
       view = next;
-      const rebuilt = other && next.moment === 1 ? pairNow().still() : undefined;
+      const rebuilt = other && next.moment === 1 ? pairNow().still(next.recolour) : undefined;
       attempt(redraw);
       return { tiles: (rebuilt ?? laid).tiles.length };
     },
@@ -329,16 +335,18 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       if (shown?.scene === both.scene) attempt(redraw);
       return true;
     },
-    svg(rebuilt = false) {
+    svg(rebuilt = false, recolour = 0) {
       const { laid, settings } = present();
       const { shape } = settings;
       if (!rebuilt || !other) return (written.first ??= { svg: writeSvg(laid), shape });
-      if (written.rebuilt) return written.rebuilt;
+      if (written.rebuilt?.recolour === recolour) return written.rebuilt.file;
       const both = pairNow();
       both.finish(Infinity);
-      return (written.rebuilt = { svg: writeSvg(both.still()), shape });
+      const file = { svg: writeSvg(both.still(recolour)), shape };
+      written.rebuilt = { recolour, file };
+      return file;
     },
-    async film(movement, progress, stopped) {
+    async film({ movement = 'sweep', recolour }, progress, stopped) {
       const { settings } = present();
       if (!other) throw new Error('There is no second picture to film.');
       const both = pairNow();
@@ -354,7 +362,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         by.show(both.scene);
         const draw = (moment: number) => {
           if (lost) throw new LostContext();
-          by.move(both.at(moment, movement));
+          by.move(both.at(moment, movement, recolour));
           by.look(seen);
           return surface;
         };

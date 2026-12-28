@@ -432,6 +432,30 @@ describe('a second picture', () => {
     expect(places(drawing(other).tiles)).toEqual(places(drawing(r).tiles));
   });
 
+  it('is recoloured without its stamps or its match being made again, in the drawing and in the file', () => {
+    const r = rig();
+    const { engine } = held(r);
+    const now = drawing(r);
+    const [own, { shows }] = [places(now.tiles), now];
+    const file = engine.svg(true).svg;
+    engine.look({ ...at(1), recolour: 1 });
+    const all = places(now.tiles);
+    expect(all).not.toEqual(own);
+    expect(now.shows).toBe(shows);
+    expect(engine.svg(true).svg).toBe(file);
+    const recoloured = engine.svg(true, 1).svg;
+    expect(recoloured).not.toBe(file);
+    expect(engine.svg(true, 1).svg).toBe(recoloured);
+    engine.look({ ...at(0.5), recolour: 1 });
+    const [half] = [places(now.tiles)];
+    engine.look({ ...at(0.5), recolour: 0 });
+    expect(places(now.tiles)).not.toEqual(half);
+    engine.look(at(1));
+    expect(places(now.tiles)).toEqual(own);
+    expect(engine.svg(true).svg).toBe(file);
+    expect(engine.svg(false, 1)).toEqual(engine.svg());
+  });
+
   it('is forgotten when it is taken away, and nothing is as if it had been', () => {
     const [r, plain] = [rig(), rig()];
     const { engine } = held(r);

@@ -18,11 +18,11 @@ export function createHandler(
   /** Goes up with each film, and as one is called off: only the newest goes on. */
   let films = 0;
 
-  const film = async (from: Engine, movement: MovementId) => {
+  const film = async (from: Engine, how: { movement: MovementId; recolour: number }) => {
     const mine = ++films;
     try {
       const told = (part: number) => post({ type: 'filming', part });
-      const made = await from.film(movement, told, () => mine !== films);
+      const made = await from.film(how, told, () => mine !== films);
       post({ type: 'filmed', ...made }, [made.bytes.buffer]);
     } catch (error) {
       const why = error instanceof CannotFilm ? 'cannot' : error instanceof FilmStopped ? 'cut' : 'failed';
@@ -52,7 +52,7 @@ export function createHandler(
         engine.second(message.picture);
         return;
       case 'film':
-        void film(engine, message.movement);
+        void film(engine, message);
         return;
       case 'cut':
         films++;
@@ -65,10 +65,14 @@ export function createHandler(
         post({ type: 'looked', id: message.id });
         return;
       case 'svg':
-        post({ type: 'svg', id: message.id, ...engine.svg(message.rebuilt) });
+        post({ type: 'svg', id: message.id, ...engine.svg(message.rebuilt, message.recolour) });
         return;
       case 'size':
-        post({ type: 'size', id: message.id, bytes: new Blob([engine.svg(message.rebuilt).svg]).size });
+        post({
+          type: 'size',
+          id: message.id,
+          bytes: new Blob([engine.svg(message.rebuilt, message.recolour).svg]).size,
+        });
         return;
       case 'finish':
         post({ type: 'finish', id: message.id, done: engine.finish(SLICE) });

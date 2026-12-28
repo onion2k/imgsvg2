@@ -16,12 +16,15 @@ export interface Pair {
   readonly scene: Scene;
   /** Goes up whenever what is drawn at a moment comes to differ. */
   readonly version: number;
-  /** The tiles from 0, the first picture, to 1, the second made from them. Good until it is next asked. */
-  at(moment: number, movement: MovementId): readonly DrawnTile[];
+  /**
+   * The tiles from 0, the first picture, to 1, the second made from them, recoloured so far towards its colours. Good
+   * until it is next asked.
+   */
+  at(moment: number, movement: MovementId, recolour?: number): readonly DrawnTile[];
   /** Works at the match for so long, in milliseconds, and says whether it is finished. */
   finish(ms: number): boolean;
   /** The second picture as it is made just now. */
-  still(): Scene;
+  still(recolour?: number): Scene;
 }
 
 export function pairOf(
@@ -34,16 +37,20 @@ export function pairOf(
   const match = matcher(from, to, settings.seed);
   let finished = false;
   let version = 0;
-  let made: Rebuilt | undefined;
-  let path: { kind: MovementId; at: (moment: number) => readonly DrawnTile[] } | undefined;
-  const now = () => (made ??= rebuilt(from, to, match.source));
+  let made: { recolour: number; rebuilt: Rebuilt } | undefined;
+  let path: { kind: MovementId; recolour: number; at: (moment: number) => readonly DrawnTile[] } | undefined;
+  const now = (recolour: number) => {
+    if (made?.recolour !== recolour) made = { recolour, rebuilt: rebuilt(from, to, match.source, recolour) };
+    return made.rebuilt;
+  };
   return {
     scene: { ...to, finest: Math.min(from.finest, to.finest), stamps: both.stamps, tiles: from.tiles },
     get version() {
       return version;
     },
-    at(moment, kind) {
-      if (path?.kind !== kind) path = { kind, at: moving(from, now(), both, kind, settings.seed) };
+    at(moment, kind, recolour = 0) {
+      if (path?.kind !== kind || path.recolour !== recolour)
+        path = { kind, recolour, at: moving(from, now(recolour), both, kind, settings.seed) };
       return path.at(moment);
     },
     finish(ms) {
@@ -59,6 +66,6 @@ export function pairOf(
       }
       return finished;
     },
-    still: () => now().scene,
+    still: (recolour = 0) => now(recolour).scene,
   };
 }
