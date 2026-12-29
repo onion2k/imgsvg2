@@ -165,7 +165,7 @@ button:disabled,
 }
 
 /* A real input lies over what is drawn for it, unseen, and takes the click, the drop and the focus itself. */
-:is(.button, .choice label, .shapes label, .picture label) input {
+:is(.button, .choice label, .shapes label, .picture) input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -318,53 +318,32 @@ input[type='range']:disabled {
   color: var(--soft);
 }
 
-#pictures {
-  /* The words between it and the heading, which floats, are gone by the time it shows. */
-  clear: both;
-  display: grid;
-  /* Or a long name would push the buttons off the side. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  margin-bottom: 8px;
-}
-
-.picture {
-  display: flex;
-  gap: 4px;
-}
-
-.picture label {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: var(--control);
-  padding: 0 8px;
-  border: 1px solid var(--edge);
-  border-radius: var(--corner);
-}
-
-.picture span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-:is(.picture, .kept) button {
+:is(.kept, .strip-tools, #keepers) button {
   flex: none;
   width: var(--control);
   padding: 0;
 }
 
+.titled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.titled .part {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Filled in, as whatever is chosen is. */
-.picture [aria-pressed='true'] {
+#keepers [aria-pressed='true'] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--on-ink);
 }
 
-.picture [aria-pressed='true'] .icon {
+#keepers [aria-pressed='true'] .icon {
   fill: currentColor;
 }
 
@@ -499,7 +478,7 @@ input[type='range']:disabled {
   background: linear-gradient(to top right, transparent 46%, currentColor 46% 54%, transparent 54%);
 }
 
-:is(.choice, .shapes, .picture) label:has(:checked) {
+:is(.choice, .shapes) label:has(:checked) {
   background: var(--ink);
   color: var(--on-ink);
   font-weight: 500;
@@ -591,8 +570,9 @@ input[type='range']::-moz-range-thumb {
 }
 
 @media (hover: hover) {
-  button:not(:disabled, .primary, [aria-pressed='true']):hover,
+  button:not(:disabled, .primary, .crossing, [aria-pressed='true']):hover,
   .button:not(.primary):hover,
+  .crossing:hover .does,
   :is(.shapes, .choice) label:not(:has(:checked)):hover {
     background: var(--line);
   }
@@ -603,7 +583,8 @@ input[type='range']::-moz-range-thumb {
 .stage {
   grid-area: stage;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  /* Or the strip, which is as long as the video, would push it wider. */
+  grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -732,6 +713,194 @@ input[type='range']::-moz-range-thumb {
   pointer-events: none;
 }
 
+/* The strip: the video from its start to its end, each piece as wide as it is long. */
+
+.strip {
+  display: flex;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.strip-view {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.strip-run {
+  position: relative;
+  display: flex;
+  width: max-content;
+  /* Dragging would otherwise mark the words. */
+  user-select: none;
+}
+
+.strip-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line);
+}
+
+.picture,
+.crossing {
+  position: relative;
+  flex: none;
+  display: block;
+  height: 68px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.nothing {
+  flex: none;
+  height: 48px;
+  border-block: 1px solid var(--line);
+}
+
+/* Behind one that is clear in part, or that there is no small copy of. */
+.picture img {
+  display: block;
+  width: 100%;
+  height: 48px;
+  background: var(--field);
+  object-fit: cover;
+}
+
+.does {
+  display: grid;
+  place-content: center;
+  height: 48px;
+  overflow: hidden;
+  border-block: 1px solid var(--line);
+  background: var(--field);
+  color: var(--soft);
+}
+
+.strip .words {
+  display: block;
+  height: 20px;
+  padding: 1px 4px;
+  overflow: hidden;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.words b {
+  margin-right: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The one on show, and the crossings whose motion is chosen. */
+.strip :is(:checked ~ .words, [aria-pressed='true'] .words) {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+}
+
+:checked ~ .words b {
+  color: inherit;
+}
+
+.strip :is(:checked ~ img, [aria-pressed='true'] .does) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+/* Over its neighbours, which would otherwise hide half of the ring. */
+:is(.picture:has(:focus-visible), .crossing:focus-visible) {
+  z-index: 1;
+}
+
+/* What lies over the pieces, each put in its place from the start. */
+.strip-over {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 2;
+}
+
+/* What can be dragged is wider than what is seen of it. */
+.edge {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 12px;
+  height: 48px;
+  cursor: ew-resize;
+  touch-action: pan-x;
+}
+
+.edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  background: var(--edge);
+}
+
+.edge::after {
+  content: '';
+  position: absolute;
+  inset: 16px 3px;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: var(--panel);
+}
+
+.edge:is(:hover, .held)::before,
+.edge:is(:hover, .held)::after {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+/* A finger scrolls the strip, and has the sliders. */
+@media (pointer: coarse) {
+  .edge {
+    display: none;
+  }
+}
+
+.picture.held {
+  z-index: 3;
+  opacity: 0.75;
+}
+
+.picture.held input {
+  cursor: grabbing;
+}
+
+/* Where a picture that is dragged would go. */
+.strip-gap {
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 6px;
+  height: 56px;
+  border: 1px solid var(--panel);
+  background: var(--ink);
+  pointer-events: none;
+}
+
+/* Edged, so that it is seen over any picture. */
+.strip-line {
+  position: absolute;
+  top: -4px;
+  left: -1px;
+  width: 2px;
+  height: 76px;
+  outline: 1px solid var(--panel);
+  background: var(--ink);
+  pointer-events: none;
+}
+
 .empty {
   position: absolute;
   top: 50%;
@@ -847,7 +1016,7 @@ footer:has(.problem) {
 /* Focus */
 
 :is(button, select, input, .view, a, .spot):focus-visible,
-:is(.button, .choice label, .shapes label, .picture label):has(:focus-visible) {
+:is(.button, .choice label, .shapes label, .picture):has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -959,6 +1128,24 @@ footer:has(.problem) {
     background: var(--canvas);
   }
 
+  .strip {
+    display: block;
+  }
+
+  .strip-tools {
+    padding: 0 12px 8px;
+    border: 0;
+  }
+
+  /* Something of the controls is to be left under it. */
+  .app[data-panel='rebuild'] .canvas:has(+ .strip:not([hidden])) {
+    height: 12rem;
+  }
+
+  html:has(.app[data-panel='rebuild'] .strip:not([hidden])) {
+    scroll-padding-top: 27.5rem;
+  }
+
   .view {
     padding: 12px;
   }
@@ -1032,7 +1219,8 @@ footer:has(.problem) {
 
 /* On a short screen a stuck canvas would leave no room for the controls. */
 @media (max-width: 52rem) and (max-height: 36rem) {
-  html {
+  html,
+  html:has(.app[data-panel='rebuild'] .strip:not([hidden])) {
     scroll-padding-top: 0;
   }
 

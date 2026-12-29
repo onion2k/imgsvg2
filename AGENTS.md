@@ -42,7 +42,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
     it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
     own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
-    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion. With a `build` in it, 1 past the last is a stop with nothing in it, and both ways to and from that are by the first picture's path.
+    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion. `own` has the times that are a picture's
+    own, read by `pauseOf` and `durationOf` alone; `spansOf` is the whole of it in order, for the strip. With a `build` in it, 1 past the last is a stop with nothing in it, and both ways to and from that are by the first picture's path.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `staying.ts`: the calm movements, in which every tile stays in its place. What two pictures have in one place is one tile that changes, and never by
     its outline, which light may change as a picture goes by. Outlines that differ cross over, the old going only once it is covered, and a line goes
@@ -94,7 +95,10 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     rows for it. The frame at Start is handed over as a picture is, so all but what moves is as it is for one. What moves goes by
     `frame` in the queue, of which only the newest waits. In the group `data-for` says what is only for pictures or only for a clip.
   - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
-  - `pictures.ts`: the list in it: which there are, in what order, what is chosen for each, and which is on show.
+  - `pictures.ts`: which pictures there are, in what order, what is chosen for each, and which is on show. Each has a piece in the strip and a button in
+    `#keepers` that keeps it, of which only that of the one on show is seen.
+  - `strip.ts`: the strip under the canvas, for two pictures or more: it puts those pieces and the crossings in their places, from `spansOf` in `movement.ts` alone,
+    and has the line. It lies outside `#rebuild`, so what is `data-for` pictures does not hide it. `timeline.ts`: its sums, which know nothing of the page.
   - `shelf.ts`: the pictures kept in this browser, in IndexedDB. An entry is a persisted shape too: `readKept` takes every one written so far, and a new
     key has a default there. `kept.ts`: its rows, and the button that keeps a picture. `buttons.ts`: a button with an icon and a name.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
@@ -131,7 +135,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A way for the camera to go:** `drift` in `camera.ts`: `CAMERAS`, and how near and about where at each part of its way, in `windowOf`. Both kinds of camera
   take it up.
 - **Something else to choose for each picture, and remember on the shelf:** `sharp`: `Choices` and `readKept` in `shelf.ts`, `PLAIN` in `pictures.ts`, and its control
-  in `#this-picture`. `test/shelf.test.ts` holds the entries written before it.
+  in `#this-picture`. `test/shelf.test.ts` holds the entries written before it. `shelf.ts` and `kept.ts` pass each on by name in four places.
+- **A time of a picture's own:** `pause`: `Times` in `pictures.ts`. Change it inside `reroute` in `rebuild.ts`, which keeps what plays at its moment and
+  tells the shelf; a route is given copies, or the one from before is changed too.
 - **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
@@ -209,10 +215,13 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Framings:** one alone; five, and twelve more in all; two in one place; no pause; one by itself, which turns back to its first; Once, which ends on its last.
 - **Several pictures:** the list full, or added to by ten files at once, some not pictures; one clear all through in the middle, where every tile
   shrinks away and grows again; the one on show taken away; Once with no pause, or chosen on the way home; six at 200 across, which take some 10 s to match.
+- **The strip:** one picture or a clip, which have none; no pause, still 44px wide; Loop, Once and Build, which have other pieces; an edge at its limit, let go of
+  outside, or left by Escape; a picture taken away or added as it is dragged; scrolled by hand while it plays; the first, which stays.
+- **Times:** one alone with a pause of its own; All, which clears them; the way home, which has the last one's; a pause of 0 beside one of 5; a new first picture.
 - **Whole:** a sliver; one part clear, whose edge is too; an edge of many colours; a sharp one, which must lie where its tiles do; the first, which has none.
 - **Sharp:** no pause, where it is never seen; the shortest; Once, which ends on it; framings, between which it is tiles again; one clear in part, under which no tile
   may show; one far finer than the screen; Recolour under 100%, where it still has its own colours; changed while it plays or is filmed; a context lost while it shows.
-- **The shelf:** full; a file too large; storage refused, full, or with an entry that is damaged; two tabs; a very long name; the list full when Add is pressed.
+- **The shelf:** full; a file too large; storage refused, full, or with an entry that is damaged; a pause in it past the limits; two tabs; a very long name; the list full when Add is pressed.
 - **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.

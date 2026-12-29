@@ -222,7 +222,7 @@ function give(picture: Picture): void {
 
 const pixels = pixelReader();
 /** A clip as the picture that is its first frame. */
-async function firstOf(clip: Clip): Promise<Awaited<ReturnType<typeof loadPicture>>> {
+async function firstOf(clip: Clip): Promise<Omit<Awaited<ReturnType<typeof loadPicture>>, 'small'>> {
   const { width, height } = clip;
   return { pixels: pixels(await clip.still(0)), width, height };
 }
@@ -235,7 +235,7 @@ async function use(chosen: File | undefined): Promise<void> {
   let clip: Clip | undefined;
   try {
     clip = isClip(chosen) ? await openClip(chosen) : undefined;
-    const read = clip ? await firstOf(clip) : await loadPicture(chosen);
+    const read = clip ? { ...(await firstOf(clip)), small: undefined } : await loadPicture(chosen);
     // A bigger picture chosen first can finish last; only the latest one counts.
     if (ask !== chosenLast) {
       clip?.close();
@@ -245,7 +245,7 @@ async function use(chosen: File | undefined): Promise<void> {
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
-    if (rebuild) rebuild.ready(chosen, clip);
+    if (rebuild) rebuild.ready(chosen, read.small, clip);
     else clip?.close();
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
@@ -345,7 +345,7 @@ if (canPreview()) {
       fail(FAILED);
     },
   });
-  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), {
+  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), find('pictures', HTMLDivElement), {
     preview,
     mosaic,
     redraw: drawSoon,

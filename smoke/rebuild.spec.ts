@@ -3,6 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
 import type { Kind } from '../src/draw/engine';
 
+declare global {
+  interface Window {
+    /** The pause in each entry written to the shelf. */
+    puts: (number | undefined)[];
+  }
+}
+
 const test = base.extend<{ draw: Kind }>({ draw: ['webgl', { option: true }] });
 
 const problems: string[] = [];
@@ -40,7 +47,9 @@ const drawn = (page: Page) => page.evaluate(() => window.imgsvg.drawn());
 const source = (page: Page) => page.evaluate(() => window.imgsvg.svg());
 const group = (page: Page) => page.locator('#rebuild');
 const word = (page: Page) => page.locator('#rebuild-word');
-const button = (page: Page, name: string) => group(page).getByRole('button', { name, exact: true });
+/** The panel, and the strip under the canvas, which belongs with it. */
+const both = (page: Page) => page.locator('#rebuild, #pictures');
+const button = (page: Page, name: string) => both(page).getByRole('button', { name, exact: true });
 
 const recolour = (page: Page) => group(page).getByRole('slider', { name: 'Recolour', exact: true });
 
@@ -66,7 +75,7 @@ async function open(page: Page, draw: Kind, settings = 'across=30&variance=0') {
   await drawn(page);
 }
 const add = (page: Page) => page.getByLabel('Add pictures');
-const row = (page: Page, name: string) => group(page).getByRole('radio', { name, exact: true });
+const row = (page: Page, name: string) => both(page).getByRole('radio', { name, exact: true });
 async function chooseSecond(page: Page) {
   await add(page).setInputFiles(SECOND);
   await expect(row(page, '2 second.svg')).toBeChecked();
@@ -170,7 +179,8 @@ test('a picture after the first is cropped or whole, each for itself', async ({ 
   await expect(proportions('Crop')).toBeChecked();
   await row(page, '1 first.svg').check();
   await expect(part).toBeHidden();
-  await button(page, 'Move second.svg up').click();
+  await row(page, '3 second.svg').check();
+  await button(page, 'Move second.svg earlier').click();
   await row(page, '3 title.svg').check();
   await expect(proportions('Whole')).toBeChecked();
   await drawn(page);
@@ -390,7 +400,7 @@ test('a video starts with a fade, and the calm movements are chosen as any other
 test('framings change as the picture is come to, in place or by turning over', async ({ page, draw }) => {
   await open(page, draw, 'across=20&variance=0&shape=square');
   await answer(page, 'Build', 'None').check();
-  const [movement, whose] = [menu(page, 'Movement'), menu(page, 'Way to')];
+  const [movement, whose] = [menu(page, 'Movement'), menu(page, 'For')];
   const length = page.locator('#film-length');
   await expect(movement).toBeDisabled();
   await camera(page).selectOption('Framings');
@@ -410,8 +420,18 @@ test('framings change as the picture is come to, in place or by turning over', a
   await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg']);
   await row(page, '1 first.svg').check();
   await camera(page).selectOption('Still');
-  await expect(whose).toBeHidden();
+  // Nothing comes to it now, though it stands for a time that can be its own.
+  await whose.selectOption('1 first.svg');
+  await expect(movement).toBeDisabled();
+  await expect(slide(page, 'Duration')).toBeDisabled();
+  await expect(slide(page, 'Pause')).toBeEnabled();
+  await whose.selectOption('All pictures');
+  await expect(movement).toBeEnabled();
+  await expect(slide(page, 'Duration')).toBeEnabled();
   await camera(page).selectOption('Framings');
+  // The first goes somewhere now, but all of them still have a Duration.
+  await expect(whose).toHaveValue('all');
+  await expect(slide(page, 'Duration')).toBeEnabled();
   await whose.selectOption('1 first.svg');
   await movement.selectOption('By light');
   await whose.selectOption('2 second.svg');
@@ -512,6 +532,7 @@ test('the ends look like the two pictures that were chosen, with nothing set', a
   await row(page, '1 first.svg').check();
   await drawn(page);
   expect(await source(page)).toBe(alone);
+  await row(page, '2 second.svg').check();
   // The second by itself, of the proportions it is cropped to. In colours alone, as its edge may be sampled otherwise.
   await button(page, 'Remove second.svg').click();
   const cropped = SECOND.buffer.toString().replace(/width="200" height="400" viewBox="0 0 200 400"/, 'width="300" height="200" viewBox="0 133.333 200 133.333"'); // prettier-ignore
@@ -708,7 +729,7 @@ for (const width of [375, 320]) {
     await page.getByRole('button', { name: 'Video', exact: true }).click();
     await add(page).setInputFiles([SECOND, { ...THIRD, name: `${'a very long name '.repeat(5)}.svg` }]);
     await expect(page.locator('#whose')).toBeVisible();
-    const controls = 'button:visible, .button:visible, select:visible, .choice label:visible, .picture label:visible';
+    const controls = 'button:visible, .button:visible, select:visible, .choice label:visible';
     for (const control of await group(page).locator(controls).all()) {
       const box = (await control.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(42);
@@ -740,7 +761,8 @@ const THIRD = { name: 'third.svg', ...svg(300, 200, '<rect width="300" height="2
 const FOURTH = { name: 'fourth.svg', ...svg(300, 200, '<rect width="300" height="200" fill="#a0c"/><rect width="300" height="90" fill="#cfc"/>') }; // prettier-ignore
 const RING = { name: 'ring.svg', ...svg(200, 200, '<circle cx="100" cy="100" r="70" fill="none" stroke="#e40" stroke-width="40"/>') }; // prettier-ignore
 
-const rows = (page: Page) => page.locator('#pictures label').allTextContents();
+const rows = (page: Page) =>
+  page.locator('#pictures .picture input').evaluateAll((all) => all.map((one) => one.ariaLabel));
 const seenAt = (page: Page, moment: number) =>
   page.evaluate(async (when) => {
     await window.imgsvg.rebuild(when);
@@ -756,9 +778,9 @@ test('several pictures are added, moved and taken away, by the keyboard too', as
   await drawn(page);
   const files = new Map<string, string>();
   for (const name of await rows(page)) {
-    await row(page, name).check();
+    await row(page, name!).check();
     await drawn(page);
-    files.set(name.slice(2), await source(page));
+    files.set(name!.slice(2), await source(page));
   }
   expect(new Set(files.values()).size).toBe(4);
   await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /^The fourth picture, made from the first one's/);
@@ -766,12 +788,13 @@ test('several pictures are added, moved and taken away, by the keyboard too', as
   await page.getByRole('button', { name: 'Download SVG' }).click();
   expect((await downloading).suggestedFilename()).toBe('imgsvg-hex-rebuilt-4.svg');
 
-  // Up twice, the keyboard going with it to where it can go no further.
-  await expect(button(page, 'Move second.svg up')).toBeDisabled();
-  await button(page, 'Move fourth.svg up').press('Enter');
-  await expect(button(page, 'Move fourth.svg up')).toBeFocused();
+  // Earlier twice, the keyboard going with it to where it can go no further.
+  await expect(button(page, 'Move fourth.svg later')).toBeDisabled();
+  await button(page, 'Move fourth.svg earlier').press('Enter');
+  await expect(button(page, 'Move fourth.svg earlier')).toBeFocused();
   await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 second.svg', '3 fourth.svg', '4 third.svg']);
-  await button(page, 'Move fourth.svg up').press('Enter');
+  await button(page, 'Move fourth.svg earlier').press('Enter');
+  await expect(button(page, 'Move fourth.svg earlier')).toBeDisabled();
   await expect(row(page, '2 fourth.svg')).toBeFocused();
   await expect(row(page, '2 fourth.svg')).toBeChecked();
   await drawn(page);
@@ -820,6 +843,7 @@ test('the list can be changed while more pictures are being read', async ({ page
   // Long enough for one of the two to have been read.
   await page.waitForTimeout(1000);
   expect(await rows(page)).toHaveLength(3);
+  await row(page, '2 second.svg').check();
   await button(page, 'Remove second.svg').click();
   await drawn(page);
   await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 third.svg', '3 fourth.svg', '4 ring.svg']);
@@ -837,6 +861,7 @@ test('there can be six pictures, and what is left out is said', async ({ page, d
   expect(await rows(page)).toHaveLength(6);
   await expect(add(page)).toBeDisabled();
   await expect(page.locator('#full-hint')).toBeVisible();
+  await row(page, '6 ring.svg').check();
   await button(page, 'Remove ring.svg').click();
   await expect(add(page)).toBeEnabled();
   await expect(page.locator('#full-hint')).toBeHidden();
@@ -851,7 +876,7 @@ test('the tiles go from picture to picture and home, and end at the last where t
   await drawn(page);
   const stands: string[] = [];
   for (const name of await rows(page)) {
-    await row(page, name).check();
+    await row(page, name!).check();
     await drawn(page);
     stands.push(await page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join()));
   }
@@ -890,10 +915,10 @@ test('the tiles go from picture to picture and home, and end at the last where t
 test('each picture has a motion of its own, or all have the one', async ({ page, draw }) => {
   await open(page, draw, 'across=20&variance=0');
   await chooseSecond(page);
-  const whose = page.getByRole('combobox', { name: 'Way to' });
+  const whose = page.getByRole('combobox', { name: 'For' });
   const movement = page.getByRole('combobox', { name: 'Movement' });
   const spread = group(page).getByRole('slider', { name: 'Spread', exact: true });
-  await expect(whose).toBeHidden();
+  await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg']);
   await movement.selectOption('Swirl');
   await add(page).setInputFiles([THIRD, FOURTH]);
   await expect(whose).toBeVisible();
@@ -932,14 +957,478 @@ test('each picture has a motion of its own, or all have the one', async ({ page,
   await whose.selectOption('4 fourth.svg');
   await expect(spread).toHaveValue('100');
   // It goes with its picture, and what it is for is forgotten with it.
-  await button(page, 'Move fourth.svg up').click();
+  await row(page, '4 fourth.svg').check();
+  await button(page, 'Move fourth.svg earlier').click();
   await expect(whose.locator('option:checked')).toHaveText('3 fourth.svg');
   await expect(spread).toHaveValue('100');
   await button(page, 'Remove fourth.svg').click();
   await expect(whose).toHaveValue('all');
   await button(page, 'Remove third.svg').click();
+  await expect(whose).toBeVisible();
+  await button(page, 'Remove second.svg').click();
   await expect(whose).toBeHidden();
 });
+
+/** Each piece of the strip: what it is, how long it says it is, and how wide it is. */
+const strip = (page: Page) =>
+  page.locator('#pictures').evaluate((place) =>
+    [...place.querySelectorAll<HTMLElement>('.picture, .crossing, .nothing')].map((piece) => {
+      const { left, width } = piece.getBoundingClientRect();
+      const words = piece.ariaLabel ?? piece.querySelector('input')?.ariaLabel ?? 'nothing';
+      return { words, time: /[\d.]+ s/.exec(piece.textContent)?.[0], left, width };
+    }),
+  );
+const said = async (page: Page) => (await strip(page)).map(({ words, time }) => `${words}: ${time}`);
+/** Where the line is, from the left of the first piece. */
+const line = (page: Page) =>
+  page.evaluate(() => {
+    const [mark, piece] = ['.strip-line', '.strip-run > :first-child'].map((what) => document.querySelector(what)!);
+    return mark!.getBoundingClientRect().left + 1 - piece!.getBoundingClientRect().left;
+  });
+
+test('the strip shows the video in its order, each piece as wide as it is long', async ({ page, draw }) => {
+  await open(page, draw, 'across=12');
+  await expect(page.locator('#pictures')).toBeHidden();
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(page.locator('#pictures')).toBeVisible();
+  const loop = [
+    '1 first.svg: 1.2 s',
+    'Fade to 2 second.svg: 3.6 s',
+    '2 second.svg: 1.2 s',
+    'Fade to 3 third.svg: 3.6 s',
+    '3 third.svg: 1.2 s',
+  ];
+  await expect.poll(() => said(page)).toEqual([...loop, 'Fade home to 1 first.svg: 3.6 s']);
+  // The small pictures are let through by the page's own rules, and are there.
+  const wide = () =>
+    page.locator('.picture img').evaluateAll((all) => all.map((one) => (one as HTMLImageElement).naturalWidth > 100));
+  await expect.poll(wide).toEqual([true, true, true]);
+
+  const pieces = await strip(page);
+  for (const [i, { left }] of pieces.entries())
+    if (i) expect(left).toBeCloseTo(pieces[i - 1]!.left + pieces[i - 1]!.width, 0);
+  // 2.4 seconds between them, but for what is fixed: 44 pixels of a picture, and 20 of a crossing.
+  const scale = (pieces[1]!.width - 20 - (pieces[0]!.width - 44)) / 2.4;
+  expect(scale).toBeGreaterThanOrEqual(23.9);
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await expect.poll(async () => (await strip(page))[0]).toMatchObject({ time: '0 s', width: 44 });
+
+  await group(page).getByLabel('Pause, as a number').fill('1.2');
+  await answer(page, 'Ending', 'Once').check();
+  await expect.poll(() => said(page)).toEqual(loop);
+  await answer(page, 'Build', 'In and out').check();
+  await expect.poll(() => said(page)).toEqual(['nothing: undefined', 'Fade from nothing to 1 first.svg: 3.6 s', ...loop]); // prettier-ignore
+  await answer(page, 'Ending', 'Loop').check();
+  await expect.poll(() => said(page)).toEqual([...loop, 'Fade to nothing: 3.6 s', 'nothing: undefined', 'Fade from nothing to 1 first.svg: 3.6 s']); // prettier-ignore
+  await menu(page, 'Movement').selectOption('Swirl');
+  await expect.poll(async () => (await said(page))[1]).toBe('Swirl to 2 second.svg: 3.6 s');
+  // One left is a video of itself, with no order to show.
+  for (const name of ['second.svg', 'third.svg']) await button(page, `Remove ${name}`).click();
+  await expect(page.locator('#pictures')).toBeHidden();
+});
+
+test('a crossing in the strip has the controls be for its motion', async ({ page, draw }) => {
+  await open(page, draw, 'across=12');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await drawn(page);
+  const address = page.url();
+  const whose = menu(page, 'For');
+  await button(page, 'Fade to 2 second.svg').click();
+  await expect(whose.locator('option:checked')).toHaveText('2 second.svg');
+  await expect(menu(page, 'Movement')).toBeInViewport();
+  await menu(page, 'Movement').selectOption('Flip');
+  await expect(button(page, 'Flip to 2 second.svg')).toHaveAttribute('aria-pressed', 'true');
+  // The last is the way home as well, and both say so.
+  await button(page, 'Fade home to 1 first.svg').press('Enter');
+  await expect(whose.locator('option:checked')).toHaveText('3 third.svg');
+  await expect(button(page, 'Fade home to 1 first.svg')).toBeFocused();
+  for (const [name, is] of [
+    ['Fade home to 1 first.svg', true],
+    ['Fade to 3 third.svg', true],
+    ['Flip to 2 second.svg', false],
+  ] as const)
+    // prettier-ignore
+    await expect(button(page, name)).toHaveAttribute('aria-pressed', String(is));
+  // By the menu it is the same, and pressed again it is for all.
+  await whose.selectOption('2 second.svg');
+  await expect(button(page, 'Flip to 2 second.svg')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Flip to 2 second.svg').click();
+  await expect(whose).toHaveValue('all');
+  // Nothing in the strip is a setting, or on show for being pressed.
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await row(page, '2 second.svg').press('ArrowRight');
+  await expect(row(page, '3 third.svg')).toBeChecked();
+  await drawn(page);
+  await expect(page.locator('#mosaic')).toHaveAttribute('aria-label', /^The third picture/);
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(address);
+});
+
+test('a line goes along the strip as it plays, which goes on with it until it is scrolled away', async ({
+  page,
+  draw,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await open(page, draw, 'across=12');
+  await page.getByRole('button', { name: 'Video', exact: true }).click();
+  await add(page).setInputFiles([SECOND, THIRD, FOURTH]);
+  await expect(row(page, '4 fourth.svg')).toBeVisible();
+  await group(page).getByLabel('Duration, as a number').fill('2');
+  await group(page).getByLabel('Pause, as a number').fill('0.5');
+  await row(page, '1 first.svg').check();
+  await drawn(page);
+  await expect(page.locator('.strip-line')).toBeHidden();
+  await button(page, 'Play').click();
+  await expect(page.locator('.strip-line')).toBeVisible();
+  const along = () => page.locator('.strip-view').evaluate((view) => view.scrollLeft);
+  const inSight = async () => {
+    const box = (await page.locator('.strip-line').boundingBox())!;
+    return box.x >= 0 && box.x <= 375;
+  };
+  // It sets off from the first, whose crossing begins where its piece ends.
+  const [first] = await strip(page);
+  expect(await line(page)).toBeGreaterThanOrEqual(first!.width - 1);
+  await expect.poll(along, { timeout: 10_000 }).toBeGreaterThan(100);
+  expect(await inSight()).toBe(true);
+  // Taken back by hand, it is left where it was put.
+  await page.locator('.strip-view').evaluate((view) => (view.scrollLeft = 0));
+  await page.waitForTimeout(500);
+  expect(await inSight()).toBe(false);
+  expect(await along()).toBe(0);
+  await button(page, 'Stop').click();
+  await expect(page.locator('.strip-line')).toBeHidden();
+});
+
+const box = async (page: Page, what: string) => (await page.locator(what).boundingBox())!;
+/** Takes hold of something in the strip and moves it so far, letting go of it unless told otherwise. */
+async function drag(page: Page, what: string, by: number, then: 'up' | 'hold' = 'up') {
+  const { x, y, width, height } = await box(page, what);
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + by / 2, y + height / 2, { steps: 4 });
+  await page.mouse.move(x + width / 2 + by, y + height / 2, { steps: 4 });
+  if (then === 'up') await page.mouse.up();
+}
+const edge = (which: string) => `[data-edge="${which}"]`;
+const times = async (page: Page) => (await strip(page)).map(({ time }) => time);
+
+test('a picture has times of its own, by the panel, until all are given one', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  const [whose, pause, duration] = [menu(page, 'For'), slide(page, 'Pause'), slide(page, 'Duration')];
+  const length = page.locator('#film-length');
+  await expect(length).toContainText('14.4 seconds');
+  await whose.selectOption('1 first.svg');
+  await expect(duration).toBeDisabled();
+  await group(page).getByLabel('Pause, as a number').fill('3');
+  await whose.selectOption('3 third.svg');
+  await expect(pause).toHaveValue('1.2');
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  // The way home has the time of the last, as it has its motion.
+  await expect.poll(() => times(page)).toEqual(['3 s', '3.6 s', '1.2 s', '1 s', '1.2 s', '1 s']);
+  await expect(length).toContainText('11 seconds');
+  // It goes with its picture.
+  await row(page, '3 third.svg').check();
+  await button(page, 'Move third.svg earlier').click();
+  await expect.poll(() => times(page)).toEqual(['3 s', '1 s', '1.2 s', '3.6 s', '1.2 s', '3.6 s']);
+  await expect(whose.locator('option:checked')).toHaveText('2 third.svg');
+  await expect(duration).toHaveValue('1');
+  // What nothing was said of follows the rest, and another picture has none of its own.
+  await add(page).setInputFiles(FOURTH);
+  await expect.poll(() => times(page)).toEqual(['3 s', '1 s', '1.2 s', '3.6 s', '1.2 s', '3.6 s', '1.2 s', '3.6 s']);
+  await whose.selectOption('All pictures');
+  await group(page).getByLabel('Pause, as a number').fill('2');
+  await expect.poll(() => times(page)).toEqual(['2 s', '1 s', '2 s', '3.6 s', '2 s', '3.6 s', '2 s', '3.6 s']);
+  await group(page).getByLabel('Duration, as a number').fill('2');
+  await expect.poll(async () => new Set(await times(page))).toEqual(new Set(['2 s']));
+  // Another first picture begins with none, and the rest keep theirs.
+  await whose.selectOption('1 first.svg');
+  await group(page).getByLabel('Pause, as a number').fill('5');
+  await whose.selectOption('4 fourth.svg');
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await page.locator('#file').setInputFiles({ ...RING, name: 'other.svg' });
+  await expect(row(page, '1 other.svg')).toBeVisible();
+  await expect.poll(() => times(page)).toEqual(['2 s', '2 s', '2 s', '2 s', '2 s', '2 s', '0 s', '2 s']);
+});
+
+test('an edge is dragged to change a time, and stays under the pointer', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await drawn(page);
+  const address = page.url();
+  const pieces = await strip(page);
+  const scale = (pieces[1]!.width - 20) / 3.6;
+  // One edge to each time: the way home follows the way to the last.
+  await expect(page.locator('.edge')).toHaveCount(5);
+  const was = await box(page, edge('pause-0'));
+  await drag(page, edge('pause-0'), 60, 'hold');
+  const to = Number((1.2 + 60 / scale).toFixed(1));
+  await expect.poll(async () => (await times(page))[0]).toBe(`${to} s`);
+  // To half a tenth of a second.
+  expect(Math.abs((await box(page, edge('pause-0'))).x - was.x - 60)).toBeLessThanOrEqual(0.05 * scale + 0.6);
+  // Past the limit it stops, and comes back with the pointer.
+  await page.mouse.move(5, was.y + 24);
+  await expect.poll(async () => (await times(page))[0]).toBe('0 s');
+  await page.mouse.move(was.x + 6 + 60, was.y + 24);
+  await expect.poll(async () => (await times(page))[0]).toBe(`${to} s`);
+  await page.mouse.up();
+  expect((await times(page)).slice(1)).toEqual(['3.6 s', '1.2 s', '3.6 s', '1.2 s', '3.6 s']);
+  await menu(page, 'For').selectOption('1 first.svg');
+  await expect(slide(page, 'Pause')).toHaveValue(String(to));
+
+  // Escape has it as it was, which for this one is as the rest are.
+  await drag(page, edge('duration-1'), -30, 'hold');
+  await expect.poll(async () => (await times(page))[1]).not.toBe('3.6 s');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await times(page))[1]).toBe('3.6 s');
+  await page.mouse.move(400, 300);
+  await page.mouse.up();
+  await menu(page, 'For').selectOption('All pictures');
+  await group(page).getByLabel('Duration, as a number').fill('2');
+  await expect.poll(() => times(page)).toEqual([`${to} s`, '2 s', '1.2 s', '2 s', '1.2 s', '2 s']);
+  // Nothing was chosen by it, and it is no setting.
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await expect(menu(page, 'For')).toHaveValue('all');
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(address);
+});
+
+test('what plays is at the same moment as an edge is dragged, and a video is called off', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await group(page).getByLabel('Duration, as a number').fill('10');
+  await drawn(page);
+  await row(page, '1 first.svg').check();
+  await drawn(page);
+  await button(page, 'Play').click();
+  await expect(page.locator('.strip-line')).toBeVisible();
+  /** How far along the crossing the line is, which is how far the tiles are. */
+  const part = async () => {
+    const [first, crossing] = await strip(page);
+    return ((await line(page)) - first!.width) / crossing!.width;
+  };
+  await expect.poll(part).toBeGreaterThan(0.1);
+  const before = await part();
+  await drag(page, edge('pause-0'), 80);
+  const after = await part();
+  expect(after).toBeGreaterThanOrEqual(before - 0.01);
+  // No more than some two seconds can have gone by, of ten.
+  expect(after - before).toBeLessThan(0.3);
+  // The line goes with its piece at once, and not a frame after it.
+  const moved = await page.evaluate(() => {
+    const left = (what: string) => document.querySelector(what)!.getBoundingClientRect().left;
+    const along = () => left('.strip-line') - left('.crossing');
+    const before = along();
+    const pause = document.querySelector<HTMLInputElement>('#pause')!;
+    pause.value = '5';
+    pause.dispatchEvent(new Event('input', { bubbles: true }));
+    return along() - before;
+  });
+  expect(Math.abs(moved)).toBeLessThan(8);
+  await expect(button(page, 'Stop')).toBeVisible();
+  await button(page, 'Stop').click();
+  await button(page, 'Save video').click();
+  await expect(button(page, 'Cancel')).toBeVisible();
+  await drag(page, edge('pause-1'), -30);
+  await expect(button(page, 'Save video')).toBeVisible();
+  // It is called off, and not made before the edge was moved.
+  await expect(word(page)).toBeHidden();
+});
+
+test('a thumbnail is dragged to another place, but not the first, or before it', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD, FOURTH]);
+  await expect(row(page, '4 fourth.svg')).toBeVisible();
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await drawn(page);
+  const at = (i: number) => `.strip-run > :nth-child(${2 * i - 1})`;
+  const middle = async (i: number) => {
+    const { x, width } = await box(page, at(i));
+    return x + width / 2;
+  };
+  const order = async () => (await rows(page)).map((name) => name!.slice(2, -4));
+  // To the end, with a mark where it would go.
+  await drag(page, at(2), (await middle(4)) - (await middle(2)) + 8, 'hold');
+  await expect(page.locator('.strip-gap')).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['first', 'third', 'fourth', 'second']);
+  await expect(page.locator('.strip-gap')).toBeHidden();
+  // It is still what is on show, and one that is not is not chosen by being dragged.
+  await expect(row(page, '4 second.svg')).toBeChecked();
+  await drag(page, at(3), (await middle(1)) - (await middle(3)) - 20);
+  await expect.poll(order).toEqual(['first', 'fourth', 'third', 'second']);
+  await expect(row(page, '4 second.svg')).toBeChecked();
+  // The first stays, a little way is a press, and Escape leaves all as it was.
+  await drag(page, at(1), 300, 'hold');
+  await expect(page.locator('.picture.held')).toHaveCount(0);
+  await page.mouse.up();
+  await drag(page, at(3), (await middle(2)) - (await middle(3)) - 8, 'hold');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.strip-gap')).toBeHidden();
+  expect(await order()).toEqual(['first', 'fourth', 'third', 'second']);
+  await expect(row(page, '4 second.svg')).toBeChecked();
+  await drag(page, at(2), 3);
+  await expect(row(page, '2 fourth.svg')).toBeChecked();
+  // Taken away while it is dragged, there is nothing to be moved.
+  await drag(page, at(2), 200, 'hold');
+  await button(page, 'Remove fourth.svg').press('Enter');
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['first', 'third', 'second']);
+});
+
+test('a drag goes on as the strip changes under it, and ends with its picture', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '3 third.svg')).toBeVisible();
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  const order = async () => (await rows(page)).map((name) => name!.slice(2, -4));
+  const at = (i: number) => `.strip-run > :nth-child(${2 * i - 1})`;
+  // Held within its own place as another comes, it stays there.
+  await drag(page, at(2), 10, 'hold');
+  await add(page).setInputFiles(FOURTH);
+  await expect(row(page, '4 fourth.svg')).toBeVisible();
+  const held = await box(page, at(2));
+  await page.mouse.move(held.x + held.width / 2 + 2, held.y + 24);
+  await expect(page.locator('.strip-gap')).toBeHidden();
+  // To the end, which is not where it was when it was taken hold of.
+  const last = await box(page, at(4));
+  await page.mouse.move(last.x + last.width / 2 + 8, held.y + 24, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['first', 'third', 'fourth', 'second']);
+
+  // Moved by the keyboard as it is held, it is where that put it, and is held no longer.
+  await row(page, '2 third.svg').check();
+  await drag(page, at(2), 12, 'hold');
+  await button(page, 'Move third.svg later').press('Enter');
+  await page.mouse.up();
+  await expect(page.locator('.picture.held')).toHaveCount(0);
+  await expect.poll(order).toEqual(['first', 'fourth', 'third', 'second']);
+
+  // Taken away, there is nothing left to say where it would go, and Escape is free for whatever else has a use for it.
+  await drag(page, at(3), 200, 'hold');
+  await expect(page.locator('.strip-gap')).toBeVisible();
+  await button(page, 'Remove third.svg').press('Enter');
+  await expect(page.locator('.strip-gap')).toBeHidden();
+  const free = page.evaluate(
+    () => new Promise((resolve) => window.addEventListener('keydown', (event) => setTimeout(() => resolve(!event.defaultPrevented)), { once: true })), // prettier-ignore
+  );
+  await page.keyboard.press('Escape');
+  expect(await free).toBe(true);
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['first', 'fourth', 'second']);
+});
+
+test('an edge brought back to where it was is put back by Escape too', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await add(page).setInputFiles(SECOND);
+  await expect(row(page, '2 second.svg')).toBeVisible();
+  await button(page, 'Keep second.svg').click();
+  await expect(page.locator('#kept-list .name')).toHaveCount(1);
+  await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called on the store it is asked of.
+    const put = IDBObjectStore.prototype.put;
+    window.puts = [];
+    IDBObjectStore.prototype.put = function (value: { pause?: number }) {
+      window.puts.push(value.pause);
+      return put.call(this, value);
+    };
+  });
+  const { x, y } = await box(page, edge('pause-1'));
+  await page.mouse.move(x + 6, y + 24);
+  await page.mouse.down();
+  await page.mouse.move(x + 46, y + 24, { steps: 20 });
+  await expect.poll(async () => (await times(page))[2]).not.toBe('1.2 s');
+  await page.mouse.move(x + 6, y + 24, { steps: 20 });
+  await expect.poll(async () => (await times(page))[2]).toBe('1.2 s');
+  // Every one is the whole file written again, so it is not at every step.
+  expect((await page.evaluate(() => window.puts)).length).toBeLessThan(5);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.puts.at(-1) ?? 'none')).toBe('none');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.puts.at(-1) ?? 'none')).toBe('none');
+});
+
+test('a video has each picture for its own time, as the preview does', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=40&variance=0&shape=square&gap=0');
+  await add(page).setInputFiles([THIRD, FOURTH]);
+  await expect(row(page, '3 fourth.svg')).toBeVisible();
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  for (const [name, pause, duration] of [['1 first.svg', '1.5', undefined], ['3 fourth.svg', '0.5', '2']] as const) {
+    await menu(page, 'For').selectOption(name);
+    await group(page).getByLabel('Pause, as a number').fill(pause);
+    if (duration) await group(page).getByLabel('Duration, as a number').fill(duration);
+  } // prettier-ignore
+  // 1.5 and 1, 0 and 2, 0.5 and 2 home.
+  await expect(page.locator('#film-length')).toContainText('7 seconds');
+  const bytes = Buffer.from(await page.evaluate(async () => [...(await window.imgsvg.film())]));
+  const places: [number, number][] = [[0.25, 0.25], [0.75, 0.75]]; // prettier-ignore
+  const when = [0.75, 1.4, 2, 2.5, 3.5, 4.75, 6];
+  const { seen, lasts } = await played(page, bytes, when.map((time) => time + 0.01), places); // prettier-ignore
+  expect(lasts).toBeCloseTo(7, 1);
+  for (const [i, time] of when.entries()) {
+    await page.evaluate((seconds) => window.imgsvg.hold(seconds), time);
+    const wanted = await page.evaluate(async (at) => {
+      const { width, height, data } = await window.imgsvg.pixels(1);
+      return at.map(([x, y]) => {
+        const sums = [0, 0, 0];
+        for (let dy = -10; dy < 10; dy++)
+          for (let dx = -10; dx < 10; dx++)
+            for (const c of [0, 1, 2]) sums[c]! += data[(Math.floor(y * height + dy) * width + Math.floor(x * width + dx)) * 4 + c]! / 400; // prettier-ignore
+        return sums;
+      });
+    }, places);
+    seen[i]!.forEach((colour, j) => near(colour, wanted[j]!));
+  }
+});
+
+test('one picture with nothing to do but one framing, and no pause, still has a video', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0');
+  await answer(page, 'Build', 'None').check();
+  await camera(page).selectOption('Framings');
+  await button(page, 'Take away').click();
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await expect(page.locator('#film-length')).toContainText('3.6 seconds');
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.waitForTimeout(300);
+  await button(page, 'Stop').click();
+});
+
+for (const width of [375, 320])
+  test(`the strip is worked by a thumb ${width} wide, and only with the video`, async ({ page, draw }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, draw, 'across=12');
+    const place = page.locator('#pictures');
+    await page.getByRole('button', { name: 'Video', exact: true }).click();
+    await add(page).setInputFiles([SECOND, THIRD]);
+    await expect(place).toBeVisible();
+    // As narrow as any can be: no pause, and the shortest crossing.
+    await group(page).getByLabel('Duration, as a number').fill('1');
+    await group(page).getByLabel('Pause, as a number').fill('0');
+    for (const one of await place.locator('button, label').all()) {
+      const box = (await one.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    for (const one of await place.locator('.strip-tools button').all()) {
+      const box = (await one.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    expect((await page.locator('.canvas').boundingBox())!.height).toBeGreaterThanOrEqual(190);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // What is come to by the keyboard is not under what is stuck to the top.
+    await menu(page, 'Movement').focus();
+    const [stuck, menu_] = [await page.locator('.stage').boundingBox(), await menu(page, 'Movement').boundingBox()];
+    expect(menu_!.y).toBeGreaterThanOrEqual(stuck!.y + stuck!.height);
+    await page.getByRole('button', { name: 'Shape', exact: true }).click();
+    await expect(place).toBeHidden();
+  });
 
 test('the frame is shown on the preview where it cuts, at every zoom', async ({ page, draw }) => {
   await open(page, draw, 'across=20');
@@ -1204,8 +1693,8 @@ test('several pictures are built too, the first coming its own way', async ({ pa
   await add(page).setInputFiles([SECOND, THIRD]);
   await expect(row(page, '3 third.svg')).toBeVisible();
   await drawn(page);
-  const whose = menu(page, 'Way to');
-  await expect(whose.locator('option')).toHaveText(['All pictures', '2 second.svg', '3 third.svg']);
+  const whose = menu(page, 'For');
+  await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg', '3 third.svg']);
   const plain = [await seenAt(page, 0), await seenAt(page, 1.4)];
   await answer(page, 'Build', 'In and out').check();
   await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg', '3 third.svg']);
@@ -1465,7 +1954,8 @@ test('each picture has a camera of its own, and one that is added begins with th
   await expect(camera(page)).toHaveValue('in');
   await expect(marker(page)).toHaveAttribute('aria-valuetext', '40% across, 50% down');
   // It goes with its picture as they change places.
-  await button(page, 'Move third.svg up').click();
+  await row(page, '3 third.svg').check();
+  await button(page, 'Move third.svg earlier').click();
   await row(page, '3 second.svg').check();
   await expect(camera(page)).toHaveValue('still');
   await row(page, '2 third.svg').check();

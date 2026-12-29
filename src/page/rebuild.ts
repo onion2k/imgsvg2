@@ -8,6 +8,7 @@ import {
   MOTION_LIMITS,
   MOVEMENTS,
   onwards,
+  spansOf,
   retimed,
   startsOf,
   stays,
@@ -31,10 +32,11 @@ import { numberControl } from './controls';
 import { createFootage } from './footage';
 import type { Plain } from './messages';
 import { createKept } from './kept';
-import { createPictures, PLAIN } from './pictures';
+import { createPictures, PLAIN, type Added, type Times } from './pictures';
 import { NoFilm, type Preview } from './preview';
 import { createShelf, type Choices } from './shelf';
 import { createStaging } from './staging';
+import { createStrip } from './strip';
 
 interface Size {
   readonly width: number;
@@ -45,7 +47,7 @@ export interface Rebuild {
   /** Which picture is on show, the first being 0 and the others made from its tiles. */
   readonly shown: number;
   /** There is a first picture, read from this file, whose tiles there are to use, or the first frame of a clip. */
-  ready(file: File, clip?: Clip): void;
+  ready(file: File, small: Blob | undefined, clip?: Clip): void;
   /** Shows the pictures that were kept, as they are in the store now. */
   shelve(): void;
   /**
@@ -87,6 +89,8 @@ function tenths(told: (hundredths: number) => void): (part: number) => void {
 
 export function createRebuild(
   group: HTMLElement,
+  /** Where the pictures are, in their order and for as long as they last. */
+  place: HTMLElement,
   {
     preview,
     mosaic,
@@ -151,7 +155,7 @@ export function createRebuild(
   let fit: FitId = 'fill';
   let size: Size = { width: 1, height: 1 };
   /** The first picture, and how it comes from nothing and the last goes to it. One that is added begins with the same. */
-  const first = { number: 0, name: '', path: usual('fade'), ...PLAIN };
+  const first: Omit<Added, 'file' | 'name'> & { name: string } = { number: 0, name: '', path: usual('fade'), ...PLAIN };
   /** What was chosen for one that is on its way from the shelf to be the first. */
   let opening: { readonly file: File; readonly choices: Choices } | undefined;
   let firstFile: File | undefined;
@@ -189,8 +193,30 @@ export function createRebuild(
       },
     },
   );
+  const strip = createStrip(place, {
+    choose(number) {
+      // Chosen again, the controls are for all of them once more.
+      whose.value = whose.value === String(number) ? 'all' : String(number);
+      showMotion();
+      find('motion').scrollIntoView();
+    },
+    order: (number, to) => pictures.move(number, to),
+    grasp(number, key) {
+      const one = everyOne().find((picture) => picture.number === number)!;
+      const had = one[key];
+      const set = (to: number | undefined) => reroute(() => (one[key] = to));
+      const shot = rows.staging.shots?.[everyOne().indexOf(one)];
+      return {
+        from: had ?? times[key],
+        limits: MOTION_LIMITS[key],
+        shares: key === 'pause' && shot?.how === 'framings' ? shot.framings.length : 1,
+        set,
+        back: () => set(had),
+      };
+    },
+  });
   const pictures = createPictures(
-    { list: find('pictures'), file: find<HTMLInputElement>('more'), full: find('full-hint') },
+    { place, file: find<HTMLInputElement>('more'), full: find('full-hint'), keepers: find('keepers') },
     {
       changed: (fresh) => listed(fresh),
       chosen: () => chosen(),
@@ -200,6 +226,9 @@ export function createRebuild(
       room: (is) => shelf.room(is),
     },
   );
+  const everyOne = () => [first, ...pictures.added];
+  /** Copied, as a route is held to what it was before a time was changed. */
+  const own = () => everyOne().map(({ duration, pause }) => ({ duration, pause }));
   const paths = (): readonly Path[] => pictures.added.map(({ path }) => path);
   const rows = createStaging(group, mosaic, {
     changed: (change) => reroute(change),
@@ -210,6 +239,7 @@ export function createRebuild(
     const { added, shown } = pictures;
     rows.list([first, ...added], shown);
     const one = added[shown - 1];
+    find('this-picture-name').textContent = one ? `This picture: ${shown + 1} ${one.name}` : added.length ? `This picture: 1 ${first.name}` : 'This picture'; // prettier-ignore
     // The first is what the others are brought to.
     find('proportions-row').hidden = !one;
     for (const input of proportions) input.checked = input.value === one?.proportions;
@@ -269,7 +299,7 @@ export function createRebuild(
       sharp: all.flatMap(({ sharp }, i) => (sharp ? [i] : [])),
     };
   };
-  const route = (): Route => staged({ paths: paths(), build: build(), ...times }, staging());
+  const route = (): Route => staged({ paths: paths(), build: build(), ...times, own: own() }, staging());
   const see = ({ moment, ...stage }: Stage) => {
     if (footage.clip) {
       preview.at({});
@@ -288,6 +318,7 @@ export function createRebuild(
     cancelAnimationFrame(ticking);
     if (!playing) return;
     playing = false;
+    strip.line(undefined);
     label(play, 'Play');
     stopClip();
     rows.mark(opened && !footage.clip);
@@ -368,6 +399,7 @@ export function createRebuild(
       before = now;
       since += by;
       elapsed = next.elapsed;
+      strip.line(elapsed);
       if (next.over) {
         pictures.show(pictures.added.length);
         showPicture();
@@ -409,19 +441,14 @@ export function createRebuild(
     return preview.film({ route: route(), staging: staging(), frame, fit }, tell);
   };
 
-  /**
-   * The pictures that have a movement of their own to choose: the first has only where it comes from nothing, or goes from
-   * one framing to another.
-   */
-  const comeTo = () => {
-    const goes = rows.builds || rows.staging.shots?.[0]?.how === 'framings';
-    return [...(goes ? [first] : []), ...pictures.added];
-  };
-  /** What the controls are for: one of those, or all of them. */
+  /** The first has a movement only where it comes from nothing, or goes from one framing to another. */
+  const firstGoes = () => rows.builds || rows.staging.shots?.[0]?.how === 'framings';
+  /** The pictures that have a movement of their own to choose. */
+  const comeTo = () => (firstGoes() ? everyOne() : pictures.added);
+  /** What the controls are for: one of the pictures, or all that have a movement. */
   const meant = () => {
-    const all = comeTo();
-    const one = all.find(({ number }) => String(number) === whose.value);
-    return one ? [one] : all;
+    const one = everyOne().find(({ number }) => String(number) === whose.value);
+    return one ? [one] : comeTo();
   };
 
   /** The sliders, each shown what the motion says. */
@@ -432,22 +459,25 @@ export function createRebuild(
       const held = Math.min(max, Math.max(min, Number(value) || 0));
       // Tenths as they are written: a third of a tenth more would show in the box.
       const to = Number((Math.round(held / step) * step).toFixed(1));
-      if (key === 'pause') pause = to;
-      if (key === 'duration' || key === 'pause') move({ ...times, [key]: to });
+      if (key === 'duration' || key === 'pause') retime(key, to);
       else go((path) => ({ ...path, [key]: to }));
     });
-    return (path: Path) => show({ ...times, ...path }[key], limits);
+    return (path: Path, own: Times) =>
+      show(key === 'duration' || key === 'pause' ? (own[key] ?? times[key]) : path[key], limits);
   });
   const showMotion = () => {
     // Where they are for all, what is shown is the first of them, which may be unlike the rest.
-    const path = meant()[0]?.path ?? first.path;
-    showers.forEach((show) => show(path));
+    const one = meant()[0] ?? first;
+    const { path } = one;
+    // Of all of them, what they have in common is said.
+    const own = whose.value === 'all' && several() ? {} : one;
+    showers.forEach((show) => show(path, own));
     movement.value = path.movement;
     const ways = Object.entries(WAYS[path.movement]);
     way.replaceChildren(...ways.map(([id, label]) => new Option(label, id)));
     way.value = path.way;
-    // One picture that is not built goes nowhere.
-    const none = !comeTo().length;
+    // One picture that is not built goes nowhere, and neither does the first of several come from anywhere.
+    const none = one === first && !firstGoes();
     const [name, flips, still] = [MOVEMENTS[path.movement], path.movement === 'flip', stays(path.movement)];
     const together = path.movement === 'fade';
     const oneWay = ways.length < 2;
@@ -460,18 +490,33 @@ export function createRebuild(
     ] as const)
       // prettier-ignore
       for (const input of find(`${key}-place`).querySelectorAll('input')) input.disabled = none || idle;
+    // By itself it stands for its Duration too, but among others nothing comes to it.
+    for (const input of find('duration-place').querySelectorAll('input')) input.disabled = whose.value === String(first.number) && several() && !rows.builds; // prettier-ignore
     const hint = (id: string, words: string | false) => {
       find(id).textContent = words || '';
       find(id).hidden = none || !words;
     };
     hint('way-hint', oneWay && (together ? `${name} is all at once, so it has no direction.` : `${name} goes all over, so it has no direction.`)); // prettier-ignore
     hint('place-hint', flips ? 'Tiles that flip stay where they are, so their paths have no curve.' : together ? 'Tiles stay where they are and change together, so there is no spread, curve or spin.' : still && 'Tiles stay where they are, so there is no curve or spin.'); // prettier-ignore
-    find('still-hint').hidden = !none || rows.stirs || first.sharp;
+    find('still-hint').hidden = comeTo().length > 0 || rows.stirs || first.sharp;
     showSharp();
     showFilm();
   };
+  /** The strip as the video now is. With one picture, or a clip, there is no order to show. */
+  const showStrip = () => {
+    const all = everyOne();
+    place.hidden = !!footage.clip || !several();
+    strip.lay(
+      spansOf(route()),
+      all.map(({ number, name, path }, i) => ({ number, name, movement: MOVEMENTS[path.movement], piece: pictures.pieces[i]! })), // prettier-ignore
+      whose.value,
+    );
+    // At once, or it would be seen for a moment where the pieces were.
+    if (playing) strip.line(elapsed);
+  };
   /** How long and how large the video is, and what it keeps of the mosaic. */
   const showFilm = () => {
+    showStrip();
     const { width, height } = framing(size, frame, fit);
     const lasts = footage.clip ? Number((footage.frames / RATE).toFixed(2)) : lengthOf(route()) / 1000;
     find('film-length').textContent =
@@ -491,13 +536,47 @@ export function createRebuild(
       for (const one of these) one.path = change(one.path);
     });
   };
+  /**
+   * The pauses that are to be remembered, once they rest: one that is dragged is another at every step, and each time the
+   * shelf writes the whole file again.
+   */
+  const unsaid = new Map<File, number | undefined>();
+  let resting = 0;
+  const remember = (file: File, pause: number | undefined) => {
+    unsaid.set(file, pause);
+    clearTimeout(resting);
+    resting = window.setTimeout(() => {
+      for (const [one, its] of unsaid) shelf.chosen(one, { pause: its });
+      unsaid.clear();
+    }, 250);
+  };
   /** The way round is another, and what plays is to be at the same moment of it. */
   const reroute = (change: () => void) => {
     const was = route();
+    const pauses = new Map(everyOne().map((one) => [one, one.pause]));
     change();
+    for (const [one, had] of pauses) {
+      const file = 'file' in one ? one.file : firstFile;
+      if (file && one.pause !== had) remember(file, one.pause);
+    }
     if (playing) elapsed = retimed(elapsed, was, route());
     showWhose();
     moved();
+  };
+  /** One picture has a time of its own from now on or, told of all, none has. */
+  const retime = (key: keyof Times, to: number) => {
+    // By itself, the first is all there are, and one that came from the shelf with a time of its own goes on having one.
+    const alone = !several() && first[key] !== undefined ? first : undefined;
+    const one = whose.value === 'all' ? alone : meant()[0];
+    reroute(() => {
+      if (one) {
+        one[key] = to;
+        return;
+      }
+      if (key === 'pause') pause = to;
+      times = { ...times, [key]: to };
+      for (const each of everyOne()) each[key] = undefined;
+    });
   };
   const move = (to: typeof times) => reroute(() => (times = to));
   const moved = () => {
@@ -592,21 +671,21 @@ export function createRebuild(
   };
   const showWhose = () => {
     const was = whose.value;
-    const all = comeTo();
-    const placed = (number: number) => pictures.added.findIndex((one) => one.number === number) + 2;
     whose.replaceChildren(
       new Option('All pictures', 'all'),
-      ...all.map(({ number, name }) => new Option(`${number ? placed(number) : 1} ${name}`, String(number))),
+      ...everyOne().map(({ number, name }, i) => new Option(`${i + 1} ${name}`, String(number))),
     );
     whose.value = was;
-    if (whose.selectedIndex < 0 || all.length < 2) whose.value = 'all';
-    find('whose-row').hidden = all.length < 2;
+    // By itself, it is all there are.
+    if (whose.selectedIndex < 0 || !several()) whose.value = 'all';
+    find('whose-row').hidden = !several();
   };
 
   // These are not settings, which is what the form takes every other control for.
-  group.addEventListener('input', (event) => {
-    event.stopPropagation();
-  });
+  for (const one of [group, place])
+    one.addEventListener('input', (event) => {
+      event.stopPropagation();
+    });
   play.addEventListener('click', () => {
     // What it said when it was pressed, as the drawing stops what plays.
     const said = playing;
@@ -655,7 +734,7 @@ export function createRebuild(
     get shown() {
       return shownNow();
     },
-    ready(file, clip) {
+    ready(file, small, clip) {
       if (!opened || clip || footage.clip) say('');
       opened = true;
       stop();
@@ -665,8 +744,11 @@ export function createRebuild(
       if (!clip) {
         firstFile = file;
         first.name = file.name;
-        first.sharp = opening?.file === file && opening.choices.sharp;
-        pictures.first(file, () => first);
+        const chosenFor = opening?.file === file ? opening.choices : PLAIN;
+        first.sharp = chosenFor.sharp;
+        first.pause = chosenFor.pause;
+        first.duration = undefined;
+        pictures.first(file, small, () => first);
       }
       opening = undefined;
       showPicture();

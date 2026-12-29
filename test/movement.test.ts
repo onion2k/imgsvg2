@@ -12,6 +12,9 @@ import {
   onwards,
   pathOf,
   retimed,
+  arrivesAt,
+  inSightAt,
+  spansOf,
   startsOf,
   stays,
   stepAt,
@@ -262,6 +265,140 @@ describe('from picture to picture', () => {
     // Told so while on its way home, it goes on home and round.
     expect(onwards(end + 500, 16, once)).toEqual({ elapsed: end + 516, over: false });
     expect(onwards(lengthOf(loop) - 10, 16, once)).toEqual({ elapsed: 6, over: false });
+  });
+});
+
+/** Three pictures, each with times unlike the others', and unlike the common 3.6 and 1.2 seconds. */
+const UNEVEN = [{ duration: 7, pause: 2 }, { duration: 1.1, pause: 0 }, { duration: 4.5 }];
+
+/** A stop and the crossing from it: which stop, how long it stands, how long the crossing takes, and whose time that is. */
+type Laid = readonly [stop: number, stands: number, crosses: number, whose: number];
+
+/** What is to come of UNEVEN, in every way of going round. 3 is the stop with nothing in it. */
+const ROUNDS: [string, Partial<Route>, readonly Laid[]][] = [
+  ['loop', {}, [[0, 2000, 1100, 1], [1, 0, 4500, 2], [2, 1200, 4500, 2]]],
+  ['once', { loops: false }, [[0, 2000, 1100, 1], [1, 0, 4500, 2], [2, 1200, 4500, 2]]],
+  ['loop, built', { build: usual('wash') }, [[0, 2000, 1100, 1], [1, 0, 4500, 2], [2, 1200, 7000, 0], [3, 250, 7000, 0]]],
+  ['once, built', { build: usual('wash'), loops: false }, [[3, 250, 7000, 0], [0, 2000, 1100, 1], [1, 0, 4500, 2], [2, 1200, 7000, 0]]],
+]; // prettier-ignore
+
+const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
+
+/** How far apart two moments are, going either way round so many stops. */
+const apart = (a: number, b: number, stops: number) => Math.min(Math.abs(a - b), stops - Math.abs(a - b));
+
+describe('pictures with times of their own', () => {
+  describe.each(ROUNDS)('%s', (_, some, laps) => {
+    const route = by(2, { own: UNEVEN, ...some });
+    const loops = route.loops;
+    const starts = laps.map((_, i) => sum(laps.slice(0, i).map(([, stands, crosses]) => stands + crosses)));
+    const length = sum(laps.map(([, stands, crosses]) => stands + crosses)) - (loops ? 0 : laps.at(-1)![2]);
+
+    it('stands and crosses for exactly what was set', () => {
+      expect(lengthOf(route)).toBe(length);
+      laps.forEach(([stop, stands, crosses], i) => {
+        const at = starts[i]!;
+        expect(arrivesAt(route, stop)).toBe(at);
+        expect(startsOf(route, stop)).toBe(at + stands);
+        if (stands) expect(momentAt(at + stands - 1, route)).toBe(stop);
+        if (!loops && i === laps.length - 1) return;
+        expect(momentAt(at + stands + crosses / 4, route)).toBeCloseTo(stop + 0.25, 9);
+        expect(momentAt(at + stands + crosses - 1, route)).toBeCloseTo(stop + 1 - 1 / crosses, 9);
+      });
+    });
+
+    it('never jumps, and ends where it should', () => {
+      let last = momentAt(0, route);
+      for (let elapsed = 1; elapsed <= lengthOf(route); elapsed++) {
+        const now = momentAt(elapsed, route);
+        // The shortest crossing here is 1.1 seconds.
+        expect(apart(now, last, laps.length)).toBeLessThan(1 / 1100 + 1e-9);
+        last = now;
+      }
+      if (loops) expect(last).toBe(momentAt(0, route));
+      else expect(last).toBe(2);
+    });
+
+    it('says of what is in sight how long its own crossings in and out are', () => {
+      laps.forEach(([stop, stands, crosses], i) => {
+        if (stop > 2) return;
+        const before = i > 0 ? laps[i - 1]![2] : loops ? laps.at(-1)![2] : 0;
+        const after = loops || i < laps.length - 1 ? crosses : 0;
+        const seen = inSightAt(starts[i]! + stands / 2, route).find(({ picture }) => picture === stop);
+        expect(seen).toMatchObject({ stands, comes: before, goes: after });
+        // And the one it goes to, part of the way there, came by the same crossing.
+        const next = laps[(i + 1) % laps.length]!;
+        if (!after || next[0] > 2) return;
+        const two = inSightAt(starts[i]! + stands + crosses / 2, route).find(({ picture }) => picture === next[0]);
+        expect(two).toMatchObject({ since: -crosses / 2, comes: crosses });
+      });
+    });
+
+    it('lays its spans end to end, as the video has them', () => {
+      const spans = spansOf(route);
+      const expected = laps.flatMap(([stop, stands, crosses, whose], i) => {
+        const at = starts[i]!;
+        const stands_ = { kind: 'stop', at, lasts: stands, stop, whose: stop > 2 ? undefined : stop };
+        const to = laps[(i + 1) % laps.length]![0];
+        const crossing = { kind: 'crossing', at: at + stands, lasts: crosses, stop: to, whose };
+        return !loops && i === laps.length - 1 ? [stands_] : [stands_, crossing];
+      });
+      expect(spans).toEqual(expected);
+      expect(sum(spans.map(({ lasts }) => lasts))).toBe(lengthOf(route));
+      spans.forEach((span, i) => {
+        expect(span.at).toBe(sum(spans.slice(0, i).map(({ lasts }) => lasts)));
+        const next = spans[i + 1];
+        if (span.kind === 'stop') {
+          expect(span.at).toBe(arrivesAt(route, span.stop));
+          if (span.lasts) expect(momentAt(span.at, route)).toBe(span.stop);
+          if (next) expect(span.at + span.lasts).toBe(startsOf(route, span.stop));
+        } else expect(momentAt(span.at, route)).toBe(spans[i - 1]!.stop);
+      });
+    });
+
+    it('is at the same moment, going the same way, when the times are changed', () => {
+      for (const other of [by(2, some), by(2, { ...some, own: [{ pause: 0 }, { duration: 10, pause: 5 }] })])
+        for (const [old, now] of [
+          [route, other],
+          [other, route],
+        ] as const) {
+          expect(lengthOf(old)).not.toBe(lengthOf(now));
+          for (let elapsed = 0; elapsed < lengthOf(old); elapsed += 97) {
+            const then = retimed(elapsed, old, now);
+            const moment = momentAt(then, now);
+            expect(apart(momentAt(elapsed, old), moment, laps.length)).toBeLessThan(1e-9);
+            // Onwards it is as it was, or a little further on, and never back.
+            const on = momentAt(then + 1, now) - moment;
+            expect(on < -1 ? on + laps.length : on).toBeGreaterThanOrEqual(0);
+          }
+        }
+    });
+  });
+
+  it('takes the common time for whatever a picture does not say', () => {
+    const some = by(2, { own: [{ pause: 3, duration: undefined }] });
+    expect(spansOf(some).map(({ lasts }) => lasts)).toEqual([3000, 3600, 1200, 3600, 1200, 3600]);
+  });
+
+  it('has one picture by itself stand for its own pause and duration together', () => {
+    const alone = (own: NonNullable<Route['own']>, some: Partial<Route> = {}) => by(0, { own, ...some });
+    for (const loops of [true, false]) {
+      const both = alone([{ pause: 2, duration: 5 }], { loops });
+      expect(lengthOf(both)).toBe(7000);
+      expect(spansOf(both)).toEqual([{ kind: 'stop', at: 0, lasts: 7000, stop: 0, whose: 0 }]);
+      expect(inSightAt(100, both)).toMatchObject([{ comes: 0, goes: 0, stands: 7000 }]);
+      expect(lengthOf(alone([{ pause: 0 }], { loops }))).toBe(3600);
+      expect(lengthOf(alone([{ duration: 8 }], { loops }))).toBe(9200);
+    }
+    expect(lengthOf(alone([{ pause: 2, duration: 5 }], { build: usual('wash') }))).toBe(2000 + 5000 + 250 + 5000);
+  });
+
+  it('comes to whole thousandths for any tenth of a second', () => {
+    for (let tenths = 10; tenths <= 100; tenths++) {
+      const own = [{ pause: (tenths % 51) / 10, duration: tenths / 10 }];
+      for (const { at, lasts } of spansOf(by(2, { duration: tenths / 10, own })))
+        expect([Number.isInteger(at), Number.isInteger(lasts)]).toEqual([true, true]);
+    }
   });
 });
 

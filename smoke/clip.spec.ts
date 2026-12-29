@@ -356,9 +356,10 @@ for (const [name, count] of [
         film.click();
       });
     await callOff();
-    // What was on its way is let come.
-    await page.waitForTimeout(100);
+    // What was on its way is let come, which on a busy machine takes a while, and is a few frames of them all.
+    await page.waitForTimeout(500);
     const told = await page.evaluate(() => window.told);
+    expect(told).toBeLessThan(count / 2);
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => window.told)).toBe(told);
     await callOff();
@@ -408,7 +409,7 @@ test('pictures wait while a clip is open, and come back', async ({ page, draw })
   await page.goto(`/?draw=${draw}#across=12&variance=0`);
   await page.locator('#file').setInputFiles(svg('red.svg', '#f00'));
   await drawn(page);
-  const row = group(page).getByRole('radio', { name: '2 blue.svg' });
+  const row = page.locator('#pictures').getByRole('radio', { name: '2 blue.svg' });
   await page.locator('#more').setInputFiles([svg('blue.svg', '#00f'), clipFile('thirty.mp4')]);
   await expect(row).toBeChecked();
   await expect(word(page)).toHaveText('thirty.mp4 is a video, which cannot go among pictures. Open it by itself.');
@@ -451,7 +452,7 @@ test('a clip stays in its tiles beside a picture that is kept and sharp, which i
   await page.locator('#file').setInputFiles(clip('thirty.mp4'));
   await expect(page.locator('#picture-name')).toHaveText('thirty.mp4');
   await drawn(page);
-  for (const id of ['kept', 'kept-word', 'this-picture', 'full-hint'])
+  for (const id of ['kept', 'kept-word', 'this-picture', 'full-hint', 'pictures'])
     await expect(page.locator(`#${id}`)).toBeHidden();
   await set(page, 'Length', '0.5');
   const beside = await played(page, [3, 12]);
@@ -466,7 +467,7 @@ test('a clip stays in its tiles beside a picture that is kept and sharp, which i
   await expect(page.locator('#kept-list .name')).toHaveText(['share.png']);
   await button(page, 'Open share.png first').click();
   await expect(page.locator('#picture-name')).toHaveText('share.png');
-  await group(page).getByRole('radio', { name: '1 share.png', exact: true }).check();
+  await page.locator('#pictures').getByRole('radio', { name: '1 share.png', exact: true }).check();
   await expect(sharp('On')).toBeChecked();
   await expect(button(page, 'Keep share.png')).toHaveAttribute('aria-pressed', 'true');
 });

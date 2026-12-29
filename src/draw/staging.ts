@@ -9,6 +9,7 @@ import {
   inSightAt,
   lengthOf,
   momentAt,
+  pauseOf,
   startsOf,
   stays,
   type InSight,
@@ -103,11 +104,13 @@ const isAlone = ({ paths, build, loops }: Route) => loops && !build && !paths.le
 /** The way round, with each picture standing for as long as its framings take. */
 export function staged(route: Route, { shots }: Staging): Route {
   if (!shots?.some(({ how }) => how === 'framings')) return route;
-  const stays = shots.map((shot) => {
+  const stays = shots.map((shot, picture) => {
     if (shot.how !== 'framings') return undefined;
     const many = shot.framings.length;
-    const turns = isAlone(route) && many > 1 ? many : many - 1;
-    return Math.round(route.pause * 1000) * many + turns * turnsFor(shot);
+    // One framing is nothing to go round. By itself, the picture stands for as long as with none.
+    if (many < 2) return undefined;
+    const turns = isAlone(route) ? many : many - 1;
+    return pauseOf(route, picture) * many + turns * turnsFor(shot);
   });
   return { ...route, stays };
 }
@@ -122,17 +125,20 @@ function sightOf(shot: Shot, { picture, since, stands, comes, goes }: InSight, r
   const turns = turnsFor(shot);
   const many = framings.length;
   const aimed = (at: number): Aim => ({ how: 'in', ...framings[at % many]!, part: 1 });
-  const each = Math.round(route.pause * 1000) + turns;
+  const each = pauseOf(route, picture) + turns;
   const on = Math.max(0, since);
   const at = Math.floor(on / each);
   const part = (on - at * each - (each - turns)) / turns;
-  if (since >= stands) return { picture, aim: aimed(many - 1) };
+  if (since >= stands || many < 2) return { picture, aim: aimed(many - 1) };
   return part > 0 ? { picture, aim: aimed(at), next: { aim: aimed(at + 1), part, turn: at, ...(path && { path }) } } : { picture, aim: aimed(at) }; // prettier-ignore
 }
 
+/** Whether it goes from one framing to another, and so does not stand still for all the time it stands. */
+const turnsRound = (shot: Shot | undefined): shot is Framed => shot?.how === 'framings' && shot.framings.length > 1;
+
 /** How long a picture stands still at a time, in milliseconds, by a route that is as `staged` has it. */
 export function standsFor(picture: number, route: Route, { shots }: Staging): number {
-  if (shots?.[picture]?.how === 'framings') return Math.round(route.pause * 1000);
+  if (turnsRound(shots?.[picture])) return pauseOf(route, picture);
   return startsOf(route, picture) - arrivesAt(route, picture);
 }
 
@@ -145,7 +151,7 @@ function sharpnessOf({ picture, since, stands }: InSight, route: Route, staging:
   const lasts = standsFor(picture, route, staging);
   if (!lasts) return 0;
   const shot = staging.shots?.[picture];
-  const each = shot?.how === 'framings' ? lasts + turnsFor(shot) : Infinity;
+  const each = turnsRound(shot) ? lasts + turnsFor(shot) : Infinity;
   const at = since === stands && each < Infinity ? since - (stands - lasts) : since % each;
   const fade = Math.min(SHARPENS, lasts / 3);
   // One that ends there has nothing to go back for.

@@ -1,9 +1,9 @@
 /**
- * The list of pictures in the Video group: the one that is open, and those made from its tiles, in the order they
- * are gone through. It says which is on show, and hears of new ones, of their order and of those taken away.
+ * The pictures of the video: the one that is open, and those made from its tiles, in the order they are gone through.
+ * Each has a piece in the strip under the canvas, which `strip.ts` puts in its place, and a button that keeps it, in the
+ * panel. It says which is on show, and hears of new ones, of their order and of those taken away.
  */
 import type { Path } from '../core/movement';
-import { iconButton } from './buttons';
 import { isClip } from './clip';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
@@ -17,8 +17,16 @@ export const PLAIN: Choices = { proportions: 'crop', sharp: false };
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
+/** The times of a picture, in seconds, where they are not those it has in common with the rest. */
+export interface Times {
+  /** How long the tiles take to come to it. */
+  duration?: number | undefined;
+  /** How long it stands. */
+  pause?: number | undefined;
+}
+
 /** A picture after the first. Its proportions are how it is brought to those of the first. */
-export interface Added extends Writable<Choices> {
+export interface Added extends Writable<Choices>, Times {
   /** Its own for as long as the page is open. */
   readonly number: number;
   readonly name: string;
@@ -31,31 +39,50 @@ export interface Pictures {
   readonly added: readonly Added[];
   /** Which is on show, the first being 0. */
   readonly shown: number;
+  /** The piece of each in the strip, the first and so on. */
+  readonly pieces: readonly HTMLElement[];
   show(picture: number): void;
-  /** There is a first picture, read from this file, for which there is this chosen at any time. */
-  first(file: File, choices: () => Choices): void;
+  /** Has the one of this number be in another place, the first being 0, which it cannot be. */
+  move(number: number, to: number): void;
+  /** There is a first picture, read from this file, small enough to show, for which there is this chosen at any time. */
+  first(file: File, small: Blob | undefined, choices: () => Choices): void;
   /** Reads another, to go last, with this chosen for it. */
   add(file: File, choices: Choices): void;
 }
 
-interface Row {
-  readonly picture: Added;
-  readonly element: HTMLElement;
+/** A picture as the strip and the panel have it. */
+interface Shown {
+  readonly piece: HTMLElement;
   readonly radio: HTMLInputElement;
-  readonly up: HTMLButtonElement;
-  readonly remove: HTMLButtonElement;
+  /** Its number and its name, which are not both to be seen. */
+  name(at: number, name: string): void;
+  draw(small: Blob | undefined): void;
+  /** The button that keeps it, which takes the place of the one there was. */
+  keep(button: HTMLButtonElement): void;
+  readonly keeper: HTMLButtonElement | undefined;
+  gone(): void;
 }
+
+interface Row extends Shown {
+  readonly picture: Added;
+}
+
+let pieces = 0;
 
 export function createPictures(
   {
-    list,
+    place,
     file,
     full,
+    keepers,
   }: {
-    readonly list: HTMLElement;
+    /** The strip, with its buttons for the picture on show. */
+    readonly place: HTMLElement;
     readonly file: HTMLInputElement;
     /** Says that there can be no more. */
     readonly full: HTMLElement;
+    /** Where the buttons that keep them go, of which that of the one on show is seen. */
+    readonly keepers: HTMLElement;
   },
   {
     changed,
@@ -78,46 +105,128 @@ export function createPictures(
     readonly room: (is: boolean) => void;
   },
 ): Pictures {
-  /** A row's radio, with the number and the name of its picture. */
-  const answer = () => {
-    const label = document.createElement('label');
+  const run = place.querySelector('.strip-run')!;
+  const tool = (does: string) => place.querySelector<HTMLButtonElement>(`[data-does="${does}"]`)!;
+  const [earlier, later, remove] = [tool('earlier'), tool('later'), tool('remove')];
+
+  const shownAs = (): Shown => {
+    const piece = Object.assign(document.createElement('label'), { className: 'picture' });
     const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'show' });
-    const words = document.createElement('span');
-    label.append(radio, words);
-    return { label, radio, words };
+    const image = Object.assign(document.createElement('img'), { alt: '', draggable: false });
+    const words = Object.assign(document.createElement('span'), { className: 'words', id: `piece-${++pieces}` });
+    const [number, time] = [document.createElement('b'), document.createElement('span')];
+    time.className = 'time';
+    words.append(number, ' ', time);
+    radio.setAttribute('aria-describedby', words.id);
+    piece.append(radio, image, words);
+    // Here at once, for one radio of them all to be chosen.
+    run.append(piece);
+    let address = '';
+    let button: HTMLButtonElement | undefined;
+    return {
+      piece,
+      radio,
+      name(at, name) {
+        number.textContent = String(at);
+        radio.ariaLabel = piece.title = `${at} ${name}`;
+      },
+      draw(small) {
+        URL.revokeObjectURL(address);
+        address = small ? URL.createObjectURL(small) : '';
+        if (address) image.src = address;
+        else image.removeAttribute('src');
+      },
+      keep(made) {
+        if (button) button.replaceWith(made);
+        else keepers.append(made);
+        button = made;
+      },
+      get keeper() {
+        return button;
+      },
+      gone() {
+        URL.revokeObjectURL(address);
+        piece.remove();
+        button?.remove();
+      },
+    };
   };
 
-  const opened = answer();
-  const top = document.createElement('div');
-  top.className = 'picture';
-  top.append(opened.label);
-  list.append(top);
+  const opened = shownAs();
   opened.radio.checked = true;
+  let openedName = '';
 
   const rows: Row[] = [];
   let shown = 0;
   let numbers = 0;
   let ready = false;
 
+  const all = (): readonly Shown[] => [opened, ...rows];
+  /** What hangs on which is on show: its button to keep it, and what can be done with it. */
+  const settle = () => {
+    all().forEach(({ keeper, radio }, i) => {
+      if (keeper) keeper.hidden = i !== shown;
+      radio.checked = i === shown;
+    });
+    const name = rows[shown - 1]?.picture.name ?? openedName;
+    // The others are made from the tiles of the first, so it stays where it is.
+    for (const [button, words, can] of [
+      [earlier, `Move ${name} earlier`, shown > 1],
+      [later, `Move ${name} later`, shown > 0 && shown < rows.length],
+      [remove, `Remove ${name}`, shown > 0],
+    ] as const) {
+      button.ariaLabel = button.title = words;
+      button.disabled = !can;
+    }
+  };
   const show = (picture: number) => {
     shown = Math.min(picture, rows.length);
-    (shown ? rows[shown - 1]!.radio : opened.radio).checked = true;
+    settle();
   };
   /** What hangs on how many there are and in what order. */
-  const settle = () => {
-    rows.forEach(({ element, up, picture }, i) => {
-      list.append(element);
-      element.querySelector('span')!.textContent = `${i + 2} ${picture.name}`;
-      up.disabled = i === 0;
-    });
-    list.hidden = !ready;
+  const count = () => {
+    rows.forEach((row, i) => row.name(i + 2, row.picture.name));
     const over = rows.length >= MOST - 1;
     full.hidden = !over;
     file.disabled = !ready || over;
     room(!file.disabled);
   };
+  const choose = (one: Shown) => {
+    one.radio.addEventListener('input', () => {
+      show(all().indexOf(one));
+      chosen();
+    });
+  };
+  choose(opened);
 
-  const add = (from: File, { proportions, sharp }: Choices): Added => {
+  const put = (row: Row, to: number) => {
+    const seen = all()[shown]!;
+    rows.splice(rows.indexOf(row), 1);
+    rows.splice(to - 1, 0, row);
+    count();
+    show(all().indexOf(seen));
+    changed(new Map());
+  };
+  const move = (by: number) => {
+    const row = rows[shown - 1]!;
+    put(row, shown + by);
+    // A button that has gone as far as it goes cannot hold the keyboard, and what was moved can, once it is in its place.
+    if ((by < 0 ? earlier : later).disabled) row.radio.focus();
+  };
+  earlier.addEventListener('click', () => move(-1));
+  later.addEventListener('click', () => move(1));
+  remove.addEventListener('click', () => {
+    rows.splice(shown - 1, 1)[0]!.gone();
+    count();
+    // The one that takes its place, or the one before.
+    show(shown);
+    // With one picture left the strip goes, and takes the keyboard with it.
+    if (!rows.length) file.focus();
+    say('');
+    changed(new Map());
+  });
+
+  const add = (from: File, small: Blob | undefined, { proportions, sharp, pause }: Choices): Added => {
     const { name } = from;
     const picture: Added = {
       number: ++numbers,
@@ -126,55 +235,18 @@ export function createPictures(
       path: rows.at(-1)?.picture.path ?? path(),
       proportions,
       sharp,
+      pause,
     };
-    const { label, radio } = answer();
-    const element = document.createElement('div');
-    element.className = 'picture';
-    const [up, remove] = [iconButton('up', `Move ${name} up`), iconButton('remove', `Remove ${name}`)];
-    element.append(
-      label,
-      keeper(from, () => picture),
-      up,
-      remove,
-    );
-    const row: Row = { picture, element, radio, up, remove };
+    const row: Row = Object.assign(shownAs(), { picture });
     rows.push(row);
-    radio.addEventListener('input', () => {
-      shown = rows.indexOf(row) + 1;
-      chosen();
-    });
-    up.addEventListener('click', () => {
-      const at = rows.indexOf(row);
-      const seen = rows[shown - 1];
-      rows.splice(at, 1);
-      rows.splice(at - 1, 0, row);
-      settle();
-      show(seen ? rows.indexOf(seen) + 1 : 0);
-      // Moved, it lost the keyboard, which goes on with it as far as it goes.
-      (up.disabled ? radio : up).focus();
-      changed(new Map());
-    });
-    remove.addEventListener('click', () => {
-      const at = rows.indexOf(row);
-      const seen = rows[shown - 1];
-      rows.splice(at, 1);
-      element.remove();
-      settle();
-      // The one that takes its place, or the one before.
-      show(!seen ? 0 : seen === row ? Math.min(at + 1, rows.length) : rows.indexOf(seen) + 1);
-      (rows[Math.min(at, rows.length - 1)]?.remove ?? file).focus();
-      say('');
-      changed(new Map());
-    });
+    row.draw(small);
+    row.keep(keeper(from, () => picture));
+    choose(row);
     return picture;
   };
-  opened.radio.addEventListener('input', () => {
-    shown = 0;
-    chosen();
-  });
 
   const readAll = async (files: readonly File[], choices: Choices) => {
-    const [read, wrong] = [[] as { from: File; pixels: Picture }[], [] as string[]];
+    const [read, wrong] = [[] as { from: File; pixels: Picture; small: Blob | undefined }[], [] as string[]];
     let left = 0;
     say(files.length > 1 ? `Reading ${files.length} pictures…` : `Reading ${files[0]!.name}…`);
     for (const one of files) {
@@ -187,7 +259,8 @@ export function createPictures(
         continue;
       }
       try {
-        read.push({ from: one, pixels: (await loadPicture(one)).pixels });
+        const { pixels, small } = await loadPicture(one);
+        read.push({ from: one, pixels, small });
       } catch (error) {
         const known = error instanceof UnreadablePicture;
         wrong.push(known ? error.message : `Something went wrong reading ${one.name}.`);
@@ -200,8 +273,8 @@ export function createPictures(
     if (!read.length) return;
     // All at once, with their pixels: the list can be changed while they are read, and must never hold one without.
     const first = rows.length + 1;
-    const fresh = new Map(read.map(({ from, pixels }) => [add(from, choices).number, pixels]));
-    settle();
+    const fresh = new Map(read.map(({ from, pixels, small }) => [add(from, small, choices).number, pixels]));
+    count();
     show(first);
     changed(fresh);
   };
@@ -217,6 +290,7 @@ export function createPictures(
     file.value = '';
     if (files.length) readNext(files);
   });
+  count();
   settle();
 
   return {
@@ -226,11 +300,24 @@ export function createPictures(
     get shown() {
       return shown;
     },
+    get pieces() {
+      return all().map(({ piece }) => piece);
+    },
     show,
-    first(from, choices) {
-      opened.words.textContent = `1 ${from.name}`;
-      top.replaceChildren(opened.label, keeper(from, choices));
+    move(number, to) {
+      const row = rows.find(({ picture }) => picture.number === number);
+      if (!row) return;
+      put(row, to);
+      // Moved, it lost the keyboard if it had it.
+      row.radio.focus({ preventScroll: true });
+    },
+    first(from, small, choices) {
+      openedName = from.name;
+      opened.name(1, from.name);
+      opened.draw(small);
+      opened.keep(keeper(from, choices));
       ready = true;
+      count();
       settle();
     },
     add: (from, choices) => readNext([from], choices),

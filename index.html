@@ -32,7 +32,8 @@
         <path d="M2 4.500h2.500L11 11.500h3M2 11.500h2.500L11 4.500h3M12 2.500l2 2-2 2M12 9.500l2 2-2 2" />
       </symbol>
       <symbol id="icon-minus" viewBox="0 0 16 16"><path d="M3 8h10" /></symbol>
-      <symbol id="icon-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></symbol>
+      <symbol id="icon-left" viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4" /></symbol>
+      <symbol id="icon-right" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4" /></symbol>
       <symbol id="icon-remove" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></symbol>
       <symbol id="icon-keep" viewBox="0 0 16 16"><path d="M4 2.500h8v11L8 10.500 4 13.500z" /></symbol>
       <symbol id="icon-plus" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></symbol>
@@ -84,6 +85,22 @@
               Choose a picture or video
               <input id="first-file" type="file" accept="image/*,video/*" />
             </label>
+          </div>
+        </div>
+        <div id="pictures" class="strip" data-in="rebuild" role="group" aria-label="Pictures in the video" hidden>
+          <div class="strip-view">
+            <div class="strip-run"></div>
+          </div>
+          <div class="strip-tools">
+            <button data-does="earlier" type="button">
+              <svg class="icon"><use href="#icon-left" /></svg>
+            </button>
+            <button data-does="later" type="button">
+              <svg class="icon"><use href="#icon-right" /></svg>
+            </button>
+            <button data-does="remove" type="button">
+              <svg class="icon"><use href="#icon-remove" /></svg>
+            </button>
           </div>
         </div>
         <footer>
@@ -193,7 +210,6 @@
           <p id="rebuild-about" data-for="pictures">
             Makes a video of the tiles of one picture, or of them going on to make others that you add.
           </p>
-          <div id="pictures" data-for="pictures" role="radiogroup" aria-label="Pictures" hidden></div>
           <div class="buttons" data-for="pictures">
             <label class="button">
               <svg class="icon"><use href="#icon-open" /></svg>
@@ -247,7 +263,10 @@
             </div>
             <div id="recolour-place" data-for="pictures" data-unit="%" hidden>Recolour</div>
             <div id="this-picture" data-for="pictures" role="group" aria-labelledby="this-picture-name">
-              <p id="this-picture-name" class="part">This picture</p>
+              <div class="titled">
+                <p id="this-picture-name" class="part">This picture</p>
+                <div id="keepers"></div>
+              </div>
               <div id="proportions-row" class="row">
                 <span class="name" aria-hidden="true">Proportions</span>
                 <div class="choice" role="radiogroup" aria-label="Proportions">
@@ -275,7 +294,7 @@
                 </div>
               </div>
               <div id="whose-row" class="row" hidden>
-                <label for="whose">Way to</label>
+                <label for="whose">For</label>
                 <select id="whose"></select>
               </div>
               <div class="row">

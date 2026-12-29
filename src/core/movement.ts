@@ -94,13 +94,18 @@ export interface Route {
   /** How long they take to cross, and how long each picture stands, in seconds. */
   readonly duration: number;
   readonly pause: number;
+  /**
+   * The times a picture has of its own, in seconds: the first's, and so on. What one does not say is the time they
+   * have in common. A pause of 0 is one of its own.
+   */
+  readonly own?: readonly { readonly duration?: number | undefined; readonly pause?: number | undefined }[] | undefined;
   /** How long each picture stands instead, in milliseconds, where it is another time: the first, and so on. */
   readonly stays?: readonly (number | undefined)[] | undefined;
   /** Whether it goes home and round again, or ends at the last picture. */
   readonly loops: boolean;
 }
 
-export const TIMES: Omit<Route, 'paths' | 'build' | 'stays'> = { duration: 3.6, pause: 1.2, loops: true };
+export const TIMES: Omit<Route, 'paths' | 'build' | 'stays' | 'own'> = { duration: 3.6, pause: 1.2, loops: true };
 
 export const MOTION_LIMITS = {
   duration: { min: 1, max: 10, step: 0.1 },
@@ -189,6 +194,15 @@ export const PATHS = 0x1b873593;
 /** How long there is nothing to see between going and coming, in milliseconds: a breath, however long the pictures stand. */
 const EMPTY = 250;
 
+/** Whole milliseconds, for any tenth of a second, whatever it is as a binary fraction. */
+const inMs = (seconds: number): number => Math.round(seconds * 1000);
+
+/** How long a picture stands at a time, by its own pause or the common one, in milliseconds. */
+export const pauseOf = ({ own, pause }: Route, picture: number): number => inMs(own?.[picture]?.pause ?? pause);
+
+/** How long the crossing that comes to a picture takes, in milliseconds. */
+const durationOf = ({ own, duration }: Route, picture: number): number => inMs(own?.[picture]?.duration ?? duration);
+
 /** A stop on the way round and the crossing from it, in milliseconds. */
 interface Lap {
   /** Which picture it is or, one past the last of them, that it is the stop with nothing in it. */
@@ -196,21 +210,32 @@ interface Lap {
   readonly at: number;
   readonly stands: number;
   readonly crosses: number;
+  /** The stop that the crossing goes to, and the picture whose time it takes. */
+  readonly to: number;
+  readonly whose: number;
 }
 
-/** All the stops, in the order they are come to. Whole milliseconds, for any tenth of a second. */
-function lapsOf({ paths, build, duration, pause, stays, loops }: Route): Lap[] {
-  const [stands, crosses] = [pause * 1000, duration * 1000];
+/** All the stops, in the order they are come to. */
+function lapsOf(route: Route): Lap[] {
+  const { paths, build, stays, loops } = route;
   const none = paths.length + 1;
   // One by itself has nowhere to go, and stands for all the time there is.
-  if (!build && !paths.length) return [{ stop: 0, at: 0, stands: stays?.[0] ?? stands + crosses, crosses: 0 }];
+  if (!build && !paths.length) {
+    const stands = stays?.[0] ?? pauseOf(route, 0) + durationOf(route, 0);
+    return [{ stop: 0, at: 0, stands, crosses: 0, to: 0, whose: 0 }];
+  }
   const pictures = Array.from({ length: none }, (_, stop) => stop);
   // Round and round starts on a picture, for a video to be known by. One that ends there starts from nothing.
   const stops = !build ? pictures : loops ? [...pictures, none] : [none, ...pictures];
   let at = 0;
-  return stops.map((stop) => {
-    const lap = { stop, at, stands: stop === none ? EMPTY : (stays?.[stop] ?? stands), crosses };
-    at += lap.stands + crosses;
+  return stops.map((stop, i) => {
+    const to = stops[(i + 1) % stops.length]!;
+    // A crossing's time is that of the picture it comes to, as its motion is: the way home has the last's. Where they
+    // are built, the way to nothing and the way from it both have the first's.
+    const whose = to === none ? 0 : to || (build ? 0 : paths.length);
+    const stands = stop === none ? EMPTY : (stays?.[stop] ?? pauseOf(route, stop));
+    const lap = { stop, at, stands, crosses: durationOf(route, whose), to, whose };
+    at += lap.stands + lap.crosses;
     return lap;
   });
 }
@@ -239,6 +264,32 @@ export function startsOf(route: Route, stop: number): number {
 /** The same, but when it begins to stand. */
 export const arrivesAt = (route: Route, stop: number): number => lapsOf(route).find((lap) => lap.stop === stop)!.at;
 
+/** One stretch of the way round: a picture standing, or the crossing from one stop to the next. */
+export interface Span {
+  readonly kind: 'stop' | 'crossing';
+  /** When it begins, and how long it lasts, in milliseconds. */
+  readonly at: number;
+  readonly lasts: number;
+  /** The stop that stands, or that is being gone to. One past the last picture is the stop with nothing in it. */
+  readonly stop: number;
+  /** The picture whose time it is: nobody's, for the stop with nothing in it. */
+  readonly whose: number | undefined;
+}
+
+/**
+ * The stops and crossings in the order they are seen, each beginning as the one before ends, and together as long as
+ * `lengthOf` says. It is made from the laps the video goes by, so that what is drawn from it cannot differ from it.
+ */
+export function spansOf(route: Route): readonly Span[] {
+  const laps = lapsOf(route);
+  return laps.flatMap(({ stop, at, stands, crosses, to, whose }, i): Span[] => {
+    const still: Span = { kind: 'stop', at, lasts: stands, stop, whose: stop > route.paths.length ? undefined : stop };
+    // One by itself has nowhere to go, and one that ends does not take its last crossing.
+    if (laps.length === 1 || (!route.loops && i === laps.length - 1)) return [still];
+    return [still, { kind: 'crossing', at: at + stands, lasts: crosses, stop: to, whose }];
+  });
+}
+
 /** A picture that is in sight, and how long after it began to stand it is. */
 export interface InSight {
   readonly picture: number;
@@ -261,11 +312,13 @@ export function inSightAt(elapsed: number, route: Route): readonly InSight[] {
   const moves = laps.length > 1;
   const seen = (which: number, after: number): InSight => {
     const { stop, stands, crosses } = laps[which]!;
+    // What brought it is the crossing from the stop before, which in a loop may be the last of all.
+    const before = laps[(which + laps.length - 1) % laps.length]!;
     return {
       picture: stop,
       since: after,
       stands,
-      comes: moves && (route.loops || which > 0) ? crosses : 0,
+      comes: moves && (route.loops || which > 0) ? before.crosses : 0,
       goes: moves && (route.loops || which < laps.length - 1) ? crosses : 0,
     };
   };

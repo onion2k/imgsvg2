@@ -16,7 +16,10 @@ const entry = (some: Partial<Record<keyof Kept, unknown>> = {}) => ({
 });
 
 /** Every shape an entry has ever been written in. One that has been given out is never taken away from here. */
-const WRITTEN: Record<string, Record<string, unknown>> = { 'version 1': entry() };
+const WRITTEN: Record<string, Record<string, unknown>> = {
+  'version 1': entry(),
+  'version 1, with a pause of its own': entry({ pause: 3 }),
+};
 
 describe('an entry', () => {
   it.each(Object.entries(WRITTEN))('is read as it was written: %s', (_, written) => {
@@ -48,6 +51,19 @@ describe('an entry', () => {
       sharp: false,
       kept: 0,
     });
+  });
+
+  it.each([
+    [0, 0],
+    [2.5, 2.5],
+    [-1, 0],
+    [60, 5],
+    ['3', undefined],
+    [NaN, undefined],
+    [Infinity, undefined],
+    [null, undefined],
+  ])('has a pause within the limits, or none: %s', (pause, read) => {
+    expect(readKept(entry({ pause }))?.pause).toBe(read);
   });
 
   it('has nothing in it that is not known', () => {
