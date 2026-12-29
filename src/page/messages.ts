@@ -38,8 +38,11 @@ export type ToWorker =
   /** The new canvas that `spent` asked for. */
   | { type: 'canvas'; canvas: OffscreenCanvas }
   | { type: 'picture'; picture: Picture }
-  /** The pictures to make from the first one's tiles, in order, by number, with the pixels of those that are new. */
-  | { type: 'others'; numbers: readonly number[]; fresh: ReadonlyMap<number, Picture> }
+  /**
+   * The pictures to make from the first one's tiles, in order, by number, with the pixels of those that are new, and which
+   * are to be whole. The rest are cropped.
+   */
+  | { type: 'others'; numbers: readonly number[]; fresh: ReadonlyMap<number, Picture>; whole: readonly number[] }
   /** Asked apart from the rest, as it takes seconds, and answered with `filmed` or `unfilmed`. */
   | ({ type: 'film' } & Filming)
   /** Calls the film off. */

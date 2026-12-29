@@ -8,7 +8,7 @@ import { greyPicture } from '../src/core/image';
 import type { Scene } from '../src/core/mosaic';
 import { usual } from '../src/core/movement';
 import { DEFAULTS, settle } from '../src/core/settings';
-import { createEngine, LOST_WAIT, type Kind } from '../src/draw/engine';
+import { createEngine, LOST_WAIT, type Engine, type Kind, type Opened } from '../src/draw/engine';
 import { LostContext, type Renderer, type Surface, type View } from '../src/draw/renderer';
 import { createHandler } from '../src/page/handle';
 import type { FromWorker } from '../src/page/messages';
@@ -713,7 +713,7 @@ describe('several pictures', () => {
   });
   const many = settle({ ...settings(3), across: 14 });
   const all = (tiles: Scene['tiles']) => tiles.map(({ x, y, r, g, b, scale, tip }) => [x, y, r, g, b, scale, tip]);
-  const holding = (pictures: typeof PICTURES, r = rig()) => {
+  const holding = (pictures: readonly Opened[], r = rig()) => {
     const { engine } = engineOn(r);
     engine.others(pictures);
     engine.show(many, at(0));
@@ -771,6 +771,123 @@ describe('several pictures', () => {
     expect(engine.finish(0, 1)).toBeLessThan(1);
   });
 
+  it('are cropped or whole each for itself, and only the one that changes is matched again', () => {
+    const wide = { width: 24, height: 8, data: Uint8ClampedArray.from({ length: 24 * 8 * 4 }, (_, i) => (i % 4 === 3 ? 255 : ((i >> 2) % 24) * 10)) }; // prettier-ignore
+    const whole = { ...wide, proportions: 'whole' as const };
+    const { r, engine } = holding([PICTURES[0]!, wide]);
+    const [first, cropped] = [engine.svg(1, 1).svg, engine.svg(2, 1).svg];
+    engine.others([PICTURES[0]!, whole]);
+    engine.show(settle({ ...many, across: 14 }), at(2));
+    expect(engine.finish(0, 1)).toBe(1);
+    while (engine.finish(50) < 1);
+    expect(engine.svg(1, 1).svg).toBe(first);
+    expect(engine.svg(2, 1).svg).not.toBe(cropped);
+    expect(seen({ r, engine }, 2)).toEqual(seen(holding([whole]), 1));
+    engine.others([PICTURES[0]!, wide]);
+    engine.show(many, at(2));
+    while (engine.finish(50) < 1);
+    expect(engine.svg(2, 1).svg).toBe(cropped);
+  });
+
+  it('are whole as they move too', () => {
+    const flat = (r: number) => [r, r, r, 255];
+    // White with a black edge, so that all round it is black: cropped, there is none of that above it.
+    const data = Uint8ClampedArray.from(
+      Array.from({ length: 48 * 8 }, (_, i) => flat((i % 48) % 47 && Math.floor(i / 48) % 7 ? 250 : 0)).flat(),
+    );
+    const { r, engine } = holding([{ width: 48, height: 8, data, proportions: 'whole' }]);
+    const aim = { how: 'in', close: 1.5, spot: { x: 0.5, y: 0.5 }, part: 1 } as const;
+    engine.look({ ...at(1), stage: { sights: [{ picture: 1, aim }] } });
+    const { tiles } = drawing(r);
+    const heights = tiles.map(({ y }) => y);
+    const [low, high] = [Math.min(...heights), Math.max(...heights)];
+    const round = tiles.filter(({ y }) => y < low + (high - low) * 0.15);
+    expect(round.length).toBeGreaterThan(5);
+    for (const { r: red } of round) expect(red).toBeLessThan(60);
+    expect(Math.max(...tiles.map(({ r: red }) => red))).toBeGreaterThan(150);
+  });
+
+  describe('shown sharp', () => {
+    const big = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) }); // prettier-ignore
+    const stage = (picture: number, part = 1, more: object = {}) => ({ sharp: [0, 1, 2], over: { picture, part }, ...more }); // prettier-ignore
+    const wide = { ...big(24, 8), fine: big(48, 16) };
+    const look = (engine: Engine, picture: number, part = 1, more: object = {}) =>
+      engine.look({ ...at(picture), stage: stage(picture, part, more) });
+
+    it('are laid where their tiles have them, from the finer copy, over the background', () => {
+      const { r, engine } = holding([wide, { ...wide, proportions: 'whole' }]);
+      look(engine, 0, 0.25);
+      const first = drawing(r).view!.over!;
+      expect(first.part).toBe(0.25);
+      expect(first.sheet).toMatchObject({
+        left: 0,
+        top: 0,
+        width: 48,
+        height: 32,
+        background: drawing(r).shown!.background,
+      });
+      expect([first.sheet.image.width, first.sheet.round]).toEqual([48, undefined]);
+      look(engine, 1);
+      // Its middle: as tall as it is, and half as wide.
+      expect(drawing(r).view!.over!.sheet).toMatchObject({ left: 12, top: 0, width: 24, height: 16, image: wide.fine });
+      expect(drawing(r).view!.over!.sheet.round).toBeUndefined();
+      look(engine, 2);
+      expect(drawing(r).view!.over!.sheet).toMatchObject({ left: 0, top: -8, width: 48, height: 32, round: { r: 255, g: 255, b: 255, a: 1 } }); // prettier-ignore
+    });
+
+    it('are made once, before they are wanted, and let go of when they are not', () => {
+      const { r, engine } = holding([wide, PICTURES[1]!]);
+      engine.look({ ...at(0), stage: { sharp: [0, 1, 2] } });
+      const { over, sheets } = drawing(r).view!;
+      expect(over).toBeUndefined();
+      expect(sheets).toHaveLength(3);
+      for (const picture of [0, 1, 2, 1]) {
+        look(engine, picture, 0.5);
+        expect(drawing(r).view!.over!.sheet).toBe(sheets![picture]);
+        expect(drawing(r).view!.sheets).toEqual(sheets);
+      }
+      // On a context given back too.
+      r.first.fire('webglcontextlost');
+      r.first.fire('webglcontextrestored');
+      expect(drawing(r).view!.over!.sheet).toBe(sheets![1]);
+      engine.look(at(0));
+      expect(drawing(r).view!.sheets ?? []).toEqual([]);
+      // One in other proportions is another, and so is each on another background.
+      engine.others([{ ...wide, proportions: 'whole' }, PICTURES[1]!]);
+      engine.show(many, { ...at(1), stage: stage(1) });
+      const now = drawing(r).view!.sheets!;
+      expect(now[1]).not.toBe(sheets![1]);
+      expect(now[2]).toBe(sheets![2]);
+      engine.show(settle({ ...many, background: 'white' }), { ...at(1), stage: stage(1) });
+      expect(drawing(r).view!.over!.sheet).toMatchObject({ background: '#ffffff' });
+    });
+
+    it('are seen through the window that their tiles are', () => {
+      const { r, engine } = holding([wide]);
+      const aim = { how: 'in', close: 4, spot: { x: 0.2, y: 0.5 }, part: 1 } as const;
+      look(engine, 1, 1, { sights: [{ picture: 1, aim }] });
+      expect(drawing(r).view!.over!.window.nearer).toBe(4);
+      expect(drawing(r).view!.over!.window.x).toBeLessThan(0.3);
+      look(engine, 1);
+      expect(drawing(r).view!.over!.window.nearer).toBe(1);
+      // A camera that goes closer on the tiles takes it along as part of the mosaic.
+      const camera = { how: 'in', close: 4, spot: { x: 0.2, y: 0.5 }, part: 1 } as const;
+      look(engine, 1, 1, { camera });
+      expect(drawing(r).view!).toMatchObject({ scale: 4, over: { window: { nearer: 1 } } });
+    });
+
+    it('are still tiles in the file, and gone with their picture', () => {
+      const { r, engine } = holding([wide]);
+      const file = engine.svg(1, 1).svg;
+      look(engine, 1);
+      expect(engine.svg(1, 1).svg).toBe(file);
+      engine.others([]);
+      engine.show(many, { ...at(1), stage: stage(1) });
+      expect(drawing(r).view!.over).toBeUndefined();
+      expect(drawing(r).view!.sheets).toHaveLength(1);
+    });
+  });
+
   it('say how much has been matched, of one or of all', () => {
     const { engine } = engineOn(rig());
     engine.others(PICTURES);
@@ -803,8 +920,8 @@ describe('several pictures', () => {
     const handle = createHandler((message) => posted.push(message), { make: r.make, later: r.later });
     handle({ type: 'start', canvas: r.first as unknown as OffscreenCanvas, force: undefined });
     handle({ type: 'picture', picture: greyPicture(48, 32) as never });
-    const files = (numbers: number[], fresh: [number, (typeof PICTURES)[0]][]) => {
-      handle({ type: 'others', numbers, fresh: new Map(fresh) });
+    const files = (numbers: number[], fresh: [number, (typeof PICTURES)[0]][], whole: number[] = []) => {
+      handle({ type: 'others', numbers, fresh: new Map(fresh), whole });
       handle({ id: 1, type: 'show', settings: many, view: at(0) });
       return numbers.map((_, i) => {
         handle({ id: 2, type: 'svg', picture: i + 1, recolour: 1 });
@@ -813,7 +930,33 @@ describe('several pictures', () => {
     };
     const [a, b] = files([4, 7], [[4, PICTURES[0]!], [7, PICTURES[1]!]]); // prettier-ignore
     expect(files([7, 9, 4], [[9, PICTURES[2]!]])).toEqual([b, holding([PICTURES[2]!]).engine.svg(1, 1).svg, a]);
-    expect(files([9], [])).toHaveLength(1);
+    const tall = { width: 8, height: 40, data: Uint8ClampedArray.from({ length: 8 * 40 * 4 }, (_, i) => (i % 4 === 3 ? 255 : Math.floor((i >> 2) / 8) * 6)) }; // prettier-ignore
+    // Neither has the first's proportions, so either would show it were it whole.
+    const wide = { ...tall, width: 40, height: 8 };
+    const [cut, still] = files([5, 6], [[5, tall], [6, wide]]); // prettier-ignore
+    const [all, same] = files([5, 6], [], [5]);
+    expect(all).toBe(holding([{ ...tall, proportions: 'whole' }]).engine.svg(1, 1).svg);
+    expect(all).not.toBe(cut);
+    expect(same).toBe(still);
+    expect(files([5, 6], [], [6])[1]).not.toBe(still);
+    expect(files([5, 6], [])).toEqual([cut, still]);
+
+    // Only the one that changes is matched again: this many take longer than it works for at a time.
+    const large = settle({ ...many, across: 100 });
+    const finish = (picture: number) => {
+      handle({ id: 3, type: 'finish', picture });
+      return (posted.at(-1) as unknown as { done: number }).done;
+    };
+    const show = (whole: number[]) => {
+      handle({ type: 'others', numbers: [5, 6], fresh: new Map(), whole });
+      handle({ id: 1, type: 'show', settings: large, view: at(0) });
+    };
+    show([6]);
+    for (const picture of [1, 2]) while (finish(picture) < 1);
+    show([5, 6]);
+    expect(finish(2)).toBe(1);
+    expect(finish(1)).toBeLessThan(1);
+    expect(files([6], [])).toHaveLength(1);
     expect(posted.filter(({ type }) => type === 'failed')).toEqual([]);
   });
 });

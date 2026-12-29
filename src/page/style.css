@@ -345,10 +345,56 @@ input[type='range']:disabled {
   white-space: nowrap;
 }
 
-.picture button {
+:is(.picture, .kept) button {
   flex: none;
   width: var(--control);
   padding: 0;
+}
+
+/* Filled in, as whatever is chosen is. */
+.picture [aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.picture [aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+
+#kept {
+  margin: 16px 0;
+}
+
+#kept-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.kept {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kept img {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  object-fit: cover;
+}
+
+.kept .name {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .buttons {
@@ -363,11 +409,11 @@ input[type='range']:disabled {
 
 #rebuild .buttons ~ .buttons,
 #rebuild-options > *,
-:is(#motion, #filming) > * {
+:is(#this-picture, #motion, #filming) > * {
   margin-top: 8px;
 }
 
-#rebuild-options > :is(#motion, #filming) {
+#rebuild-options > :is(#this-picture, #motion, #filming) {
   margin-top: 16px;
 }
 

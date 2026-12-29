@@ -7,7 +7,7 @@ const PORT = 5247;
 /** The browser here has no graphics card, so WebGL is done in software. */
 const launchOptions = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 
-const PAGE = ['page.spec.ts', 'rebuild.spec.ts'];
+const PAGE = ['page.spec.ts', 'rebuild.spec.ts', 'shelf.spec.ts'];
 
 export default defineConfig<{ draw: Kind }>({
   testDir: 'smoke',

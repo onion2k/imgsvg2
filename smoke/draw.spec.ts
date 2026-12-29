@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { CREATURES, type CreatureName } from '../src/core/creatures';
 import { SHAPE_IDS, SHAPES } from '../src/core/shapes';
-import type { Case, Figures, Kind } from './draw-harness';
+import type { Case, Figures, Kind, Sharp } from './draw-harness';
 
 /**
  * The suite's own browser has no graphics card, so WebGL is done in software. With DRAW_GPU=1 the whole of this file is
@@ -697,3 +697,30 @@ for (const [fault, wanted] of [
     });
   }
 }
+
+const SHARP: Record<string, Omit<Sharp, 'renderer' | 'part'>> = {
+  'of the same proportions': { picture: 'busy' },
+  'with more pixels than there is room for': { picture: 'large' },
+  'part clear, over a background': { picture: 'alpha' },
+  'part clear, over none': { picture: 'alpha', settings: { background: 'none' } },
+  'part clear, over tiles drawn large': { picture: 'alpha', settings: { background: 'none', across: 140 } },
+  'cropped from a tall one': { picture: 'tall' },
+  'whole, and tall': { picture: 'tall', proportions: 'whole' },
+  'whole, and square': { picture: 'white', proportions: 'whole', settings: { background: 'black' } },
+  'through a window': { picture: 'busy', window: { x: 0.8, y: 0.3, nearer: 3 } },
+  'whole, through a window': { picture: 'tall', proportions: 'whole', window: { x: 0.5, y: 0.1, nearer: 2 } },
+  'under a camera': { picture: 'busy', camera: { how: 'in', close: 3, spot: { x: 0.2, y: 0.7 }, part: 0.6 } },
+  'zoomed in, at a corner': { picture: 'busy', zoom: 3, pan: [0.1, 0.9] },
+};
+for (const renderer of RENDERERS)
+  for (const [name, wanted] of Object.entries(SHARP))
+    test(`${renderer} lays a picture over its tiles, some way and all: ${name}`, async ({ page }) => {
+      for (const part of [0.35, 1]) {
+        const { mean, worst, placed, left } = await page.evaluate((one) => window.harness.sharp(one), { ...wanted, renderer, part }); // prettier-ignore
+        console.log(`${renderer} sharp, ${name}, at ${part}: ${mean.toFixed(2)} on average, ${worst.toFixed(1)} at worst, placed ${placed.toFixed(3)}`); // prettier-ignore
+        expect(mean).toBeLessThan(1.5);
+        // Where it is out by next to nothing, a pixel over can be no worse by chance.
+        if (mean > 0.1) expect(placed).toBeLessThan(0.7);
+        expect(left).toBe(0);
+      }
+    });

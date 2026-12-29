@@ -94,8 +94,9 @@ is in the link, and a downloaded SVG stands still.
 ## Several pictures
 
 Up to five more pictures can be made from the tiles of the first. Each tile is used once in a picture, and goes where it suits that one
-best, by brightness and then by colour. A picture can be made out from about 36 tiles across. Each is cropped to the proportions of the
-first. They are in a list, in the order they are gone through, and choosing one shows it.
+best, by brightness and then by colour. A picture can be made out from about 36 tiles across. They are in a list, in the order they are
+gone through, and choosing one shows it. Each is cropped to the proportions of the first, or with Proportions at Whole is all there, with
+the average colour of its edge round it, so that no words are cut off.
 
 Every one looks like the picture that was chosen: each tile starts in the first one's colour and changes to the next one's as it
 goes. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
@@ -107,6 +108,17 @@ and the first come from it. It can go through them once, and end on the last. Do
 
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size
 of where it lands. Where the first picture has too few tiles, some are used twice, and where it has too many, some are left out.
+
+## Title cards, and pictures used again
+
+Small lettering cannot be read in tiles. With Sharp on, a picture gathers in tiles as any other, fades to the picture itself while it
+stands, and goes back into tiles before they leave. Each fade takes 0.3 seconds, or a third of the Pause where that is shorter, so a
+title that is to be read wants a Pause of about 3 seconds, which is then the Pause of every picture. It is seen in Play and in a saved
+video. The still preview and a downloaded SVG are always tiles.
+
+Keep, beside each picture in the list, puts it on a shelf of kept pictures, with its Proportions and Sharp. It is there the next time the
+page is opened, to be added to another video or opened first, so one title card does for a whole series. The shelf holds 24 pictures of
+up to 20 MB each. It is in that one browser and nowhere else, and a browser may clear it, so keep your own copies too.
 
 ## What is different from the first version
 

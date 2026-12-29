@@ -276,9 +276,106 @@ describe('unlike pictures', () => {
     [1, 1],
     [641, 427],
   ])('has the same places as a first picture of %i by %i', (width, height) => {
-    const { from, to } = pair({ shape: 'penrose', across: 12 }, bright(width, height), ring());
-    expect(to.tiles.map(key)).toEqual(from.tiles.map(key));
-    expect([to.width, to.height]).toEqual([from.width, from.height]);
+    const first = bright(width, height);
+    const { settings, from, to } = pair({ shape: 'penrose', across: 12 }, first, ring());
+    for (const scene of [to, laySecond(croppedLike(ring(), first, 'whole'), settings)]) {
+      expect(scene.tiles.map(key)).toEqual(from.tiles.map(key));
+      expect([scene.width, scene.height]).toEqual([from.width, from.height]);
+    }
+  });
+
+  describe('shown whole', () => {
+    /** Red inside, with an edge one pixel wide of a colour to each side. */
+    const framed = (width: number, height: number): Pixels => ({
+      width,
+      height,
+      data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => {
+        const [x, y] = [(i >> 2) % width, Math.floor((i >> 2) / width)];
+        const sides = [x === 0 && [0, 0, 240], x === width - 1 && [0, 240, 0], y === 0 && [240, 240, 240], y === height - 1 && [0, 0, 0]]; // prettier-ignore
+        return [...(sides.find(Boolean) || [240, 0, 0]), 255][i % 4]!;
+      }),
+    });
+    const pixel = ({ width, data }: Pixels, x: number, y: number) =>
+      Array.from({ length: 4 }, (_, c) => data[(y * width + x) * 4 + c]!);
+
+    it.each([
+      ['wide', 40, 20, 40, 40],
+      ['tall', 20, 40, 40, 40],
+      ['in a wide one', 30, 30, 80, 40],
+      ['in a tall one', 30, 30, 40, 80],
+    ])('has every edge in the middle, and is no wider or taller than it was: %s', (_, width, height, w, h) => {
+      const image = framed(width, height);
+      const whole = croppedLike(image, { width: w, height: h }, 'whole');
+      const times = Math.min(whole.width / width, whole.height / height);
+      const [left, top] = [(whole.width - width * times) / 2, (whole.height - height * times) / 2];
+      // The middle of each pixel of the picture is where it should be, and so all of them are there.
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+          const at = [left + (x + 0.5) * times, top + (y + 0.5) * times].map(Math.floor) as [number, number];
+          expect(pixel(whole, ...at)).toEqual(pixel(image, x, y));
+        }
+      // And just past it on every side that has any room is the space round it.
+      const round = pixel(whole, 0, 0);
+      const middle = [Math.floor(whole.width / 2), Math.floor(whole.height / 2)] as const;
+      const past = left ? [[Math.floor(left) - 1, middle[1]], [Math.ceil(whole.width - left), middle[1]]] : [[middle[0], Math.floor(top) - 1], [middle[0], Math.ceil(whole.height - top)]]; // prettier-ignore
+      for (const [x, y] of past) expect(pixel(whole, x!, y!)).toEqual(round);
+    });
+
+    it('has the average colour of its own edge round it, each pixel counting once', () => {
+      // 38 of white, 38 of black and 20 of each of blue and green.
+      const [r, g, b, a] = pixel(croppedLike(framed(40, 20), { width: 40, height: 40 }, 'whole'), 0, 0);
+      const [white, side] = [(240 * 38) / 116, (240 * 20) / 116];
+      expect(Math.abs(r! - white)).toBeLessThanOrEqual(1);
+      expect(Math.abs(g! - white - side)).toBeLessThanOrEqual(1);
+      expect(Math.abs(b! - white - side)).toBeLessThanOrEqual(1);
+      expect(a).toBe(255);
+    });
+
+    it('is as it is cropped where the proportions are the same', () => {
+      const like = { width: 60, height: 45 };
+      const [whole, cropped] = [croppedLike(image, like, 'whole'), croppedLike(image, like)];
+      expect([whole.width, whole.height]).toEqual([cropped.width, cropped.height]);
+      // At once, as there are millions to compare.
+      expect(Buffer.from(whole.data).equals(Buffer.from(cropped.data))).toBe(true);
+    });
+
+    it('is clear round one whose edge is clear, with nothing dark where they meet', () => {
+      const clear = (at: (x: number, y: number) => boolean): Pixels => {
+        const data = new Uint8ClampedArray(20 * 10 * 4);
+        for (let i = 0; i < 200; i++)
+          data.set(at(i % 20, Math.floor(i / 20)) ? [0, 0, 0, 0] : [200, 100, 50, 255], i * 4);
+        return { width: 20, height: 10, data };
+      };
+      const cut = croppedLike(clear((x, y) => x % 19 === 0 || y % 9 === 0), { width: 30, height: 30 }, 'whole'); // prettier-ignore
+      expect(pixel(cut, 0, 0)[3]).toBe(0);
+      expect(pixel(cut, cut.width / 2, cut.height / 2)).toEqual([200, 100, 50, 255]);
+      // Half of its edge: the colour of what there is, half as solid.
+      const half = croppedLike(
+        clear((x) => x < 10),
+        { width: 30, height: 30 },
+        'whole',
+      );
+      expect(pixel(half, 0, 0)).toEqual([200, 100, 50, 128]);
+      const reds = Array.from(half.data).filter((_, i) => i % 4 === 0 && half.data[i + 3]);
+      expect(reds.filter((red) => Math.abs(red - 200) > 1)).toEqual([]);
+      const none = croppedLike(
+        clear(() => true),
+        { width: 30, height: 30 },
+        'whole',
+      );
+      expect(Array.from(none.data).filter(Boolean)).toEqual([]);
+    });
+
+    it.each([
+      [1, 1],
+      [1, 900],
+      [900, 1],
+    ])('takes a sliver, or one pixel: %i by %i', (width, height) => {
+      const data = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => [90, 120, 150, 255][i % 4]!);
+      const whole = croppedLike({ width, height, data }, { width: 30, height: 20 }, 'whole');
+      const off = Array.from(whole.data, (value, i) => Math.abs(value - data[i % 4]!));
+      expect(off.filter((by) => by > 1)).toEqual([]);
+    });
   });
 
   it('uses some twice where the first has too few, and leaves some out where it has too many', () => {

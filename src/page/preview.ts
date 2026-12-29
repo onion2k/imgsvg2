@@ -32,9 +32,9 @@ export interface Preview {
   look(): void;
   /**
    * The pictures to make from the first one's tiles, in order, by numbers of the page's own. Those that are new are
-   * handed over like the first, and those left out are let go.
+   * handed over like the first, and those left out are let go. Some are to be whole, and the rest cropped.
    */
-  others(numbers: readonly number[], fresh: ReadonlyMap<number, Picture>): void;
+  others(numbers: readonly number[], fresh: ReadonlyMap<number, Picture>, whole: readonly number[]): void;
   /** Which moment is looked at from now on, how the tiles come to each picture, and what else there is to see at it. */
   at(time: Timed): void;
   /** How far the tiles go towards the colours of the picture they make from now on, from 0 to 1: drawn, in the file and filmed. */
@@ -192,7 +192,8 @@ export function createPreview({
 
   return {
     picture: (picture) => post({ type: 'picture', picture }, buffersOf(picture)),
-    others: (numbers, fresh) => post({ type: 'others', numbers, fresh }, [...fresh.values()].flatMap(buffersOf)),
+    others: (numbers, fresh, whole) =>
+      post({ type: 'others', numbers, fresh, whole }, [...fresh.values()].flatMap(buffersOf)),
     at: (next) => {
       time = next;
     },

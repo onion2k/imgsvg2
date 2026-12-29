@@ -3,7 +3,7 @@
  * tile takes its colour with it, and its size where that was the settings' doing. All else is the place's own. It can
  * be recoloured as well, some or all of the way to the second picture, for two whose colours have little in common.
  */
-import { sampler, type Fine, type Pixels } from './image';
+import { sampler, type Colour, type Fine, type Pixels, type Sampler } from './image';
 import { toLab, toRgb } from './lab';
 import { channel, layMosaic, stackedBy, type DrawnTile, type Scene } from './mosaic';
 import { seeded } from './random';
@@ -18,33 +18,88 @@ interface Size {
   readonly height: number;
 }
 
-/** Where the largest middle part of a picture in these proportions begins, and how many of its pixels go to one of them. */
-function middleOf(image: Size, width: number, height: number): { left: number; top: number; pixel: number } {
-  const pixel = Math.min(image.width / width, image.height / height);
+/** How a picture is brought to the proportions of the first: its middle alone, or all of it with space round it. */
+export type Proportions = 'crop' | 'whole';
+
+/**
+ * Where a frame in these proportions begins on a picture, and how many of the picture's pixels go to one of them. It is the
+ * largest that keeps within the picture, or the smallest that takes in all of it, and so begins outside it.
+ */
+export function frameOn(image: Size, width: number, height: number, proportions: Proportions) {
+  const pixel = Math[proportions === 'whole' ? 'max' : 'min'](image.width / width, image.height / height);
   return { left: (image.width - width * pixel) / 2, top: (image.height - height * pixel) / 2, pixel };
 }
 
-/** The same middle of a picture that has more pixels, read as it is, with nothing copied. */
-export function middleLike({ sample, ...image }: Fine, like: Size): Fine {
-  const { left, top, pixel } = middleOf(image, like.width, like.height);
+/** The average colour of the outermost pixels of a picture, which is what goes round it. */
+export function edgeOf({ width, height, data }: Pixels): Colour {
+  let [r, g, b, alpha, many] = [0, 0, 0, 0, 0];
+  for (let y = 0; y < height; y++) {
+    const inside = y > 0 && y < height - 1;
+    for (let x = 0; x < width; x += inside ? Math.max(1, width - 1) : 1) {
+      const at = (y * width + x) * 4;
+      const a = data[at + 3]!;
+      r += data[at]! * a;
+      g += data[at + 1]! * a;
+      b += data[at + 2]! * a;
+      alpha += a;
+      many++;
+    }
+  }
+  if (!alpha) return { r: 0, g: 0, b: 0, a: 0 };
+  return { r: r / alpha, g: g / alpha, b: b / alpha, a: alpha / 255 / many };
+}
+
+/** How much of a box is on the picture, from 0 to 1, along one side of it. What hangs off the frame does not count. */
+function covered(centre: number, size: number, length: number, from: number): number {
+  const [least, end] = [Math.min(1, size), length - from];
+  const low = Math.min(end - least, Math.max(from, centre - size / 2));
+  const high = Math.max(low + least, Math.min(end, centre + size / 2));
+  return Math.max(0, Math.min(high, length) - Math.max(low, 0)) / (high - low);
+}
+
+/** A picture read past its edges too, where there is the colour round it, as far as the frame that begins here goes. */
+function withRound(sample: Sampler, { width, height }: Size, left: number, top: number, round: Colour): Sampler {
+  return (x, y, size) => {
+    const part = covered(x, size, width, left) * covered(y, size, height, top);
+    if (part <= 0) return round;
+    // Where it is magnified, the one pixel there.
+    const on = sample(x, y, Math.max(1, size));
+    if (part >= 1) return on;
+    // By how solid each is, or what is clear would darken the other.
+    const [one, other] = [on.a * part, round.a * (1 - part)];
+    const a = one + other;
+    if (!a) return { r: 0, g: 0, b: 0, a: 0 };
+    const mixed = (key: 'r' | 'g' | 'b') => (on[key] * one + round[key] * other) / a;
+    return { r: mixed('r'), g: mixed('g'), b: mixed('b'), a };
+  };
+}
+
+/**
+ * The same of a picture that has more pixels, read as it is, with nothing copied: its middle or, where there is a colour to
+ * go round it, all of it.
+ */
+export function middleLike({ sample, ...image }: Fine, like: Size, round?: Colour): Fine {
+  const { left, top, pixel } = frameOn(image, like.width, like.height, round ? 'whole' : 'crop');
+  const read = round ? withRound(sample, image, left, top, round) : sample;
   return {
-    sample: (x, y, size) => sample(left + x, top + y, size),
+    sample: (x, y, size) => read(left + x, top + y, size),
     width: like.width * pixel,
     height: like.height * pixel,
   };
 }
 
 /**
- * The middle of a picture, in the proportions of another. Its sides are whole times the other's, so that a mosaic of
- * it comes out with exactly the same places.
+ * The middle of a picture, or all of it, in the proportions of another. Its sides are whole times the other's, so that a
+ * mosaic of it comes out with exactly the same places.
  */
-export function croppedLike(image: Pixels, like: Size): Pixels {
+export function croppedLike(image: Pixels, like: Size, proportions: Proportions = 'crop'): Pixels {
   const times = Math.max(1, Math.round(FINE / Math.max(like.width, like.height)));
   const [width, height] = [like.width * times, like.height * times];
-  const { left, top, pixel } = middleOf(image, width, height);
+  const { left, top, pixel } = frameOn(image, width, height, proportions);
+  const whole = proportions === 'whole';
   // Where it is magnified, the one pixel there.
-  const seen = Math.max(1, pixel);
-  const sample = sampler(image);
+  const seen = whole ? pixel : Math.max(1, pixel);
+  const sample = whole ? withRound(sampler(image), image, left, top, edgeOf(image)) : sampler(image);
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

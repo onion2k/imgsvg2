@@ -19,13 +19,16 @@ import {
   type Route,
   type WayId,
 } from '../core/movement';
+import type { Proportions } from '../core/rebuild';
 import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
-import { staged, stageAt, type Stage, type Staging } from '../draw/staging';
+import { staged, stageAt, standsFor, type Stage, type Staging } from '../draw/staging';
 import { numberControl } from './controls';
-import { createPictures } from './pictures';
+import { createKept } from './kept';
+import { createPictures, PLAIN } from './pictures';
 import { NoFilm, type Preview } from './preview';
+import { createShelf, type Choices } from './shelf';
 import { createStaging } from './staging';
 
 interface Size {
@@ -36,8 +39,10 @@ interface Size {
 export interface Rebuild {
   /** Which picture is on show, the first being 0 and the others made from its tiles. */
   readonly shown: number;
-  /** There is a first picture, of this name, whose tiles there are to use. */
-  ready(name: string): void;
+  /** There is a first picture, read from this file, whose tiles there are to use. */
+  ready(file: File): void;
+  /** Shows the pictures that were kept, as they are in the store now. */
+  shelve(): void;
   /**
    * Something is drawn otherwise now, so large, in this shape and on a background that is clear or is not: what moves is
    * stopped, and what is being worked out is let go.
@@ -82,6 +87,7 @@ export function createRebuild(
     flush,
     recoloured,
     save,
+    open,
   }: {
     readonly preview: Preview;
     /** Where the mosaic is, to show in it what a video keeps. */
@@ -93,6 +99,8 @@ export function createRebuild(
     /** What is on show has other colours, and is drawn already: its file is another. */
     readonly recoloured: () => void;
     readonly save: (parts: BlobPart, type: string, name: string) => void;
+    /** This is to be the first picture. */
+    readonly open: (file: File) => void;
   },
 ): Rebuild {
   const find = <T extends HTMLElement>(id: string) => group.querySelector<T>(`#${id}`)!;
@@ -118,6 +126,8 @@ export function createRebuild(
   const frames = find<HTMLSelectElement>('frame-shape');
   frames.append(...Object.entries(FRAMES).map(([id, { name }]) => new Option(name, id)));
   const fits = group.querySelectorAll<HTMLInputElement>('[name="fit"]');
+  const proportions = group.querySelectorAll<HTMLInputElement>('[name="proportions"]');
+  const sharps = group.querySelectorAll<HTMLInputElement>('[name="sharp"]');
   const cutting = document.createElement('div');
   cutting.id = 'cut';
   cutting.hidden = true;
@@ -131,7 +141,10 @@ export function createRebuild(
   let fit: FitId = 'fill';
   let size: Size = { width: 1, height: 1 };
   /** The first picture, and how it comes from nothing and the last goes to it. One that is added begins with the same. */
-  const first = { number: 0, name: '', path: usual('fade') };
+  const first = { number: 0, name: '', path: usual('fade'), ...PLAIN };
+  /** What was chosen for one that is on its way from the shelf to be the first. */
+  let opening: { readonly file: File; readonly choices: Choices } | undefined;
+  let firstFile: File | undefined;
   /** Goes up with each change, so that what was begun before it can tell. */
   let turn = 0;
   let ticking = 0;
@@ -155,19 +168,55 @@ export function createRebuild(
   const label = (button: HTMLButtonElement, words: string) => {
     button.querySelector('span')!.textContent = words;
   };
+  const shelf = createKept(
+    { place: find('kept'), list: find('kept-list'), word: find('kept-word') },
+    {
+      shelf: createShelf(),
+      add: (file, choices) => pictures.add(file, choices),
+      first: (file, choices) => {
+        opening = { file, choices };
+        open(file);
+      },
+    },
+  );
   const pictures = createPictures(
     { list: find('pictures'), file: find<HTMLInputElement>('more'), full: find('full-hint') },
-    { changed: (fresh) => listed(fresh), chosen: () => chosen(), say, path: () => first.path },
+    {
+      changed: (fresh) => listed(fresh),
+      chosen: () => chosen(),
+      say,
+      path: () => first.path,
+      keeper: (file, as) => shelf.keeper(file, as),
+      room: (is) => shelf.room(is),
+    },
   );
   const paths = (): readonly Path[] => pictures.added.map(({ path }) => path);
   const rows = createStaging(group, mosaic, {
     changed: (change) => reroute(change),
     looked: () => preview.look(),
   });
-  /** The rows for the camera are for the picture on show. */
-  const showCamera = () => rows.list([first, ...pictures.added], pictures.shown);
+  /** What is chosen for the picture on show: the rows for its camera, how it is brought to the first's proportions, and if it is sharp. */
+  const showPicture = () => {
+    const { added, shown } = pictures;
+    rows.list([first, ...added], shown);
+    const one = added[shown - 1];
+    // The first is what the others are brought to.
+    find('proportions-row').hidden = !one;
+    for (const input of proportions) input.checked = input.value === one?.proportions;
+    find('whole-hint').hidden = one?.proportions !== 'whole';
+    for (const input of sharps) input.checked = (input.value === 'on') === onShow().sharp;
+    showSharp();
+  };
+  const onShow = () => pictures.added[pictures.shown - 1] ?? first;
+  /** Why what is chosen may not be seen. */
+  const showSharp = () => {
+    const hint = find('sharp-hint');
+    hint.hidden = !onShow().sharp;
+    // Said only once it is so, as it is heard with the control.
+    hint.textContent = hint.hidden ? '' : standsFor(pictures.shown, route(), staging()) ? 'It fades from its tiles to the picture itself while it stands. The still preview and the SVG stay in tiles.' : 'There is no pause for it to be sharp in, so it stays in tiles.'; // prettier-ignore
+  };
   const chosen = () => {
-    showCamera();
+    showPicture();
     redraw();
   };
   const several = () => pictures.added.length > 0;
@@ -179,6 +228,7 @@ export function createRebuild(
     return {
       ...rest,
       shots: shots?.map((shot, i) => (shot.how === 'framings' ? { ...shot, path: all[i]?.path } : shot)),
+      sharp: all.flatMap(({ sharp }, i) => (sharp ? [i] : [])),
     };
   };
   const route = (): Route => staged({ paths: paths(), build: build(), ...times }, staging());
@@ -243,7 +293,8 @@ export function createRebuild(
     // One that has come to its end begins again.
     const from = !times.loops && shown === added.length ? 0 : shown;
     // All there is to see before the tiles set off is seen too, of the first picture and of any that moves.
-    const whole = from === 0 ? rows.stirs || (rows.builds && !times.loops) : rows.staging.shots !== undefined;
+    const stirs = from === 0 ? rows.stirs || (rows.builds && !times.loops) : rows.staging.shots !== undefined;
+    const whole = stirs || [first, ...added][from]!.sharp;
     elapsed = whole ? arrivesAt(route(), from) : startsOf(route(), from);
     since = 0;
     seen = { moment: shown };
@@ -262,15 +313,15 @@ export function createRebuild(
       elapsed = next.elapsed;
       if (next.over) {
         pictures.show(pictures.added.length);
-        showCamera();
+        showPicture();
         stop();
         // All that is said of what is on show is of another picture now.
         redraw();
         return;
       }
-      const { moment } = seen;
+      const { moment, over } = seen;
       seen = stageAt(elapsed, route(), staging(), since);
-      if (seen.moment !== moment || rows.stirs) {
+      if (seen.moment !== moment || rows.stirs || seen.over?.part !== over?.part) {
         see(seen);
         preview.look();
       }
@@ -347,7 +398,8 @@ export function createRebuild(
     };
     hint('way-hint', oneWay && (together ? `${name} is all at once, so it has no direction.` : `${name} goes all over, so it has no direction.`)); // prettier-ignore
     hint('place-hint', flips ? 'Tiles that flip stay where they are, so their paths have no curve.' : together ? 'Tiles stay where they are and change together, so there is no spread, curve or spin.' : still && 'Tiles stay where they are, so there is no curve or spin.'); // prettier-ignore
-    find('still-hint').hidden = !none || rows.stirs;
+    find('still-hint').hidden = !none || rows.stirs || first.sharp;
+    showSharp();
     showFilm();
   };
   /** How long and how large the video is, and what it keeps of the mosaic. */
@@ -414,6 +466,23 @@ export function createRebuild(
       cut();
     });
 
+  for (const input of proportions)
+    input.addEventListener('input', () => {
+      const one = pictures.added[pictures.shown - 1];
+      if (!one) return;
+      one.proportions = input.value as Proportions;
+      shelf.chosen(one.file, { proportions: one.proportions });
+      listed(new Map());
+    });
+  for (const input of sharps)
+    input.addEventListener('input', () => {
+      const file = pictures.added[pictures.shown - 1]?.file ?? firstFile;
+      onShow().sharp = input.value === 'on';
+      if (file) shelf.chosen(file, { sharp: onShow().sharp });
+      // No tile goes another way for it, so what plays goes on.
+      moved();
+    });
+
   const recolourPlace = find('recolour-place');
   const recolour = (to: number) => {
     preview.recolour(to / RECOLOUR.max);
@@ -429,14 +498,15 @@ export function createRebuild(
   });
   recolour(RECOLOUR.usual);
 
-  /** There are other pictures now, or in another order. */
+  /** There are other pictures now, or in another order, or one of them is in other proportions. */
   const listed = (fresh: Parameters<Preview['others']>[1]) => {
     const { added } = pictures;
     preview.others(
       added.map(({ number }) => number),
       fresh,
+      added.filter((one) => one.proportions === 'whole').map(({ number }) => number),
     );
-    showCamera();
+    showPicture();
     suit();
     showWhose();
     find('recolour-place').hidden = !added.length;
@@ -515,12 +585,15 @@ export function createRebuild(
     get shown() {
       return pictures.shown;
     },
-    ready(name) {
+    ready(file) {
       if (!opened) say('');
       opened = true;
-      pictures.first(name);
-      first.name = name;
-      showCamera();
+      firstFile = file;
+      first.name = file.name;
+      first.sharp = opening?.file === file && opening.choices.sharp;
+      opening = undefined;
+      pictures.first(file, () => first);
+      showPicture();
       showWhose();
       options.hidden = false;
       play.disabled = false;
@@ -529,6 +602,7 @@ export function createRebuild(
       rows.fresh();
       rows.mark(!playing);
     },
+    shelve: () => shelf.read(),
     changed(clear, measured, now) {
       size = measured;
       shape = now;

@@ -127,6 +127,76 @@ test('a second picture is made from the tiles of the first, and taken away again
   expect(page.url()).toBe(address);
 });
 
+test('a picture after the first is cropped or whole, each for itself', async ({ page, draw }) => {
+  const proportions = (name: string) =>
+    group(page).getByRole('radiogroup', { name: 'Proportions' }).getByRole('radio', { name, exact: true });
+  const part = page.locator('#proportions-row');
+  // White, with a blue edge all round, and much wider than the first: cropped, its two ends are cut off.
+  const inside =
+    '<rect width="800" height="200" fill="#15c"/><rect x="40" y="20" width="720" height="160" fill="#fff"/>';
+  const title = { name: 'title.svg', ...svg(800, 200, inside) };
+  // In turn, from the left: its end, its middle, and the space over it.
+  const places: [number, number][] = [[0.02, 0.5], [0.5, 0.5], [0.5, 0.1]]; // prettier-ignore
+  await open(page, draw, 'across=60&variance=0&shape=square');
+  await expect(part).toBeHidden();
+  await add(page).setInputFiles(title);
+  await expect(row(page, '2 title.svg')).toBeChecked();
+  await expect(proportions('Crop')).toBeChecked();
+  await expect(page.locator('#whole-hint')).toBeHidden();
+  await drawn(page);
+  const cropped = await source(page);
+  const [end, middle, over] = await lights(page, places);
+  expect(Math.min(end!, middle!)).toBeGreaterThan(200);
+  expect(over!).toBeLessThan(200);
+
+  // By the keyboard.
+  await proportions('Crop').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(proportions('Whole')).toBeChecked();
+  await expect(proportions('Whole')).toBeFocused();
+  await expect(page.locator('#whole-hint')).toBeVisible();
+  await drawn(page);
+  const whole = await source(page);
+  expect(whole).not.toBe(cropped);
+  const now = await lights(page, places);
+  expect(now[1]!).toBeGreaterThan(200);
+  for (const light of [now[0]!, now[2]!]) expect(light).toBeLessThan(140);
+  // The space is of the colour of its edge.
+  expect(whole.match(/#1155cc/g)!.length).toBeGreaterThan(500);
+
+  // It is only this one's, and the first, which the rest are fitted to, has no such choice.
+  await add(page).setInputFiles(SECOND);
+  await expect(row(page, '3 second.svg')).toBeChecked();
+  await expect(proportions('Crop')).toBeChecked();
+  await row(page, '1 first.svg').check();
+  await expect(part).toBeHidden();
+  await button(page, 'Move second.svg up').click();
+  await row(page, '3 title.svg').check();
+  await expect(proportions('Whole')).toBeChecked();
+  await drawn(page);
+  expect(await source(page)).toBe(whole);
+
+  await proportions('Crop').check();
+  await drawn(page);
+  expect(await source(page)).toBe(cropped);
+});
+
+test('proportions changed while it plays or films stop it, and it can be begun again', async ({ page, draw }) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const proportions = (name: string) =>
+    group(page).getByRole('radiogroup', { name: 'Proportions' }).getByRole('radio', { name, exact: true });
+  await button(page, 'Play').click();
+  await proportions('Whole').check();
+  await expect(button(page, 'Play')).toBeVisible();
+  await button(page, 'Save video').click();
+  await proportions('Crop').check();
+  await expect(button(page, 'Save video')).toBeVisible();
+  await expect(word(page)).toBeHidden();
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+});
+
 test('settings change what is rebuilt, and end the same however they were come to', async ({ page, draw }) => {
   await open(page, draw);
   await chooseSecond(page);
@@ -679,7 +749,7 @@ const seenAt = (page: Page, moment: number) =>
 
 test('several pictures are added, moved and taken away, by the keyboard too', async ({ page, draw }) => {
   await open(page, draw);
-  await expect(page.locator('#pictures')).toBeHidden();
+  await expect.poll(() => rows(page)).toEqual(['1 first.svg']);
   await add(page).setInputFiles([SECOND, THIRD, FOURTH]);
   await expect.poll(() => rows(page)).toEqual(['1 first.svg', '2 second.svg', '3 third.svg', '4 fourth.svg']);
   await expect(row(page, '2 second.svg')).toBeChecked();
@@ -876,7 +946,7 @@ test('the frame is shown on the preview where it cuts, at every zoom', async ({ 
   const cut = page.locator('#cut');
   await chooseSecond(page);
   const frame = page.getByRole('combobox', { name: 'Frame' });
-  const fit = (name: string) => group(page).getByRole('radio', { name });
+  const fit = (name: string) => group(page).getByRole('radiogroup', { name: 'Fit' }).getByRole('radio', { name });
   await expect(cut).toBeHidden();
   await expect(fit('Whole')).toBeDisabled();
   await frame.selectOption('Tall');
@@ -957,7 +1027,7 @@ for (const [frame, fit, width, height] of [
     await group(page).getByLabel('Pause, as a number').fill('0.5');
     await group(page).getByRole('radio', { name: 'Once' }).check();
     await page.getByRole('combobox', { name: 'Frame' }).selectOption(frame);
-    await group(page).getByRole('radio', { name: fit }).check();
+    await group(page).getByRole('radiogroup', { name: 'Fit' }).getByRole('radio', { name: fit }).check();
     const downloading = page.waitForEvent('download', { timeout: 60_000 });
     await button(page, 'Save video').click();
     const bytes = await readFile(await (await downloading).path());
@@ -1546,4 +1616,165 @@ test('what plays goes on as its cameras change, and a picture is taken away', as
   await expect(button(page, 'Play')).toBeVisible();
   await expect(page.locator('#filming-name')).toHaveText('Camera');
   await expect(framed(page, 'Framing 2 of 2')).toBeVisible();
+});
+
+/** Black and white by turns, far finer than a tile, so that the tiles of it are all grey, with a red edge. */
+const FINE = {
+  name: 'fine.svg',
+  ...svg(600, 400, '<rect width="600" height="400" fill="#d00"/><rect x="60" y="40" width="480" height="320" fill="#fff"/><path d="M70 40v320M90 40v320M110 40v320M130 40v320M150 40v320M170 40v320M190 40v320M210 40v320M230 40v320M250 40v320M270 40v320M290 40v320M310 40v320M330 40v320M350 40v320M370 40v320M390 40v320M410 40v320M430 40v320M450 40v320M470 40v320M490 40v320M510 40v320M530 40v320" stroke="#000" stroke-width="10"/>'), // prettier-ignore
+};
+const sharp = (page: Page, name: 'On' | 'Off') => answer(page, 'Sharp', name);
+/** How far the lightest and the darkest are apart along the middle, so long after the start. */
+const contrast = (page: Page, seconds: number) =>
+  page.evaluate(async (when) => {
+    await window.imgsvg.hold(when);
+    const { width, height, data } = await window.imgsvg.pixels(2);
+    const from = Math.floor(height / 2) * width;
+    const greens = Array.from({ length: Math.floor(width * 0.6) }, (_, i) => data[(from + Math.floor(width * 0.2) + i) * 4 + 1]!); // prettier-ignore
+    return Math.max(...greens) - Math.min(...greens);
+  }, seconds);
+
+test('a picture shown sharp comes out of its tiles as it stands, and the still and the file do not', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw, 'across=12&variance=0&shape=square&gap=0');
+  await answer(page, 'Build', 'None').check();
+  // The first can be, though it has no proportions to choose.
+  await expect(sharp(page, 'Off')).toBeChecked();
+  await expect(page.locator('#proportions-row')).toBeHidden();
+  await expect(page.locator('#sharp-hint')).toBeHidden();
+  await add(page).setInputFiles([FINE, SECOND]);
+  await expect(row(page, '3 second.svg')).toBeVisible();
+  await expect(sharp(page, 'Off')).toBeChecked();
+  await group(page).getByLabel('Pause, as a number').fill('2');
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  // It stands from 3 to 5 seconds.
+  expect(await contrast(page, 4)).toBeLessThan(90);
+  const [still, file] = [await seenAt(page, 1), await source(page)];
+
+  await sharp(page, 'Off').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(sharp(page, 'On')).toBeChecked();
+  await expect(sharp(page, 'On')).toBeFocused();
+  await expect(page.locator('#sharp-hint')).toContainText('stay in tiles');
+  expect(await contrast(page, 4)).toBeGreaterThan(230);
+  const half = await contrast(page, 3.15);
+  expect(half).toBeGreaterThan(100);
+  expect(half).toBeLessThan(200);
+  for (const when of [2.9, 5.1]) expect(await contrast(page, when)).toBeLessThan(90);
+  expect(await seenAt(page, 1)).toBe(still);
+  expect(await source(page)).toBe(file);
+  // In its own colours, whatever its tiles are in.
+  await recolour(page).fill('0');
+  expect(await contrast(page, 4)).toBeGreaterThan(230);
+  await recolour(page).fill('100');
+  // On a context given back too, where there is one.
+  if (await page.evaluate(() => window.imgsvg.loseContext(50))) expect(await contrast(page, 4)).toBeGreaterThan(230);
+
+  // It is only this one's.
+  await row(page, '1 first.svg').check();
+  await expect(sharp(page, 'Off')).toBeChecked();
+  await row(page, '2 fine.svg').check();
+  await expect(sharp(page, 'On')).toBeChecked();
+  await group(page).getByLabel('Pause, as a number').fill('0');
+  await expect(page.locator('#sharp-hint')).toContainText('no pause');
+  await sharp(page, 'Off').check();
+  await expect(page.locator('#sharp-hint')).toBeHidden();
+});
+
+test('sharpness is seen as it plays, from the picture on show, and may change meanwhile', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&variance=0&shape=square&gap=0');
+  await answer(page, 'Build', 'None').check();
+  await page.locator('#file').setInputFiles(FINE);
+  await expect(page.locator('#picture-name')).toHaveText('fine.svg');
+  await expect(page.locator('#still-hint')).toBeVisible();
+  await sharp(page, 'On').check();
+  // By itself, that is something to see.
+  await expect(page.locator('#still-hint')).toBeHidden();
+  await drawn(page);
+  const range = () =>
+    page.evaluate(async () => {
+      const { width, height, data } = await window.imgsvg.pixels(2);
+      const from = Math.floor(height / 2) * width;
+      const greens = Array.from({ length: Math.floor(width * 0.6) }, (_, i) => data[(from + Math.floor(width * 0.2) + i) * 4 + 1]!); // prettier-ignore
+      return Math.max(...greens) - Math.min(...greens);
+    });
+  expect(await range()).toBeLessThan(90);
+  await button(page, 'Play').click();
+  await expect.poll(range).toBeGreaterThan(230);
+  await sharp(page, 'Off').check();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect.poll(range).toBeLessThan(90);
+  await sharp(page, 'On').check();
+  await expect.poll(range).toBeGreaterThan(230);
+  await button(page, 'Stop').click();
+  await drawn(page);
+  expect(await range()).toBeLessThan(90);
+  // What is being filmed is no longer what is asked for.
+  await button(page, 'Save video').click();
+  await sharp(page, 'Off').check();
+  await expect(button(page, 'Save video')).toBeVisible();
+  // It begins before the picture on show is sharp, not as its tiles leave: once through, there is no other chance.
+  await add(page).setInputFiles([FINE, SECOND]);
+  await expect(row(page, '3 second.svg')).toBeVisible();
+  await row(page, '2 fine.svg').check();
+  await sharp(page, 'On').check();
+  await group(page).getByRole('radio', { name: 'Once' }).check();
+  await drawn(page);
+  expect(await range()).toBeLessThan(90);
+  await button(page, 'Play').click();
+  await expect.poll(range).toBeGreaterThan(230);
+});
+
+test('a saved video has the sharp picture itself in it, whole, to its last frame', async ({ page, draw }) => {
+  test.setTimeout(45_000);
+  await open(page, draw, 'across=12&variance=0&shape=square&gap=0');
+  await answer(page, 'Build', 'None').check();
+  // Three bars, each finer than a tile, on a ground of green, in a picture far taller than the first.
+  const inside = '<rect width="200" height="600" fill="#0a4"/><rect y="290" width="200" height="8" fill="#fff"/><rect y="298" width="200" height="8" fill="#000"/>'; // prettier-ignore
+  await add(page).setInputFiles({ name: 'bars.svg', ...svg(200, 600, inside) });
+  await expect(row(page, '2 bars.svg')).toBeChecked();
+  await answer(page, 'Proportions', 'Whole').check();
+  await sharp(page, 'On').check();
+  await group(page).getByLabel('Pause, as a number').fill('1');
+  await group(page).getByLabel('Duration, as a number').fill('1');
+  await group(page).getByRole('radio', { name: 'Once' }).check();
+  const downloading = page.waitForEvent('download', { timeout: 30_000 });
+  await button(page, 'Save video').click();
+  const bytes = await readFile(await (await downloading).path());
+  const lightest = async (times: number[]) => {
+    const player = await page.context().newPage();
+    return player.evaluate(
+      async ([base64, when]) => {
+        const film = Object.assign(document.createElement('video'), { muted: true });
+        film.src = `data:video/mp4;base64,${base64}`;
+        await new Promise((resolve) => (film.onloadeddata = resolve));
+        const [width, height] = [film.videoWidth, film.videoHeight];
+        const found: number[][] = [];
+        for (const time of when) {
+          film.currentTime = time;
+          await new Promise((resolve) => (film.onseeked = resolve));
+          const context = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!;
+          context.drawImage(film, 0, 0);
+          // Down the middle, about where the bars are.
+          const { data } = context.getImageData(width / 2, height * 0.4, 1, Math.floor(height * 0.2));
+          const greens = data.filter((_, i) => i % 4 === 1);
+          const at = greens.indexOf(Math.max(...greens));
+          found.push([Math.max(...greens), Math.min(...greens), 0.4 + at / height]);
+        }
+        return found;
+      },
+      [bytes.toString('base64'), times] as const,
+    );
+  };
+  const [coming, full, last] = await lightest([1.9, 2.5, 2.97]);
+  expect(coming![0]! - coming![1]!).toBeLessThan(110);
+  for (const [light, dark, at] of [full!, last!]) {
+    expect(light).toBeGreaterThan(225);
+    expect(dark).toBeLessThan(30);
+    // Where the light bar is in the picture itself.
+    expect(at).toBeGreaterThan(289 / 600);
+    expect(at).toBeLessThan(299 / 600);
+  }
 });

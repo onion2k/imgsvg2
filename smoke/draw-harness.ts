@@ -8,9 +8,10 @@ import { DEFAULTS, settle, type Settings } from '../src/core/settings';
 import { planAtlas } from '../src/draw/atlas';
 import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
-import { croppedLike } from '../src/core/rebuild';
+import { croppedLike, edgeOf, type Proportions } from '../src/core/rebuild';
+import { sheetFor } from '../src/draw/sheet';
 import { sampler, smoothSampler } from '../src/core/image';
-import type { Window } from '../src/core/looking';
+import { WHOLE, type Window } from '../src/core/looking';
 import { idling, type IdleId } from '../src/core/idle';
 import { usual, type Path } from '../src/core/movement';
 import { through, type Camera } from '../src/draw/camera';
@@ -395,7 +396,135 @@ function inSoftware(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
+export interface Sharp {
+  readonly renderer: Kind;
+  /** The picture itself, over tiles of another. */
+  readonly picture: Picture | 'large';
+  readonly part: number;
+  readonly proportions?: Proportions;
+  readonly window?: Window;
+  readonly camera?: Case['camera'];
+  readonly settings?: Partial<Settings>;
+  readonly zoom?: Zoom;
+  readonly pan?: [number, number];
+}
+
+/** More pixels than there are to draw it on, with shapes of many sizes. */
+function largePicture(): Pixels {
+  const [width, height] = [2048, 1366];
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const on = (Math.floor(x / (20 + y / 20)) + Math.floor(y / 57)) % 2;
+      data.set([on ? 240 : 30, (x * 255) / width, on ? 60 : (y * 255) / height, 255], (y * width + x) * 4);
+    }
+  return { width, height, data };
+}
+
+/** A picture made smaller, each pixel being the average of 64 places in it, as neither renderer is the measure of the other. */
+function averaged(image: Pixels, left: number, top: number, by: number, width: number, height: number) {
+  const made = new ImageData(width, height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const sum = [0, 0, 0, 0];
+      for (let i = 0; i < 64; i++) {
+        const u = Math.floor((x + ((i & 7) + 0.5) / 8 - left) / by);
+        const v = Math.floor((y + ((i >> 3) + 0.5) / 8 - top) / by);
+        if (u < 0 || v < 0 || u >= image.width || v >= image.height) continue;
+        const at = (v * image.width + u) * 4;
+        const a = image.data[at + 3]!;
+        for (let c = 0; c < 3; c++) sum[c]! += image.data[at + c]! * a;
+        sum[3]! += a;
+      }
+      made.data.set([sum[0]! / sum[3]!, sum[1]! / sum[3]!, sum[2]! / sum[3]!, sum[3]! / 64], (y * width + x) * 4);
+    }
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  canvas.getContext('2d')!.putImageData(made, 0, 0);
+  return canvas;
+}
+
 export const harness = {
+  /**
+   * A picture itself over the tiles of another, some way or all, against the two laid together by plain sums: how far out
+   * it is on average and at worst, and how well it fits where it lies, as in `Figures`.
+   */
+  sharp({
+    renderer,
+    picture: kind,
+    part,
+    proportions = 'crop',
+    window: seen = WHOLE,
+    camera,
+    settings = {},
+    zoom = 'fit',
+    pan,
+  }: Sharp) {
+    const [width, height] = [600, 400];
+    const image = kind === 'large' ? largePicture() : picture(kind);
+    const scene = lay({ shape: 'hex', across: 30, ...settings }, 'busy');
+    const fitted = viewOf(scene, zoom, width, height, pan);
+    const view = camera ? through(fitted, scene, undefined, camera, camera.part) : fitted;
+    const surface = document.createElement('canvas');
+    const drawing = make(renderer, surface);
+    drawing.show(scene);
+    drawing.look(view);
+    const tiles = seenOn(surface, width, height);
+    const sheet = sheetFor(image, picture('busy'), proportions, scene.background ?? undefined);
+    // At another part first, and with another beside it.
+    const sheets = [sheetFor(picture('dot'), picture('busy'), 'crop', undefined), sheet];
+    drawing.look({ ...view, sheets, over: { sheet: sheets[0]!, part: 0.3, window: WHOLE } });
+    drawing.look({ ...view, sheets, over: { sheet, part, window: seen } });
+    const drawn = seenOn(surface, width, height);
+    // And nothing of it is left once it is over.
+    drawing.look(view);
+    const after = seenOn(surface, width, height);
+    drawing.dispose();
+
+    // The picture by itself, put where it should be by sums of its own.
+    const plain = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    plain.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0); // prettier-ignore
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    const context = canvas.getContext('2d')!;
+    const edges = edgesOf(scene, view);
+    context.beginPath();
+    context.rect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+    context.clip();
+    if (scene.background) {
+      context.fillStyle = scene.background;
+      context.fillRect(0, 0, width, height);
+    }
+    const [across, down] = [scene.width * view.scale, scene.height * view.scale];
+    const by = Math[proportions === 'whole' ? 'min' : 'max'](across / image.width, down / image.height) * seen.nearer;
+    const [wide, tall] = [image.width * by, image.height * by];
+    const left = view.x + across * (seen.x + (0.5 - seen.x) * seen.nearer) - wide / 2;
+    const top = view.y + down * (seen.y + (0.5 - seen.y) * seen.nearer) - tall / 2;
+    if (proportions === 'whole') {
+      const { r, g, b, a } = edgeOf(image);
+      context.fillStyle = `rgb(${r} ${g} ${b} / ${a})`;
+      context.fillRect(0, 0, width, top);
+      context.fillRect(0, top + tall, width, height);
+      context.fillRect(0, top, left, tall);
+      context.fillRect(left + wide, top, width, tall);
+    }
+    context.imageSmoothingQuality = 'medium';
+    if (by < 1) context.drawImage(averaged(image, left, top, by, width, height), 0, 0);
+    else context.drawImage(plain, left, top, wide, tall);
+    const itself = seenOn(canvas, width, height);
+    const wanted = tiles.map((value, i) => value * (1 - part) + itself[i]! * part);
+    let [sum, worst] = [0, 0];
+    wanted.forEach((value, i) => {
+      const off = Math.abs(value - drawn[i]!);
+      sum += off;
+      worst = Math.max(worst, off);
+    });
+    return {
+      mean: sum / wanted.length,
+      worst,
+      placed: placedOf(wanted, drawn, width, height, view, scene),
+      left: after.reduce((most, value, i) => Math.max(most, Math.abs(value - tiles[i]!)), 0),
+    };
+  },
+
   /**
    * Letters looked at by a moving camera, a tenth of a pixel lower each time: how low the ink of the topmost row is on
    * average, each time, which is to be a tenth of a pixel too.

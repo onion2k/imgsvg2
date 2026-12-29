@@ -38,7 +38,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `stamp.ts`: a different tile as data, a path or a letter, and the markup of one. What the file and the preview share.
   - `image.ts`: the average colour of any part of a picture, and the grey one the settings are shown on before there is one.
   - `settings.ts`: the settings, their limits, and the link. This is the persisted shape: a key or an id given out is kept.
-  - `rebuild.ts`: a second picture from the first's tiles: `croppedLike`, `matcher`, which finds a tile for each place and can be left
+  - `rebuild.ts`: a second picture from the first's tiles: `croppedLike`, which crops it or keeps it whole, by `frameOn`, `matcher`, which finds a tile for each place and can be left
     at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
     it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
     own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
@@ -67,6 +67,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     `sights`, how each picture in sight is seen, or one `camera` that goes closer on the tiles. `staged` makes a picture stand for as long
     as its framings take. `camera.ts`: `windowOf` is what either kind of camera sees. `through` is a view closer in on the tiles, which stays
     `within` where the mosaic was, and is `moving`, so that letters and small tiles do not step.
+  - `sheet.ts`: a picture as itself, to go over its tiles: what of it shows, by the same `frameOn` as its tiles, what goes round it and what under it.
+    `over.ts` lays one over them in WebGL, once small tiles are averaged down, and `canvas.ts` does its own. `staging.ts` says which, and how far, as `over`.
   - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
   - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
@@ -84,7 +86,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `staging.ts`: the rows in it for Build, While still and Camera. `cameras.ts`: the camera of each picture, and that of the tiles, with
     how many framings there can be; it knows nothing of the page. `spot.ts`: the markers, and the box for what a framing takes in.
   - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
-  - `pictures.ts`: the list in it: which there are, in what order, and which is on show.
+  - `pictures.ts`: the list in it: which there are, in what order, what is chosen for each, and which is on show.
+  - `shelf.ts`: the pictures kept in this browser, in IndexedDB. An entry is a persisted shape too: `readKept` takes every one written so far, and a new
+    key has a default there. `kept.ts`: its rows, and the button that keeps a picture. `buttons.ts`: a button with an icon and a name.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
   - `view.ts`: the canvas: fit, zoom, pinch and drag.
@@ -118,6 +122,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   it. It comes round once for each whole phase, and changes only size or colour. `test/idle.test.ts` takes it up by itself.
 - **A way for the camera to go:** `drift` in `camera.ts`: `CAMERAS`, and how near and about where at each part of its way, in `windowOf`. Both kinds of camera
   take it up.
+- **Something else to choose for each picture, and remember on the shelf:** `sharp`: `Choices` and `readKept` in `shelf.ts`, `PLAIN` in `pictures.ts`, and its control
+  in `#this-picture`. `test/shelf.test.ts` holds the entries written before it.
 - **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
@@ -139,8 +145,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 `window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles at a moment, 1.5 being halfway from the second picture to the third, `hold(seconds)` holds all there is to see at a time in the video, the camera included, `film()` is the video,
 `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
-renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` and
-`rebuild.spec.ts` once with each.
+renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts`,
+`rebuild.spec.ts` and `shelf.spec.ts` once with each.
 `DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
 
 The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
@@ -195,6 +201,10 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Framings:** one alone; five, and twelve more in all; two in one place; no pause; one by itself, which turns back to its first; Once, which ends on its last.
 - **Several pictures:** the list full, or added to by ten files at once, some not pictures; one clear all through in the middle, where every tile
   shrinks away and grows again; the one on show taken away; Once with no pause, or chosen on the way home; six at 200 across, which take some 10 s to match.
+- **Whole:** a sliver; one part clear, whose edge is too; an edge of many colours; a sharp one, which must lie where its tiles do; the first, which has none.
+- **Sharp:** no pause, where it is never seen; the shortest; Once, which ends on it; framings, between which it is tiles again; one clear in part, under which no tile
+  may show; one far finer than the screen; Recolour under 100%, where it still has its own colours; changed while it plays or is filmed; a context lost while it shows.
+- **The shelf:** full; a file too large; storage refused, full, or with an entry that is damaged; two tabs; a very long name; the list full when Add is pressed.
 - **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
@@ -213,7 +223,7 @@ or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL
 
 ## Done, here
 
-A unit test in `test/`, a step in `smoke/page.spec.ts` or `smoke/rebuild.spec.ts` that works the control, `npm run check` green, and the shape or
+A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts` or `smoke/shelf.spec.ts` that works the control, `npm run check` green, and the shape or
 page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
@@ -228,6 +238,7 @@ page looked at in a headless browser at a desk's width and a phone's.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
 - With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.
+- The shelf is tried in Chromium alone. Safari can clear what a site keeps after seven days without a visit, which has not been seen to happen.
 - There is no fuzzer, look test, mutation tool, accessibility scan or commit hook.
 
 ## How a change lands

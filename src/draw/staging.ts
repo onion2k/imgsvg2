@@ -4,7 +4,17 @@
  * so that the two cannot differ.
  */
 import { timesRound, type IdleId, type Spot } from '../core/idle';
-import { inSightAt, lengthOf, momentAt, stays, type InSight, type Path, type Route } from '../core/movement';
+import {
+  arrivesAt,
+  inSightAt,
+  lengthOf,
+  momentAt,
+  startsOf,
+  stays,
+  type InSight,
+  type Path,
+  type Route,
+} from '../core/movement';
 import { CLOSE, type Aim, type Camera, type CameraId } from './camera';
 
 /** One of the views that a picture is seen in, turn by turn: so many times nearer than the whole, about a spot. */
@@ -34,6 +44,8 @@ export interface Staging {
   readonly spot: Spot;
   /** In place of the camera, which goes closer on the tiles: how each picture moves, the first and so on. */
   readonly shots?: readonly Shot[] | undefined;
+  /** Which pictures are shown as they are, and not in tiles, while they stand: the first is 0. */
+  readonly sharp?: readonly number[] | undefined;
 }
 
 export const UNSTAGED: Staging = {
@@ -63,6 +75,10 @@ export interface Stage {
   readonly idle?: { readonly how: IdleId; readonly much: number; readonly phase: number; readonly spot: Spot };
   readonly camera?: Camera & { readonly part: number };
   readonly sights?: readonly Sight[];
+  /** The pictures that are to be sharp at some time, so that they can be made ready for it. */
+  readonly sharp?: readonly number[];
+  /** The one that is just now, so far from its tiles, at 0, to the picture itself, at 1. */
+  readonly over?: { readonly picture: number; readonly part: number };
 }
 
 /** How long what the tiles do takes to come in, and to go again where there is an end, in milliseconds. */
@@ -74,6 +90,9 @@ export const TURNS = 1300;
 export const CHANGES = 2000;
 
 const turnsFor = ({ path }: Framed): number => (path && stays(path.movement) ? CHANGES : TURNS);
+
+/** How long a picture takes to come out of its tiles, and to go back into them, in milliseconds. */
+const SHARPENS = 300;
 
 /** Easing at both ends. */
 const softly = (part: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, part)))) / 2;
@@ -111,6 +130,29 @@ function sightOf(shot: Shot, { picture, since, stands, comes, goes }: InSight, r
   return part > 0 ? { picture, aim: aimed(at), next: { aim: aimed(at + 1), part, turn: at, ...(path && { path }) } } : { picture, aim: aimed(at) }; // prettier-ignore
 }
 
+/** How long a picture stands still at a time, in milliseconds, by a route that is as `staged` has it. */
+export function standsFor(picture: number, route: Route, { shots }: Staging): number {
+  if (shots?.[picture]?.how === 'framings') return Math.round(route.pause * 1000);
+  return startsOf(route, picture) - arrivesAt(route, picture);
+}
+
+/**
+ * How far a picture is from its tiles, at 0, to itself, at 1. It is itself only while its tiles stand, or they would be
+ * seen to go from under it, and so between one framing and the next it is tiles again.
+ */
+function sharpnessOf({ picture, since, stands }: InSight, route: Route, staging: Staging): number {
+  if (since < 0 || since > stands) return 0;
+  const lasts = standsFor(picture, route, staging);
+  if (!lasts) return 0;
+  const shot = staging.shots?.[picture];
+  const each = shot?.how === 'framings' ? lasts + turnsFor(shot) : Infinity;
+  const at = since === stands && each < Infinity ? since - (stands - lasts) : since % each;
+  const fade = Math.min(SHARPENS, lasts / 3);
+  // One that ends there has nothing to go back for.
+  const ends = !route.loops && picture === route.paths.length && stands - since <= lasts - at;
+  return Math.max(0, Math.min(1, at / fade, ends ? 1 : (lasts - at) / fade));
+}
+
 /** What a picture is looked at about: rings go out from there. */
 const spotOf = (shot: Shot | undefined): Spot =>
   (shot?.how === 'framings' ? shot.framings.at(-1)?.spot : shot?.spot) ?? UNSTAGED.spot;
@@ -127,18 +169,18 @@ function spotAt(shots: readonly Shot[], seen: readonly InSight[]): Spot {
 }
 
 /** `since` is how long it has been played for, where it was begun in the middle. The route is as `staged` has it. */
-export function stageAt(
-  elapsed: number,
-  route: Route,
-  { idle, strength, camera, close, spot, shots }: Staging,
-  since = Infinity,
-): Stage {
+export function stageAt(elapsed: number, route: Route, staging: Staging, since = Infinity): Stage {
+  const { idle, strength, camera, close, spot, shots, sharp = [] } = staging;
   const length = lengthOf(route);
   const part = elapsed / length;
   // What loops is as strong all the way, or it would not close.
   const left = route.loops ? Infinity : length - elapsed;
   const much = strength * Math.max(0, Math.min(1, since / FADES, left / FADES));
-  const seen = shots ? inSightAt(elapsed, route) : [];
+  const seen = shots || sharp.length ? inSightAt(elapsed, route) : [];
+  const over = seen
+    .filter(({ picture }) => sharp.includes(picture))
+    .map((one) => ({ picture: one.picture, part: sharpnessOf(one, route, staging) }))
+    .find(({ part }) => part > 0);
   return {
     moment: momentAt(elapsed, route),
     ...(idle !== 'none' && much > 0
@@ -156,5 +198,7 @@ export function stageAt(
       ? {}
       : { camera: { how: camera, close, spot, part: (1 - Math.cos((route.loops ? 2 : 1) * Math.PI * part)) / 2 } }),
     ...(shots ? { sights: seen.map((one) => sightOf(shots[one.picture] ?? { how: 'still', close, spot }, one, route)) } : {}), // prettier-ignore
+    ...(sharp.length ? { sharp } : {}),
+    ...(over ? { over } : {}),
   };
 }
