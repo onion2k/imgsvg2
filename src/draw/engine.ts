@@ -8,12 +8,12 @@
  * never be 2D: another is asked for, and on that the 2D canvas draws what was wanted, from then on.
  */
 import { sampler, smoothSampler, totalsFor, type Fine, type Pixels, type Sampler } from '../core/image';
-import { canLook } from '../core/looking';
+import { canLook, WHOLE } from '../core/looking';
 import { layMosaic, writeSvg, type DrawnTile, type Scene } from '../core/mosaic';
 import { idleFor, idling } from '../core/idle';
 import type { Path, Route } from '../core/movement';
 import { passing, type Passing } from '../core/passing';
-import { croppedLike, middleLike } from '../core/rebuild';
+import { croppedLike, edgeOf, middleLike, type Proportions } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 import { through, windowOf } from './camera';
 import { canvasRenderer } from './canvas';
@@ -22,6 +22,7 @@ import { clipTimeOf, elapsedOf, FilmStopped, framesOf, makeFilm, pause } from '.
 import type { Frames } from './footage';
 import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
+import { sheetFor, type Sheet } from './sheet';
 import { stageAt, UNSTAGED, type Stage, type Staging } from './staging';
 import { webglRenderer } from './webgl';
 
@@ -47,6 +48,8 @@ export interface Look extends View {
 export interface Opened extends Pixels {
   /** The same with more pixels, where it has them: to be read as it moves under its tiles, and for nothing else. */
   readonly fine?: Pixels;
+  /** How it is brought to the first's, where it is not that itself. It is cropped where this is left out. */
+  readonly proportions?: Proportions;
 }
 
 /** What there is of a look besides where it is from. */
@@ -121,7 +124,7 @@ export interface Engine {
   picture(pixels: Opened): void;
   /**
    * The pictures to make from the first one's tiles, in order. They are seen once there is a scene laid after them.
-   * What was worked out for one that was there before is kept, wherever it now comes.
+   * What was worked out for one that was there before is kept, wherever it now comes. One in other proportions is another.
    */
   others(pictures: readonly Opened[]): void;
   show(settings: Settings, view: Look): { tiles: number };
@@ -189,9 +192,9 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   let cause: Error | undefined;
   let held: { image: Opened; sample: Sampler } | undefined;
   let others: readonly Opened[] = [];
-  /** Each picture read finely, made only once it is to move, as it is large. */
-  let fines = new Map<Opened, Fine>();
-  /** Each of them cropped to suit the first, which is slow, and so is kept until either changes. */
+  /** Each picture read finely, made only once it is to move, as it is large. It goes by its pixels: it is the same however it is cropped. */
+  let fines = new Map<Pixels['data'], Fine>();
+  /** Each of them in the first's proportions, which is slow, and so is kept until either changes. */
   let cropped = new Map<Pixels, { like: Pixels; image: Pixels; sample: Sampler }>();
   let scene: { laid: Scene; settings: Settings; image: Opened } | undefined;
   /** What has been found for each under the present settings, which is slower still. */
@@ -238,13 +241,13 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     apart = undefined;
   };
 
-  const linkTo = (picture: Pixels): Link => {
+  const linkTo = (picture: Opened): Link => {
     const known = links.get(picture);
     if (known) return known;
     const { laid, settings, image } = present();
     let suited = cropped.get(picture);
     if (suited?.like !== image) {
-      const fitted = croppedLike(picture, image);
+      const fitted = croppedLike(picture, image, picture.proportions);
       suited = { like: image, image: fitted, sample: sampler(fitted) };
       cropped.set(picture, suited);
     }
@@ -263,17 +266,51 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   const fineOf = (picture: number): Fine => {
     const { image } = present();
     const opened = picture ? others[picture - 1]! : image;
-    let fine = fines.get(opened);
+    let fine = fines.get(opened.data);
     if (!fine) {
       const from = opened.fine ?? opened;
       fine = { sample: smoothSampler(from), width: from.width, height: from.height };
-      fines.set(opened, fine);
+      fines.set(opened.data, fine);
     }
-    return picture ? middleLike(fine, image) : fine;
+    if (!picture) return fine;
+    return middleLike(fine, image, opened.proportions === 'whole' ? edgeOf(opened) : undefined);
   };
   /** Those that are gone are let go of, as they are large. */
   const letGo = () => {
-    fines = new Map([...fines].filter(([picture]) => picture === held?.image || others.includes(picture)));
+    const there = new Set([held?.image, ...others].map((picture) => picture?.data));
+    fines = new Map([...fines].filter(([data]) => there.has(data)));
+    sheets = new Map([...sheets].filter(([picture]) => picture === held?.image || others.includes(picture)));
+  };
+  /** Each picture by itself, to be laid over its tiles, for the first picture and the background it was made for. */
+  let sheets = new Map<Opened, { like: Opened; sheet: Sheet }>();
+  const sheetOf = (picture: number): Sheet => {
+    const { image, laid } = present();
+    const opened = picture ? others[picture - 1]! : image;
+    const background = laid.background ?? undefined;
+    const known = sheets.get(opened);
+    if (known?.like === image && known.sheet.background === background) return known.sheet;
+    const sheet = sheetFor(opened, image, opened.proportions ?? 'crop', background);
+    sheets.set(opened, { like: image, sheet });
+    return sheet;
+  };
+  /** What is laid over the tiles just now, and what will be, where any picture is to be sharp. */
+  const overlay = (
+    { sharp, over }: Omit<Stage, 'moment'>,
+    seen: readonly Seen[] = [],
+  ): Pick<View, 'sheets' | 'over'> => {
+    if (!sharp) return {};
+    const there = (picture: number) => picture <= others.length;
+    return {
+      sheets: sharp.filter(there).map(sheetOf),
+      ...(over &&
+        there(over.picture) && {
+          over: {
+            sheet: sheetOf(over.picture),
+            part: over.part,
+            window: seen.find(({ picture }) => picture === over.picture)?.window ?? WHOLE,
+          },
+        }),
+    };
   };
   /** How each picture in sight is seen, within what the frame keeps. */
   const seenBy = ({ sights = [] }: Omit<Stage, 'moment'>, laid: Scene, frame: FrameId, fit: FitId): readonly Seen[] => {
@@ -309,7 +346,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       if (had?.scene !== by.scene) to.show(by.scene);
       if (had?.scene !== by.scene || had.at !== word)
         to.move(idle(by.scene, settings.shape, by.at(moment, seen, paths, recolour, build), stage));
-      to.look(look);
+      to.look({ ...look, ...overlay(stage, seen) });
       return { scene: by.scene, at: word };
     }
     // One that has the stamps of all keeps them for the first picture too, as it comes round again and again.
@@ -322,7 +359,8 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     // Shown just now, the tiles of the first picture are there already.
     if (fresh ? all || stirs : had.at !== at)
       to.move(idle(now, settings.shape, all ? all.at(moment, paths, recolour, build) : laid.tiles, stage));
-    to.look(camera ? through(look, laid, kept(laid, frame, fit), camera, camera.part) : look);
+    const seen = camera ? through(look, laid, kept(laid, frame, fit), camera, camera.part) : look;
+    to.look({ ...seen, ...overlay(stage) });
     return { scene: now, at };
   };
 
@@ -572,12 +610,13 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         frames: framesOf(route),
         draw(by, view, i) {
           const { moment, ...stage } = stageAt(elapsedOf(i, route), route, staging);
+          const seen = looks && seenBy(stage, laid, frame, fit);
           const tiles = looks
-            ? looks.at(moment, seenBy(stage, laid, frame, fit), route.paths, recolour, route.build)
+            ? looks.at(moment, seen!, route.paths, recolour, route.build)
             : all.at(moment, route.paths, recolour, route.build);
           by.move(idle(shows, settings.shape, tiles, stage));
           const { camera } = stage;
-          by.look(camera ? through(view, laid, keeps, camera, camera.part) : view);
+          by.look({ ...(camera ? through(view, laid, keeps, camera, camera.part) : view), ...overlay(stage, seen) });
         },
         progress,
         stopped,

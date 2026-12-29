@@ -245,7 +245,7 @@ async function use(chosen: File | undefined): Promise<void> {
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
-    if (rebuild) rebuild.ready(chosen.name, clip);
+    if (rebuild) rebuild.ready(chosen, clip);
     else clip?.close();
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
@@ -356,6 +356,7 @@ if (canPreview()) {
       flushNow();
     },
     save,
+    open: (chosen) => void use(chosen),
   });
 } else fail(CANNOT);
 
@@ -416,5 +417,12 @@ showControls(settings);
 // The settings are shown on the grey picture until there is one of the user's.
 give({ width: grey.width, height: grey.height, data: new Uint8ClampedArray(grey.data) });
 draw();
+// The kept pictures wait for the page to be drawn, or a great one would hold it up. What went wrong is said already.
+const shelve = () => rebuild?.shelve();
+void preview?.drawn().then(shelve, shelve);
+document.addEventListener('visibilitychange', () => {
+  // Another tab may have kept something meanwhile.
+  if (!document.hidden) shelve();
+});
 // On a slow connection a picture can be chosen before this has come to hear of it.
 for (const input of [file, firstFile]) take(input);

@@ -4,7 +4,18 @@
  */
 import { narrowing, type Scene } from '../core/mosaic';
 import { tidy } from '../core/outline';
-import { edgesOf, fitSurface, inSight, solidAlpha, type Renderer, type Surface, type View } from './renderer';
+import {
+  edgesOf,
+  fitSurface,
+  inSight,
+  placeOver,
+  solidAlpha,
+  type Edges,
+  type Renderer,
+  type Surface,
+  type View,
+} from './renderer';
+import { drawSheet, keeping } from './sheet';
 import { readyStamp, type ReadyStamp } from './stamp2d';
 
 /** What a tile that lies flat is put through, which is nothing. */
@@ -25,6 +36,7 @@ export function canvasRenderer(surface: Surface): Renderer {
   let fills: string[] = [];
   /** Where each tile goes, rounded as the file rounds it: a letter's baseline lands on one pixel or the next by it. */
   let places = new Float64Array(0);
+  const sheets = keeping(drawSheet);
 
   const put = (tiles: Scene['tiles']) => {
     fills = tiles.map(({ r, g, b }) => `rgb(${r} ${g} ${b})`);
@@ -33,6 +45,34 @@ export function canvasRenderer(surface: Surface): Renderer {
       places[i * 2] = Number(tidy(x));
       places[i * 2 + 1] = Number(tidy(y));
     });
+  };
+
+  const drawTiles = ({ tiles, background }: Scene, view: View, edges: Edges) => {
+    if (background) {
+      context.fillStyle = background;
+      context.fillRect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+    }
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i]!;
+      const stamp = stamps[tile.stamp]!;
+      if (!inSight(tile, stamp.reach, view, edges)) continue;
+      const askew = view.moving && stamp.baseline !== undefined ? ASKEW : 0;
+      const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180 + askew;
+      const size = Number(tidy(tile.scale)) * view.scale;
+      const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size];
+      // Turned first, and then narrowed the way it is turning over.
+      const [a, b, c, d] = tile.tip ? narrowing(tile.tip) : FLAT;
+      context.setTransform(
+        a * cos + c * sin,
+        b * cos + d * sin,
+        c * cos - a * sin,
+        d * cos - b * sin,
+        places[i * 2]! * view.scale + view.x,
+        places[i * 2 + 1]! * view.scale + view.y,
+      );
+      context.fillStyle = fills[i]!;
+      stamp.draw(context, solidAlpha(tile.a), size);
+    }
   };
 
   return {
@@ -50,41 +90,40 @@ export function canvasRenderer(surface: Surface): Renderer {
       fitSurface(surface, view);
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, view.width, view.height);
+      sheets.keep(view.sheets ?? []);
       if (!scene) return;
+      const { over } = view;
       const edges = edgesOf(scene, view);
-      context.save();
-      context.beginPath();
-      context.rect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
-      context.clip();
-      if (scene.background) {
-        context.fillStyle = scene.background;
-        context.fillRect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+      const clip = () => {
+        context.save();
+        context.beginPath();
+        context.rect(edges.left, edges.top, edges.right - edges.left, edges.bottom - edges.top);
+        context.clip();
+      };
+      // Covered all over, its tiles are not to be seen.
+      if (!over || over.part < 1) {
+        clip();
+        drawTiles(scene, view, edges);
+        context.restore();
       }
-      const { tiles } = scene;
-      for (let i = 0; i < tiles.length; i++) {
-        const tile = tiles[i]!;
-        const stamp = stamps[tile.stamp]!;
-        if (!inSight(tile, stamp.reach, view, edges)) continue;
-        const askew = view.moving && stamp.baseline !== undefined ? ASKEW : 0;
-        const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180 + askew;
-        const size = Number(tidy(tile.scale)) * view.scale;
-        const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size];
-        // Turned first, and then narrowed the way it is turning over.
-        const [a, b, c, d] = tile.tip ? narrowing(tile.tip) : FLAT;
-        context.setTransform(
-          a * cos + c * sin,
-          b * cos + d * sin,
-          c * cos - a * sin,
-          d * cos - b * sin,
-          places[i * 2]! * view.scale + view.x,
-          places[i * 2 + 1]! * view.scale + view.y,
-        );
-        context.fillStyle = fills[i]!;
-        stamp.draw(context, solidAlpha(tile.a), size);
-      }
+      if (!over) return;
+      // So much of the tiles is taken away, clear or not, and as much of the picture put in its place.
+      context.globalCompositeOperation = 'destination-out';
+      context.globalAlpha = over.part;
+      context.fillStyle = '#000';
+      context.fillRect(0, 0, view.width, view.height);
+      clip();
+      context.globalCompositeOperation = 'lighter';
+      context.globalAlpha = over.part;
+      context.imageSmoothingQuality = 'medium';
+      const { x, y, width, height } = placeOver(scene, view, over.window);
+      context.drawImage(sheets.get(over.sheet), x, y, width, height);
       context.restore();
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1;
     },
     dispose() {
+      sheets.keep([]);
       scene = undefined;
       stamps = [];
       fills = [];

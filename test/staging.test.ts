@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { lengthOf, momentAt, TIMES, usual, type Route } from '../src/core/movement';
 import { framesOf, RATE, elapsedOf } from '../src/draw/film';
-import { CHANGES, staged, stageAt, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
+import { CHANGES, staged, stageAt, standsFor, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
 
 const build = usual('sweep');
 const route = (loops: boolean, some: Partial<Route> = {}): Route => ({ ...TIMES, paths: [], build, loops, ...some });
@@ -193,5 +193,87 @@ describe('pictures that move under their tiles', () => {
     const shots = [{ ...framed(2), path: calm }, { ...framed(2), path: busy }] as Shot[]; // prettier-ignore
     const both = staged(route(true, { build: undefined, paths: [build] }), stagingOf(shots));
     expect(lengthOf(both)).toBe(4 * 1200 + CHANGES + TURNS + 2 * 3600);
+  });
+});
+
+describe('a picture that is shown sharp', () => {
+  const ways: [string, Partial<Route>][] = [
+    ['one, built', {}],
+    ['one by itself', { build: undefined }],
+    ['three', { build: undefined, paths: [build, build] }],
+    ['three, built', { paths: [build, build] }],
+  ];
+  const views = [{ close: 1, spot: { x: 0.5, y: 0.5 } }, { close: 3, spot: { x: 0.2, y: 0.3 } }]; // prettier-ignore
+  const all = (some: Partial<Route>) => Array.from({ length: (some.paths?.length ?? 0) + 1 }, (_, i) => i);
+
+  describe.each(ways)('%s', (_, some) => {
+    for (const kind of ['still', 'drift', 'framings'] as const)
+      for (const pause of [0.1, 0.9, 1.2, 3])
+        for (const loops of [true, false])
+          it(`comes and goes smoothly, and only while its tiles stand: ${kind}, ${pause}, ${loops ? 'loop' : 'once'}`, () => {
+            const shot: Shot = kind === 'framings' ? { how: kind, framings: views } : { how: kind, close: 3, spot: views[1]!.spot }; // prettier-ignore
+            const staged_: Staging = { ...UNSTAGED, sharp: all(some), ...(kind !== 'still' && { shots: all(some).map(() => shot) }) }; // prettier-ignore
+            const round = staged(route(loops, { ...some, pause }), staged_);
+            const at = (elapsed: number) => stageAt(elapsed, round, staged_);
+            const steepest = 1 / Math.min(300, (pause * 1000) / 3);
+            const fully = new Set<number>();
+            let last = at(0);
+            expect(last.over).toBeUndefined();
+            for (let elapsed = 2; elapsed <= lengthOf(round); elapsed += 2) {
+              const now = at(elapsed);
+              const part = now.over?.part ?? 0;
+              expect(Math.abs(part - (last.over?.part ?? 0))).toBeLessThanOrEqual(2 * steepest + 1e-9);
+              if (now.over) {
+                expect(now.moment).toBe(now.over.picture);
+                expect(part).toBeGreaterThan(0);
+                expect(part).toBeLessThanOrEqual(1);
+                expect(now.sights?.[0]?.next).toBeUndefined();
+                if (part === 1) fully.add(now.over.picture);
+              }
+              last = now;
+            }
+            expect([...fully].sort()).toEqual(all(some));
+            const end = at(lengthOf(round)).over;
+            if (loops) expect(end).toBeUndefined();
+            else expect(end).toEqual({ picture: all(some).at(-1), part: 1 });
+          });
+  });
+
+  it('takes 0.3 of a second to come and to go, or a third of a shorter pause', () => {
+    const part = (pause: number, elapsed: number) =>
+      stageAt(elapsed, route(true, { build: undefined, paths: [build], pause }), { ...UNSTAGED, sharp: [0] }).over?.part ?? 0; // prettier-ignore
+    expect(part(1.2, 150)).toBeCloseTo(0.5);
+    expect([300, 600, 900].map((when) => part(1.2, when))).toEqual([1, 1, 1]);
+    expect(part(1.2, 1050)).toBeCloseTo(0.5);
+    expect(part(0.6, 100)).toBeCloseTo(0.5);
+    expect(part(0.6, 300)).toBe(1);
+    expect(part(0.6, 500)).toBeCloseTo(0.5);
+  });
+
+  it('is only the ones that are asked for, and says which there will be', () => {
+    const round = route(true, { build: undefined, paths: [build, build] });
+    const seen = new Set<number>();
+    for (let elapsed = 0; elapsed < lengthOf(round); elapsed += 10) {
+      const now = stageAt(elapsed, round, { ...UNSTAGED, sharp: [1] });
+      expect(now.sharp).toEqual([1]);
+      if (now.over) seen.add(now.over.picture);
+    }
+    expect([...seen]).toEqual([1]);
+    expect(stageAt(600, round, { ...UNSTAGED, sharp: [] })).toEqual({ moment: 0 });
+  });
+
+  it('is never sharp where it does not stand, and it can be told whether it does', () => {
+    const still = { ...UNSTAGED, sharp: [0, 1] };
+    const two = route(true, { build: undefined, paths: [build], pause: 0 });
+    for (const loops of [true, false])
+      for (let elapsed = 0; elapsed <= lengthOf({ ...two, loops }); elapsed += 10)
+        expect(stageAt(elapsed, { ...two, loops }, still).over).toBeUndefined();
+    expect(standsFor(1, two, still)).toBe(0);
+    expect(standsFor(1, { ...two, pause: 0.7 }, still)).toBe(700);
+    // One by itself has nowhere to go, and stands for all of it.
+    const alone = route(true, { build: undefined, pause: 0 });
+    expect(standsFor(0, alone, still)).toBe(lengthOf(alone));
+    const framed: Staging = { ...still, shots: [{ how: 'framings', framings: views }] };
+    expect(standsFor(0, staged({ ...alone, pause: 0.5 }, framed), framed)).toBe(500);
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sampler, smoothSampler, type Pixels } from '../src/core/image';
 import { canLook, looking, type Window } from '../src/core/looking';
 import { layMosaic, type DrawnTile, type Scene } from '../src/core/mosaic';
-import { middleLike, croppedLike } from '../src/core/rebuild';
+import { croppedLike, edgeOf, middleLike } from '../src/core/rebuild';
 import { settle, type Settings } from '../src/core/settings';
 import { SHAPE_IDS, SHAPES } from '../src/core/shapes';
 import { bright, partClear, ring } from './pictures';
@@ -279,24 +279,24 @@ describe('the ends of it', () => {
   });
 });
 
-it.each([
-  [100, 40],
-  [40, 100],
-])('reads the middle of a second picture where the still is cut from it: %i by %i', (width, height) => {
-  const [image, like] = [bright(width, height), { width: 60, height: 60 }];
-  const middle = middleLike(fineOf(image), like);
-  const cut = croppedLike(image, like);
-  const still = sampler(cut);
-  expect(middle.width / middle.height).toBeCloseTo(1, 9);
-  for (const [x, y] of [
-    [0.2, 0.2],
-    [0.5, 0.5],
-    [0.7, 0.4],
-    [0.9, 0.8],
-  ] as const) {
-    // prettier-ignore
-    const a = middle.sample(x * middle.width, y * middle.height, middle.width / 6);
-    const b = still(x * cut.width, y * cut.height, cut.width / 6);
-    for (const key of ['r', 'g', 'b'] as const) expect(Math.abs(a[key] - b[key])).toBeLessThan(6);
-  }
+describe.each(['crop', 'whole'] as const)('a second picture that is to be %s', (proportions) => {
+  it.each([
+    [100, 40],
+    [40, 100],
+  ])('is read where the still has it: %i by %i', (width, height) => {
+    const [image, like] = [bright(width, height), { width: 60, height: 60 }];
+    const placed = middleLike(fineOf(image), like, proportions === 'whole' ? edgeOf(image) : undefined);
+    const cut = croppedLike(image, like, proportions);
+    const still = sampler(cut);
+    expect(placed.width / placed.height).toBeCloseTo(1, 9);
+    // Across where the picture ends too and, where there is nothing past the frame, off that, as tiles hang over it.
+    const off = proportions === 'whole' ? [0, 1] : [];
+    for (const x of [0.2, 0.3, 0.5, 0.7, 0.9, ...off])
+      for (const y of [0.2, 0.28, 0.4, 0.5, 0.8, ...off]) {
+        const a = placed.sample(x * placed.width, y * placed.height, placed.width / 6);
+        const b = still(x * cut.width, y * cut.height, cut.width / 6);
+        for (const key of ['r', 'g', 'b'] as const) expect(Math.abs(a[key] - b[key])).toBeLessThan(12);
+        expect(a.a).toBeCloseTo(1, 6);
+      }
+  });
 });

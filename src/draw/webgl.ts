@@ -19,6 +19,7 @@ import {
   type Surface,
   type View,
 } from './renderer';
+import { overlaid } from './over';
 import { build } from './shader';
 import { readyStamp, type ReadyStamp } from './stamp2d';
 import { chooseTimes, enlarged, timesFor, MOST_TIMES, SMALL_MOVING, type Region } from './supersample';
@@ -143,6 +144,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
   const [uView, uSize, uEdges, uTimes] = [uniform('view'), uniform('size'), uniform('edges'), uniform('times')];
   const uMoving = uniform('moving');
   const larger = enlarged(gl);
+  const over = overlaid(gl);
   const vertices = gl.createVertexArray();
   const corners = gl.createBuffer();
   const data = gl.createBuffer();
@@ -244,7 +246,15 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, view.width, view.height);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    over.keep(view.sheets ?? []);
     if (!held) return;
+    const { scene } = held;
+    // Covered all over, its tiles are not to be seen.
+    if (!view.over || view.over.part < 1) drawTiles(held, view);
+    over.draw(scene, view, edgesOf(scene, view));
+  };
+
+  const drawTiles = (held: Held, view: View) => {
     const { scene } = held;
     const region = regionOf(edgesOf(scene, view), view);
     // By the smallest, or the centre of a spiral comes out dark.
@@ -386,6 +396,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
       gl.deleteTexture(stampTexture);
       gl.deleteProgram(program);
       larger.dispose();
+      over.dispose();
     },
   };
 }

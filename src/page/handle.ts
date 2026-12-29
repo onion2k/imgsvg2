@@ -93,8 +93,14 @@ export function createHandler(
         engine.picture(message.picture);
         return;
       case 'others': {
-        const { numbers, fresh } = message;
-        others = new Map(numbers.map((number) => [number, (fresh.get(number) ?? others.get(number))!]));
+        const { numbers, fresh, whole } = message;
+        const as = (number: number): Opened => {
+          const picture: Opened = (fresh.get(number) ?? others.get(number))!;
+          const proportions = whole.includes(number) ? 'whole' : 'crop';
+          // The same one as long as nothing about it is other, since what was worked out goes by that.
+          return (picture.proportions ?? 'crop') === proportions ? picture : { ...picture, proportions };
+        };
+        others = new Map(numbers.map((number) => [number, as(number)]));
         engine.others([...others.values()]);
         return;
       }

@@ -3,7 +3,9 @@
  * held to this, so that whoever drives them need not know which one it has, and falling back is only a matter of making
  * the other. What they must agree on beyond the types, such as what of the scene is in sight, is here too.
  */
+import type { Window } from '../core/looking';
 import type { Scene } from '../core/mosaic';
+import type { Sheet } from './sheet';
 
 export interface View {
   /** The size of the canvas, in device pixels. */
@@ -17,6 +19,10 @@ export interface View {
   readonly within?: Edges;
   /** Whether it is a moving camera's, under which a letter must not step from one whole pixel to the next. */
   readonly moving?: boolean;
+  /** Pictures that are to be laid over it at some time, which are made ready. The rest are let go of. */
+  readonly sheets?: readonly Sheet[] | undefined;
+  /** One laid over all of the mosaic, so far from nothing to all there is to see, and as it is seen through a window. */
+  readonly over?: { readonly sheet: Sheet; readonly part: number; readonly window: Window } | undefined;
 }
 
 export interface Renderer {
@@ -58,6 +64,22 @@ export function edgesOf(scene: Pick<Scene, 'width' | 'height'>, { scale, x, y, w
     top: Math.max(whole.top, within.top),
     right: Math.min(whole.right, within.right),
     bottom: Math.min(whole.bottom, within.bottom),
+  };
+}
+
+/** Where all of a sheet goes, in canvas pixels, for what is seen of it through the window to be on the mosaic. */
+export function placeOver(
+  { width, height }: Pick<Scene, 'width' | 'height'>,
+  { scale, x, y }: View,
+  window: Window,
+): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+  const [across, down] = [width * scale, height * scale];
+  const { nearer } = window;
+  return {
+    x: x - across * window.x * (nearer - 1),
+    y: y - down * window.y * (nearer - 1),
+    width: across * nearer,
+    height: down * nearer,
   };
 }
 

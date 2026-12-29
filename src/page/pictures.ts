@@ -3,18 +3,26 @@
  * are gone through. It says which is on show, and hears of new ones, of their order and of those taken away.
  */
 import type { Path } from '../core/movement';
+import { iconButton } from './buttons';
 import { isClip } from './clip';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
+import type { Choices } from './shelf';
 
 /** With the first. More would make a video too large to hold. */
 export const MOST = 6;
 
-/** A picture after the first. */
-export interface Added {
+/** What anyone chooses for a picture until they say otherwise. */
+export const PLAIN: Choices = { proportions: 'crop', sharp: false };
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** A picture after the first. Its proportions are how it is brought to those of the first. */
+export interface Added extends Writable<Choices> {
   /** Its own for as long as the page is open. */
   readonly number: number;
   readonly name: string;
+  readonly file: File;
   /** How the tiles come to it. */
   path: Path;
 }
@@ -24,8 +32,10 @@ export interface Pictures {
   /** Which is on show, the first being 0. */
   readonly shown: number;
   show(picture: number): void;
-  /** There is a first picture, of this name. */
-  first(name: string): void;
+  /** There is a first picture, read from this file, for which there is this chosen at any time. */
+  first(file: File, choices: () => Choices): void;
+  /** Reads another, to go last, with this chosen for it. */
+  add(file: File, choices: Choices): void;
 }
 
 interface Row {
@@ -52,6 +62,8 @@ export function createPictures(
     chosen,
     say,
     path,
+    keeper,
+    room,
   }: {
     /** There are others than there were, or in another order. The pixels are those of the new ones. */
     readonly changed: (fresh: ReadonlyMap<number, Picture>) => void;
@@ -60,16 +72,12 @@ export function createPictures(
     readonly say: (words: string) => void;
     /** How the tiles are to come to a new one. */
     readonly path: () => Path;
+    /** The button that keeps a picture for another time, with what is then chosen for it. */
+    readonly keeper: (file: File, choices: () => Choices) => HTMLButtonElement;
+    /** Hears whether another can be added. */
+    readonly room: (is: boolean) => void;
   },
 ): Pictures {
-  const icon = (name: string) => {
-    const drawn = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    drawn.classList.add('icon');
-    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', `#icon-${name}`);
-    drawn.append(use);
-    return drawn;
-  };
   /** A row's radio, with the number and the name of its picture. */
   const answer = () => {
     const label = document.createElement('label');
@@ -77,11 +85,6 @@ export function createPictures(
     const words = document.createElement('span');
     label.append(radio, words);
     return { label, radio, words };
-  };
-  const button = (drawn: string, words: string) => {
-    const made = Object.assign(document.createElement('button'), { type: 'button', ariaLabel: words, title: words });
-    made.append(icon(drawn));
-    return made;
   };
 
   const opened = answer();
@@ -107,19 +110,33 @@ export function createPictures(
       element.querySelector('span')!.textContent = `${i + 2} ${picture.name}`;
       up.disabled = i === 0;
     });
-    list.hidden = !rows.length;
+    list.hidden = !ready;
     const over = rows.length >= MOST - 1;
     full.hidden = !over;
     file.disabled = !ready || over;
+    room(!file.disabled);
   };
 
-  const add = (name: string): Added => {
-    const picture: Added = { number: ++numbers, name, path: rows.at(-1)?.picture.path ?? path() };
+  const add = (from: File, { proportions, sharp }: Choices): Added => {
+    const { name } = from;
+    const picture: Added = {
+      number: ++numbers,
+      name,
+      file: from,
+      path: rows.at(-1)?.picture.path ?? path(),
+      proportions,
+      sharp,
+    };
     const { label, radio } = answer();
     const element = document.createElement('div');
     element.className = 'picture';
-    const [up, remove] = [button('up', `Move ${name} up`), button('remove', `Remove ${name}`)];
-    element.append(label, up, remove);
+    const [up, remove] = [iconButton('up', `Move ${name} up`), iconButton('remove', `Remove ${name}`)];
+    element.append(
+      label,
+      keeper(from, () => picture),
+      up,
+      remove,
+    );
     const row: Row = { picture, element, radio, up, remove };
     rows.push(row);
     radio.addEventListener('input', () => {
@@ -156,8 +173,8 @@ export function createPictures(
     chosen();
   });
 
-  const readAll = async (files: readonly File[]) => {
-    const [read, wrong] = [[] as { name: string; pixels: Picture }[], [] as string[]];
+  const readAll = async (files: readonly File[], choices: Choices) => {
+    const [read, wrong] = [[] as { from: File; pixels: Picture }[], [] as string[]];
     let left = 0;
     say(files.length > 1 ? `Reading ${files.length} pictures…` : `Reading ${files[0]!.name}…`);
     for (const one of files) {
@@ -170,7 +187,7 @@ export function createPictures(
         continue;
       }
       try {
-        read.push({ name: one.name, pixels: (await loadPicture(one)).pixels });
+        read.push({ from: one, pixels: (await loadPicture(one)).pixels });
       } catch (error) {
         const known = error instanceof UnreadablePicture;
         wrong.push(known ? error.message : `Something went wrong reading ${one.name}.`);
@@ -183,7 +200,7 @@ export function createPictures(
     if (!read.length) return;
     // All at once, with their pixels: the list can be changed while they are read, and must never hold one without.
     const first = rows.length + 1;
-    const fresh = new Map(read.map(({ name, pixels }) => [add(name).number, pixels]));
+    const fresh = new Map(read.map(({ from, pixels }) => [add(from, choices).number, pixels]));
     settle();
     show(first);
     changed(fresh);
@@ -191,11 +208,14 @@ export function createPictures(
 
   /** One lot after another, or two at once could be more than there can be. */
   let reading = Promise.resolve();
+  const readNext = (files: readonly File[], choices = PLAIN) => {
+    reading = reading.then(() => readAll(files, choices));
+  };
   file.addEventListener('change', () => {
     const files = [...(file.files ?? [])];
     // So that choosing the same file again, once it has been edited, is still a change.
     file.value = '';
-    if (files.length) reading = reading.then(() => readAll(files));
+    if (files.length) readNext(files);
   });
   settle();
 
@@ -207,10 +227,12 @@ export function createPictures(
       return shown;
     },
     show,
-    first(name) {
-      opened.words.textContent = `1 ${name}`;
+    first(from, choices) {
+      opened.words.textContent = `1 ${from.name}`;
+      top.replaceChildren(opened.label, keeper(from, choices));
       ready = true;
       settle();
     },
+    add: (from, choices) => readNext([from], choices),
   };
 }

@@ -1,6 +1,6 @@
 # Video in: one clip as a moving mosaic
 
-State: built and passed 2026-12-29, not committed, and to be brought together with `866b7fc` on `main` at GitHub before it lands. Part 1 missed its target by stepping, so an MP4 reader was chosen on the same day. Facts hold on `2e13788`.
+State: built and passed 2026-12-29, on the branch `video-in`, with `866b7fc` from `main` brought in. Part 1 missed its target by stepping, so an MP4 reader was chosen on the same day. Facts hold on `2e13788`.
 
 ## Context
 
@@ -123,7 +123,7 @@ Parts 2 and 3 are specified well enough for Sonnet, if you switch in the model m
 - **Saving and calling off.** A video begun just as another was called off could be made and never handed over, as the page took the end of the first for the end of the second. This was so for pictures before, on `2e13788`. Each video now has a number.
 - **Small and thin clips** are refused by the browser's decoder, and are stepped through.
 - **Contours** keeps following every frame: of a real film, it was calm in the frames looked at.
-- **`main` has moved on** to `866b7fc`, which changes 12 of the same files. Tried in a copy, bringing it in conflicts in 7. That is not done here.
+- **`main` had moved on** to `866b7fc`, with kept pictures, Proportions and Sharp. It was brought in on 2026-12-29. Those are for pictures, so they are hidden while a clip is open, and are as they were after it.
 
 ## What the pass found
 

@@ -34,6 +34,7 @@
       <symbol id="icon-minus" viewBox="0 0 16 16"><path d="M3 8h10" /></symbol>
       <symbol id="icon-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></symbol>
       <symbol id="icon-remove" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></symbol>
+      <symbol id="icon-keep" viewBox="0 0 16 16"><path d="M4 2.500h8v11L8 10.500 4 13.500z" /></symbol>
       <symbol id="icon-plus" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></symbol>
     </svg>
 
@@ -201,6 +202,12 @@
             </label>
           </div>
           <p id="full-hint" data-for="pictures" class="hint" hidden>There can be six pictures at most.</p>
+          <div id="kept" data-for="pictures" role="group" aria-labelledby="kept-name" hidden>
+            <p id="kept-name" class="part">Kept pictures</p>
+            <div id="kept-list"></div>
+            <p class="hint">Kept in this browser alone, which may clear them. Keep your own copies too.</p>
+          </div>
+          <p id="kept-word" data-for="pictures" class="hint" aria-live="polite" tabindex="-1" hidden></p>
           <div class="buttons">
             <button id="play" type="button" disabled><span>Play</span></button>
             <button id="film" type="button" disabled>
@@ -210,7 +217,7 @@
           </div>
           <div id="rebuild-options" hidden>
             <p id="still-hint" data-for="pictures" class="hint" hidden>
-              Nothing moves yet: choose a build, a camera, or what tiles do while still.
+              Nothing moves yet: choose a build, a camera, Sharp, or what tiles do while still.
             </p>
             <p id="film-length" class="hint"></p>
             <p class="hint" data-for="clip">It has no sound.</p>
@@ -239,6 +246,25 @@
               </div>
             </div>
             <div id="recolour-place" data-for="pictures" data-unit="%" hidden>Recolour</div>
+            <div id="this-picture" data-for="pictures" role="group" aria-labelledby="this-picture-name">
+              <p id="this-picture-name" class="part">This picture</p>
+              <div id="proportions-row" class="row">
+                <span class="name" aria-hidden="true">Proportions</span>
+                <div class="choice" role="radiogroup" aria-label="Proportions">
+                  <label><input type="radio" name="proportions" value="crop" />Crop</label>
+                  <label><input type="radio" name="proportions" value="whole" />Whole</label>
+                </div>
+              </div>
+              <p id="whole-hint" class="hint" hidden>The space round it is the average colour of its edge.</p>
+              <div class="row">
+                <span class="name" aria-hidden="true">Sharp</span>
+                <div class="choice" role="radiogroup" aria-label="Sharp" aria-describedby="sharp-hint">
+                  <label><input type="radio" name="sharp" value="off" checked />Off</label>
+                  <label><input type="radio" name="sharp" value="on" />On</label>
+                </div>
+              </div>
+              <p id="sharp-hint" class="hint" hidden></p>
+            </div>
             <div id="motion" data-for="pictures" role="group" aria-labelledby="motion-name">
               <p id="motion-name" class="part">Motion</p>
               <div class="row">

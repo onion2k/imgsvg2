@@ -431,6 +431,46 @@ function clipFile(name: string) {
   return { name, mimeType: 'video/mp4', buffer: readFileSync(clip(name)) };
 }
 
+test('a clip stays in its tiles beside a picture that is kept and sharp, which is as it was after it', async ({
+  page,
+  draw,
+}) => {
+  const plain = `/?draw=${draw}#shape=square&across=40&variance=0&gap=0`;
+  const sharp = (name: string) =>
+    group(page).getByRole('radiogroup', { name: 'Sharp' }).getByRole('radio', { name, exact: true });
+  await page.goto(plain);
+  await page.locator('#file').setInputFiles('public/share.png');
+  await expect(page.locator('#picture-name')).toHaveText('share.png');
+  await button(page, 'Keep share.png').click();
+  await expect(page.locator('#kept-list .name')).toHaveText(['share.png']);
+  await sharp('On').check();
+  await page.locator('#more').setInputFiles('public/touch-icon.png');
+  await sharp('On').check();
+  await drawn(page);
+
+  await page.locator('#file').setInputFiles(clip('thirty.mp4'));
+  await expect(page.locator('#picture-name')).toHaveText('thirty.mp4');
+  await drawn(page);
+  for (const id of ['kept', 'kept-word', 'this-picture', 'full-hint'])
+    await expect(page.locator(`#${id}`)).toBeHidden();
+  await set(page, 'Length', '0.5');
+  const beside = await played(page, [3, 12]);
+  expect(beside.numbers).toEqual(wanted(30, 0, 15));
+  for (const [i, frame] of [3, 12].entries())
+    expect(apart(beside.seen[i]!, await held(page, (frame + 0.5) / 30 + 0.001))).toBeLessThan(2);
+
+  // The shelf is still there, and what it opens is a picture again.
+  await page.locator('#file').setInputFiles('public/touch-icon.png');
+  await expect(page.locator('#picture-name')).toHaveText('touch-icon.png');
+  await expect(sharp('Off')).toBeVisible();
+  await expect(page.locator('#kept-list .name')).toHaveText(['share.png']);
+  await button(page, 'Open share.png first').click();
+  await expect(page.locator('#picture-name')).toHaveText('share.png');
+  await group(page).getByRole('radio', { name: '1 share.png', exact: true }).check();
+  await expect(sharp('On')).toBeChecked();
+  await expect(button(page, 'Keep share.png')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a browser that makes no video still plays a clip', async ({ page, draw }) => {
   await page.addInitScript(() => Reflect.deleteProperty(window, 'VideoEncoder'));
   await open(page, draw, 'thirty.mp4');
