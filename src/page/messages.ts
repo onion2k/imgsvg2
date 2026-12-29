@@ -6,11 +6,18 @@ import type { Settings } from '../core/settings';
 import type { Bitmap, Film, Filming, Kind, Look, Written } from '../draw/engine';
 
 /** A picture's pixels, whose buffer is handed over rather than copied. */
-export interface Picture {
+export interface Plain {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8ClampedArray<ArrayBuffer>;
 }
+
+/** And the same with more of them, where there are more, for when it moves under its tiles. */
+export interface Picture extends Plain {
+  readonly fine?: Plain;
+}
+
+export const buffersOf = ({ data, fine }: Picture): ArrayBuffer[] => [data.buffer, ...(fine ? [fine.data.buffer] : [])];
 
 /** What is asked about the scene as it is, once it is the newest one. */
 export type Question =

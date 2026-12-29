@@ -76,11 +76,13 @@ export interface Route {
   /** How long they take to cross, and how long each picture stands, in seconds. */
   readonly duration: number;
   readonly pause: number;
+  /** How long each picture stands instead, in milliseconds, where it is another time: the first, and so on. */
+  readonly stays?: readonly (number | undefined)[] | undefined;
   /** Whether it goes home and round again, or ends at the last picture. */
   readonly loops: boolean;
 }
 
-export const TIMES: Omit<Route, 'paths' | 'build'> = { duration: 3.6, pause: 1.2, loops: true };
+export const TIMES: Omit<Route, 'paths' | 'build' | 'stays'> = { duration: 3.6, pause: 1.2, loops: true };
 
 export const MOTION_LIMITS = {
   duration: { min: 1, max: 10, step: 0.1 },
@@ -171,17 +173,17 @@ interface Lap {
 }
 
 /** All the stops, in the order they are come to. Whole milliseconds, for any tenth of a second. */
-function lapsOf({ paths, build, duration, pause, loops }: Route): Lap[] {
+function lapsOf({ paths, build, duration, pause, stays, loops }: Route): Lap[] {
   const [stands, crosses] = [pause * 1000, duration * 1000];
   const none = paths.length + 1;
   // One by itself has nowhere to go, and stands for all the time there is.
-  if (!build && !paths.length) return [{ stop: 0, at: 0, stands: stands + crosses, crosses: 0 }];
+  if (!build && !paths.length) return [{ stop: 0, at: 0, stands: stays?.[0] ?? stands + crosses, crosses: 0 }];
   const pictures = Array.from({ length: none }, (_, stop) => stop);
   // Round and round starts on a picture, for a video to be known by. One that ends there starts from nothing.
   const stops = !build ? pictures : loops ? [...pictures, none] : [none, ...pictures];
   let at = 0;
   return stops.map((stop) => {
-    const lap = { stop, at, stands: stop === none ? EMPTY : stands, crosses };
+    const lap = { stop, at, stands: stop === none ? EMPTY : (stays?.[stop] ?? stands), crosses };
     at += lap.stands + crosses;
     return lap;
   });
@@ -206,6 +208,44 @@ export const lengthOf = (route: Route): number => roundOf(route) - (route.loops 
 export function startsOf(route: Route, stop: number): number {
   const { at, stands } = lapsOf(route).find((lap) => lap.stop === stop)!;
   return at + stands;
+}
+
+/** The same, but when it begins to stand. */
+export const arrivesAt = (route: Route, stop: number): number => lapsOf(route).find((lap) => lap.stop === stop)!.at;
+
+/** A picture that is in sight, and how long after it began to stand it is. */
+export interface InSight {
+  readonly picture: number;
+  /** Less than nothing while its tiles are on their way to it, and more than it stands for as they leave. */
+  readonly since: number;
+  readonly stands: number;
+  /** How long its tiles take to come, and to go: nothing, where they do not. */
+  readonly comes: number;
+  readonly goes: number;
+}
+
+/** What is in sight so long after the start: the picture that stands or, on the way from one to another, both. */
+export function inSightAt(elapsed: number, route: Route): readonly InSight[] {
+  const laps = lapsOf(route);
+  // One that ends does so where it is, and not back at the start.
+  const last = laps.at(-1)!;
+  const over = !route.loops && elapsed >= lengthOf(route);
+  const { lap, since } = over ? { lap: last, since: last.stands } : lapAt(elapsed, laps);
+  const at = laps.indexOf(lap);
+  const moves = laps.length > 1;
+  const seen = (which: number, after: number): InSight => {
+    const { stop, stands, crosses } = laps[which]!;
+    return {
+      picture: stop,
+      since: after,
+      stands,
+      comes: moves && (route.loops || which > 0) ? crosses : 0,
+      goes: moves && (route.loops || which < laps.length - 1) ? crosses : 0,
+    };
+  };
+  const now = [seen(at, since)];
+  if (since > lap.stands) now.push(seen((at + 1) % laps.length, since - lap.stands - lap.crosses));
+  return now.filter(({ picture }) => picture <= route.paths.length);
 }
 
 /**
@@ -305,9 +345,26 @@ function tint(now: Live, from: DrawnTile, to: DrawnTile, part: number): void {
 
 export type Live = { -readonly [K in keyof DrawnTile]: DrawnTile[K] };
 
+/** A tile as it has become, all but where it is: the picture may be going by under it. */
+export function refresh(now: Live, tile: DrawnTile): void {
+  now.r = tile.r;
+  now.g = tile.g;
+  now.b = tile.b;
+  now.a = tile.a;
+  now.scale = tile.scale;
+  now.stamp = tile.stamp;
+  now.turn = tile.turn;
+}
+
+/** Tiles by the numbers their stamps have among others, and the tiles themselves where those are their own. */
+const numbered = (tiles: readonly DrawnTile[], numbers: readonly number[]): readonly DrawnTile[] =>
+  numbers.every((number, i) => number === i) ? tiles : tiles.map((tile) => ({ ...tile, stamp: numbers[tile.stamp]! }));
+
 interface Mover {
   /** For one that comes from nowhere, what it will be, of no size. */
   readonly from: DrawnTile;
+  /** The same, to be brought up to what is passing under where it is going. */
+  readonly grown: Live | undefined;
   /** Nowhere, for one that is left over and shrinks away. */
   readonly to: DrawnTile | undefined;
   readonly leaves: number;
@@ -315,6 +372,8 @@ interface Mover {
   readonly lifts: number;
   /** How far it turns: the short way round, and then as often as it is to spin. */
   readonly turns: number;
+  /** Which way it lay at each end as it set off. It may turn there meanwhile, as the picture goes by under it. */
+  readonly turned: readonly [from: number, to: number];
   readonly lucks: readonly [from: number, to: number];
   /** Rewritten at every moment, as there can be 60,000 of them to a frame. */
   readonly now: Live;
@@ -345,7 +404,7 @@ interface Flipper {
  * each picture's tiles are seen to by themselves: they show while their own side is up. Two in one place turn as one, as
  * where it is says when.
  */
-function flipping(
+export function flipping(
   from: Scene,
   scene: Scene,
   numbers: readonly number[],
@@ -364,7 +423,7 @@ function flipping(
       now: { ...tile, tip: { x: 0, y: 0 } },
     };
   };
-  const ends = scene.tiles.map((tile): DrawnTile => ({ ...tile, stamp: numbers[tile.stamp]! }));
+  const ends = numbered(scene.tiles, numbers);
   const [fronts, backs] = [from.tiles, ends].map((tiles) => tiles.filter(({ fixed }) => !fixed).map(flipper));
   const [oldDot, newDot] = [from.tiles, ends].map((tiles) => tiles.find(({ fixed }) => fixed));
   // Where only one of the pictures has one, it comes out of nothing or goes into it.
@@ -384,6 +443,7 @@ function flipping(
     const turned = (halves * (1 - Math.cos(Math.PI * part))) / 2;
     if (Math.floor(turned + 0.5) % 2 === (back ? 0 : 1)) return;
     const narrowed = Math.sqrt(1 - Math.abs(Math.cos(Math.PI * turned)));
+    refresh(now, tile);
     now.tip.x = x * narrowed;
     now.tip.y = y * narrowed;
     tiles.push(now);
@@ -426,20 +486,30 @@ export function moving(
   const random = seeded(seed ^ PATHS);
   const lucks = from.tiles.map(() => random());
   const sizes = stamps.map(sizeOf);
-  const ends = scene.tiles.map((tile): DrawnTile => ({ ...tile, stamp: numbers[tile.stamp]! }));
+  const ends = numbered(scene.tiles, numbers);
 
+  /** What a tile that comes of nothing comes from. */
+  const nothing = (now: Live, to: DrawnTile): Live => {
+    refresh(now, to);
+    if (to.fixed) now.a = 0;
+    else now.scale = 0;
+    return now;
+  };
   const mover = (i: number, to: DrawnTile | undefined): Mover => {
     // What never changes its size grows solid instead.
-    const tile = from.tiles[i] ?? { ...to!, ...(to!.fixed ? { a: 0 } : { scale: 0 }) };
+    const grown = from.tiles[i] ? undefined : nothing({ ...to! }, to!);
+    const tile = from.tiles[i] ?? grown!;
     const luck = lucks[i] ?? luckAt(tile, seed ^ PATHS);
     const far = to ? Math.hypot(to.x - tile.x, to.y - tile.y) / width : 0;
     return {
       from: tile,
+      grown,
       to,
       // The same for all that one tile parts into, so that they set off together.
       leaves: (1 - lasts) * order(inside(tile.x / width), inside(tile.y / height), luck),
       bends: bends(luck),
       lifts: LIFTS * Math.min(1, far * 3),
+      turned: [tile.turn ?? 0, to?.turn ?? tile.turn ?? 0],
       turns: 360 * spin + (to ? ((((to.turn ?? 0) - (tile.turn ?? 0)) % 360) + 540) % 360 - 180 : 0), // prettier-ignore
       lucks: [restingLuck(tile), restingLuck(to ?? tile)],
       now: { ...tile },
@@ -454,11 +524,19 @@ export function moving(
   const left = standing.map((one, i) => one ?? mover(i, undefined));
   const all = [...movers, ...left.filter(({ to }) => !to)];
 
-  const put = ({ from: old, to, bends: bend, lifts, turns, lucks: [luck, next], now }: Mover, part: number): Live => {
+  const put = (one: Mover, part: number): Live => {
+    const { from: old, to, bends: bend, lifts, turns, lucks: [luck, next], now } = one; // prettier-ignore
     const e = eased(part);
+    if (one.grown) nothing(one.grown, to!);
     now.luck = between(luck, next, e);
-    if (spin || old.turn !== undefined || to?.turn !== undefined) now.turn = (old.turn ?? 0) + turns * e;
+    if (spin || old.turn !== undefined || to?.turn !== undefined) {
+      const [was, will] = one.turned;
+      const at = old.turn ?? 0;
+      now.turn = at + (turns + ((to?.turn ?? will) - will) - (at - was)) * e;
+    }
     if (!to) {
+      tint(now, old, old, 0);
+      now.stamp = old.stamp;
       now.scale = old.scale * (1 - e);
       return now;
     }
@@ -482,14 +560,16 @@ export function moving(
     const partOf = (one: Mover) => (moment - one.leaves) / lasts;
     for (const one of left) if (!one.from.fixed && partOf(one) <= 0) tiles.push(one.from);
     for (const one of movers) if (!one.to!.fixed && partOf(one) >= 1) tiles.push(one.to!);
-    for (const { from: old, to, now } of movers) {
+    for (const { from: old, to, now, grown } of movers) {
       if (!to!.fixed) continue;
+      if (grown) nothing(grown, to!);
       // It goes nowhere, so its colour takes all the time there is.
       if (old.fixed) tint(now, old, to!, eased(moment));
       tiles.push(old.fixed ? now : to!);
     }
     for (const { from: old, to, now } of left) {
       if (!old.fixed || to) continue;
+      refresh(now, old);
       now.a = old.a * (1 - eased(moment));
       tiles.push(now);
     }

@@ -528,6 +528,18 @@ for (const width of [375, 320]) {
     await menu(page, 'Camera').selectOption('Drift');
     const spot = (await marker(page).boundingBox())!;
     expect(Math.min(spot.width, spot.height)).toBeGreaterThanOrEqual(44);
+    // All five framings there can be, each of them to be chosen with a thumb.
+    await menu(page, 'Camera').selectOption('Framings');
+    for (let i = 0; i < 3; i++) await button(page, 'Add framing').click();
+    for (const control of await page.locator('#filming').locator(controls).all()) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(31);
+      expect(box.height).toBeGreaterThanOrEqual(42);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    const last = (await framed(page, 'Framing 5 of 5').boundingBox())!;
+    expect(Math.min(last.width, last.height)).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await button(page, 'Play').click();
     await button(page, 'Stop').click();
   });
@@ -1185,4 +1197,229 @@ test('the first picture alone can be put away and another chosen while it plays'
   await page.locator('#file').setInputFiles({ ...THIRD, name: 'other.svg' });
   await expect(button(page, 'Play')).toBeVisible();
   await drawn(page);
+});
+
+/** One with a small bright square near a corner, to go close to: a tile of the whole is far larger. */
+const CORNER = { name: 'corner.svg', ...svg(300, 200, '<rect width="300" height="200" fill="#124"/><rect x="40" y="30" width="12" height="12" fill="#fd4"/>') }; // prettier-ignore
+const camera = (page: Page) => menu(page, 'Camera');
+const framing = (page: Page, name: string) => answer(page, 'Framing', name);
+const framed = (page: Page, name: string) => page.getByRole('slider', { name, exact: true });
+
+test('the camera moves the picture under its tiles, or goes closer on them', async ({ page, draw }) => {
+  await page.goto(`/?draw=${draw}#across=20&variance=0&shape=square&gap=0`);
+  await page.locator('#file').setInputFiles(CORNER);
+  await expect(page.locator('#picture-name')).toHaveText('corner.svg');
+  await drawn(page);
+  const file = await source(page);
+  await camera(page).selectOption('Pull back');
+  await expect(answer(page, 'Moves', 'The picture')).toBeChecked();
+  await page.mouse.click(...(await placeIn(page, 0.15, 0.18)));
+  /** How many colours there are in it, and how wide its first tile is. */
+  const colours = async (seconds: number) => {
+    const seen = await held(page, seconds);
+    const data = seen.split(',').map(Number);
+    return new Set(Array.from({ length: data.length / 4 }, (_, i) => data.slice(i * 4, i * 4 + 3).join())).size;
+  };
+  const picture = await held(page, 1.5);
+  expect(await colours(1.5)).toBeGreaterThan(1);
+  await answer(page, 'Moves', 'The tiles').check();
+  // It is the same camera, but what is nearer now is the tiles.
+  await expect(camera(page)).toHaveValue('back');
+  await expect(marker(page)).toHaveAttribute('aria-valuetext', '15% across, 18% down');
+  expect(await held(page, 1.5)).not.toBe(picture);
+  await answer(page, 'Moves', 'The picture').check();
+  expect(await held(page, 1.5)).toBe(picture);
+  await drawn(page);
+  expect(await source(page)).toBe(file);
+
+  // Blocks are laid out by the picture, so only they can go closer, and it says so.
+  await expect(page.locator('#blocks-hint')).toBeHidden();
+  await page.getByRole('radio', { name: 'Blocks', exact: true }).check({ force: true });
+  await drawn(page);
+  await expect(page.locator('#blocks-hint')).toBeVisible();
+  await expect(answer(page, 'Moves', 'The tiles')).toBeChecked();
+  await expect(answer(page, 'Moves', 'The picture')).toBeDisabled();
+  await expect(camera(page)).toHaveValue('back');
+  await page.locator('[name="shape"][value="square"]').check({ force: true });
+  await drawn(page);
+  await expect(answer(page, 'Moves', 'The picture')).toBeChecked();
+  expect(await held(page, 1.5)).toBe(picture);
+});
+
+/** A place in the mosaic, from 0 to 1 each way, on the page. */
+async function placeIn(page: Page, x: number, y: number): Promise<[number, number]> {
+  const { x: left, y: top, width, height } = (await page.locator('#mosaic').boundingBox())!;
+  return [left + width * x, top + height * y];
+}
+
+test('each picture has a camera of its own, and one that is added begins with the last one’s', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw, 'across=20&variance=0&shape=square');
+  await expect(page.locator('#filming-name')).toHaveText('Camera');
+  await camera(page).selectOption('Push in');
+  await group(page).getByLabel('Close-up, as a number').fill('6');
+  await marker(page).press('Shift+ArrowLeft');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '2 second.svg')).toBeChecked();
+  await drawn(page);
+  await expect(page.locator('#filming-name')).toHaveText('Camera for 2 second.svg');
+  await expect(camera(page)).toHaveValue('in');
+  await expect(slide(page, 'Close-up')).toHaveValue('6');
+  await expect(marker(page)).toHaveAttribute('aria-valuetext', '50% across, 50% down');
+  await camera(page).selectOption('Still');
+  await row(page, '1 first.svg').check();
+  await expect(page.locator('#filming-name')).toHaveText('Camera for 1 first.svg');
+  await expect(camera(page)).toHaveValue('in');
+  await expect(marker(page)).toHaveAttribute('aria-valuetext', '40% across, 50% down');
+  // It goes with its picture as they change places.
+  await button(page, 'Move third.svg up').click();
+  await row(page, '3 second.svg').check();
+  await expect(camera(page)).toHaveValue('still');
+  await row(page, '2 third.svg').check();
+  await expect(camera(page)).toHaveValue('in');
+  // The tiles have one camera for all the video.
+  await answer(page, 'Moves', 'The tiles').check();
+  await expect(page.locator('#filming-name')).toHaveText('Camera');
+  await row(page, '3 second.svg').check();
+  await expect(camera(page)).toHaveValue('in');
+  await answer(page, 'Moves', 'The picture').check();
+  await expect(camera(page)).toHaveValue('still');
+
+  // With none of its own colours, a picture has nothing to show passing by.
+  await row(page, '2 third.svg').check();
+  await expect(page.locator('#colours-hint')).toBeHidden();
+  await recolour(page).press('Home');
+  await expect(page.locator('#colours-hint')).toBeVisible();
+  await row(page, '1 first.svg').check();
+  await expect(page.locator('#colours-hint')).toBeHidden();
+});
+
+test('framings are added, marked and taken away, by the keyboard too', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0&shape=square');
+  await answer(page, 'Build', 'None').check();
+  const length = page.locator('#film-length');
+  await expect(length).toContainText('6.6 seconds');
+  await expect(page.locator('#framing-row')).toBeHidden();
+  await camera(page).selectOption('Drift');
+  await marker(page).press('Shift+ArrowRight');
+  await camera(page).selectOption('Framings');
+  // The whole, and then what the camera was close to.
+  await expect(framing(page, '2')).toBeChecked();
+  await expect(slide(page, 'Close-up')).toHaveValue('4');
+  await expect(framed(page, 'Framing 2 of 2')).toHaveAttribute('aria-valuetext', '60% across, 50% down');
+  // Two times 3 seconds, and there and back.
+  await expect(length).toContainText('8.6 seconds');
+  const box = page.locator('#taken');
+  await expect(box).toBeVisible();
+  const sized = async () => {
+    const [inner, outer] = [(await box.boundingBox())!, (await page.locator('#mosaic').boundingBox())!];
+    return [(inner.x - outer.x) / outer.width, (inner.y - outer.y) / outer.height, inner.width / outer.width];
+  };
+  for (const [i, wanted] of [0.475, 0.375, 0.25].entries()) expect((await sized())[i]).toBeCloseTo(wanted, 1);
+
+  await framing(page, '1').check();
+  await expect(slide(page, 'Close-up')).toHaveValue('1');
+  await group(page).getByLabel('Close-up, as a number').fill('2');
+  await framed(page, 'Framing 1 of 2').press('Shift+ArrowLeft');
+  await button(page, 'Add framing').click();
+  await expect(framing(page, '3')).toBeChecked();
+  await page.mouse.click(...(await placeIn(page, 0.2, 0.8)));
+  await expect(framed(page, 'Framing 3 of 3')).toHaveAttribute('aria-valuetext', '20% across, 80% down');
+  await expect(framed(page, 'Framing 1 of 3')).toHaveAttribute('aria-valuetext', '40% across, 50% down');
+  // Taking hold of another chooses it.
+  await framed(page, 'Framing 1 of 3').focus();
+  await expect(framing(page, '1')).toBeChecked();
+  await expect(slide(page, 'Close-up')).toHaveValue('2');
+
+  // Each is shown in its turn, for the pause.
+  const looks = [];
+  for (const seconds of [1, 5.3, 9.6]) looks.push(await held(page, seconds));
+  expect(new Set(looks).size).toBe(3);
+  expect(await held(page, 2.9)).toBe(looks[0]);
+  await drawn(page);
+
+  await button(page, 'Add framing').click();
+  await button(page, 'Add framing').click();
+  await expect(button(page, 'Add framing')).toBeDisabled();
+  await expect(page.locator('#framings-hint')).toBeVisible();
+  await framing(page, '2').check();
+  await button(page, 'Take away').click();
+  await expect(framed(page, 'Framing 2 of 4')).toHaveAttribute('aria-valuetext', '20% across, 80% down');
+  for (let i = 0; i < 3; i++) await button(page, 'Take away').click();
+  await expect(button(page, 'Take away')).toBeDisabled();
+  await expect(framing(page, '1')).toBeChecked();
+  // The keyboard is not lost with the button.
+  await expect(framing(page, '1')).toBeFocused();
+
+  // They are not for the tiles, which have one camera for all the video.
+  await answer(page, 'Moves', 'The tiles').check();
+  await expect(camera(page)).toHaveValue('in');
+  await expect(camera(page).locator('option', { hasText: 'Framings' })).toBeDisabled();
+  await expect(box).toBeHidden();
+});
+
+test('no more framings are to be had than a video can hold', async ({ page, draw }) => {
+  await open(page, draw, 'across=12&shape=square');
+  await camera(page).selectOption('Framings');
+  for (let i = 0; i < 3; i++) await button(page, 'Add framing').click();
+  await add(page).setInputFiles([SECOND, THIRD, FOURTH]);
+  await drawn(page);
+  let more = 4;
+  for (const name of ['2 second.svg', '3 third.svg', '4 fourth.svg']) {
+    await row(page, name).check();
+    more += (await group(page).getByRole('radiogroup', { name: 'Framing' }).getByRole('radio').count()) - 1;
+    while (await button(page, 'Add framing').isEnabled()) {
+      await button(page, 'Add framing').click();
+      more++;
+    }
+  }
+  expect(more).toBe(12);
+  await expect(page.locator('#framings-hint')).toBeVisible();
+});
+
+test('framings saved as a video are what the preview showed', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=20&variance=0&shape=square&gap=0');
+  await answer(page, 'Build', 'None').check();
+  await camera(page).selectOption('Framings');
+  await page.mouse.click(...(await placeIn(page, 0.85, 0.15)));
+  await group(page).getByLabel('Pause, as a number').fill('1');
+  const downloading = page.waitForEvent('download', { timeout: 60_000 });
+  await button(page, 'Save video').click();
+  const bytes = await readFile(await (await downloading).path());
+  const places: [number, number][] = [[0.2, 0.2], [0.8, 0.3], [0.5, 0.8]]; // prettier-ignore
+  const film = await played(page, bytes, [0.5, 2.8], places);
+  expect(film.lasts).toBeCloseTo(4.6, 1);
+  const wanted: number[][] = [];
+  for (const [i, time] of [0.5, 2.8].entries()) {
+    await page.evaluate((when) => window.imgsvg.hold(when), time);
+    const seen = await lights(page, places);
+    wanted.push(seen);
+    film.seen[i]!.forEach((colour, j) => {
+      expect(Math.abs((colour[0]! + colour[1]! + colour[2]!) / 3 - seen[j]!)).toBeLessThan(9);
+    });
+  }
+  // They are two views, and not one.
+  expect(Math.max(...wanted[0]!.map((light, i) => Math.abs(light - wanted[1]![i]!)))).toBeGreaterThan(15);
+});
+
+test('what plays goes on as its cameras change, and a picture is taken away', async ({ page, draw }) => {
+  await open(page, draw, 'across=20');
+  await camera(page).selectOption('Framings');
+  await chooseSecond(page);
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect(framed(page, 'Framing 2 of 2')).toBeHidden();
+  for (const how of ['Push in', 'Framings', 'Drift']) await camera(page).selectOption(how);
+  await answer(page, 'Moves', 'The tiles').check();
+  await answer(page, 'Moves', 'The picture').check();
+  await camera(page).selectOption('Framings');
+  await button(page, 'Add framing').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await button(page, 'Remove second.svg').click();
+  await expect(button(page, 'Play')).toBeVisible();
+  await expect(page.locator('#filming-name')).toHaveText('Camera');
+  await expect(framed(page, 'Framing 2 of 2')).toBeVisible();
 });

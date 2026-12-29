@@ -459,6 +459,99 @@ describe('one picture by itself', () => {
   });
 });
 
+describe('a picture that moves under its tiles', () => {
+  const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
+  const sight = (picture: number, close: number) => ({ picture, aim: { how: 'in' as const, close, spot: { x: 0, y: 0 }, part: 1 } }); // prettier-ignore
+  const kept = (r: ReturnType<typeof rig>) => JSON.stringify(drawing(r).tiles.map(({ x, y, r, g, b }) => [x, y, r, g, b])); // prettier-ignore
+
+  it('is seen closer in with its tiles where they are, and is itself again once it stops', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    engine.others([second]);
+    engine.show(settings(1), view(1));
+    while (!engine.finish(5));
+    const paths = [usual('sweep')];
+    const stills = [0, 1].map((moment) => (engine.look({ ...view(1), moment, paths, recolour: 1 }), kept(r)));
+    const looks = [0, 1].map((picture) => {
+      engine.look({ ...view(1), moment: picture, paths, recolour: 1, stage: { sights: [sight(picture, 4)] } });
+      return kept(r);
+    });
+    expect(new Set([...stills, ...looks]).size).toBe(4);
+    // The tiles are no larger for it.
+    expect(drawing(r).view!.scale).toBe(1);
+    engine.look({ ...view(1), moment: 0.5, paths, recolour: 1, stage: { sights: [sight(0, 4), sight(1, 2)] } });
+    expect(looks).not.toContain(kept(r));
+    for (const moment of [0, 1]) {
+      engine.look({ ...view(1), moment, paths, recolour: 1 });
+      expect(kept(r)).toBe(stills[moment]);
+    }
+    // The file is of the whole picture, whatever is on show.
+    const file = engine.svg().svg;
+    engine.look({ ...view(1), stage: { sights: [sight(0, 4)] } });
+    expect(engine.svg().svg).toBe(file);
+  });
+
+  it('is laid afresh as the settings change, and a second is seen where it is cut', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    // Red in its middle, and blue to either side of that.
+    const wide = { width: 60, height: 10, data: Uint8ClampedArray.from({ length: 2400 }, (_, i) => { const x = (i >> 2) % 60; return [x > 19 && x < 40 ? 255 : 0, 0, x > 19 && x < 40 ? 0 : 255, 255][i % 4]!; }) }; // prettier-ignore
+    engine.others([wide]);
+    const paths = [usual('sweep')];
+    const look = { ...view(1), moment: 1, paths, recolour: 1, stage: { sights: [{ picture: 1, aim: { how: 'in' as const, close: 1.5, spot: { x: 0.5, y: 0.5 }, part: 1 } }] } }; // prettier-ignore
+    const lookAt = (across: number) => {
+      engine.show({ ...settings(1), across, variance: 0 }, look);
+      while (!engine.finish(5));
+      engine.look(look);
+      return drawing(r).tiles;
+    };
+    const few = lookAt(8);
+    expect(few.length).toBeGreaterThan(8);
+    for (const { r: red, b: blue } of few) expect([red, blue]).toEqual([255, 0]);
+    expect(lookAt(16).length).toBeGreaterThan(few.length * 3);
+  });
+
+  it('is read from the finer copy, where there is one, and laid from the other', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    const plain = { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255) };
+    const fine = {
+      width: 4,
+      height: 4,
+      data: Uint8ClampedArray.from({ length: 64 }, (_, i) => (i % 4 === 3 ? 255 : 9)),
+    };
+    engine.picture({ ...plain, fine });
+    engine.show({ ...settings(1), variance: 0 }, view(1));
+    expect(drawing(r).tiles.every((tile) => tile.r === 255)).toBe(true);
+    engine.look({ ...view(1), stage: { sights: [sight(0, 4)] } });
+    expect(drawing(r).tiles.every((tile) => tile.r === 9)).toBe(true);
+  });
+
+  it('stays as it is where the picture lays out the shape', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    engine.show({ ...settings(1), shape: 'blocks' }, view(1));
+    const before = kept(r);
+    engine.look({ ...view(1), stage: { sights: [sight(0, 4)] } });
+    expect(kept(r)).toBe(before);
+  });
+
+  it('is as it was on a context given back, and on the canvas that takes over', () => {
+    const r = rig();
+    const { engine, give } = engineOn(r);
+    engine.show(settings(1), { ...view(1), stage: { sights: [sight(0, 3)] } });
+    const before = kept(r);
+    r.first.fire('webglcontextlost');
+    r.first.fire('webglcontextrestored');
+    expect(kept(r)).toBe(before);
+    r.first.fire('webglcontextlost');
+    r.elapse();
+    give();
+    expect(drawing(r).kind).toBe('canvas');
+    expect(kept(r)).toBe(before);
+  });
+});
+
 describe('a second picture', () => {
   const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
   const at = (moment: number, scale = 1) => ({ ...view(scale), moment, paths: [usual('scatter')] });

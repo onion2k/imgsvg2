@@ -9,7 +9,8 @@ import { planAtlas } from '../src/draw/atlas';
 import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
 import { croppedLike } from '../src/core/rebuild';
-import { sampler } from '../src/core/image';
+import { sampler, smoothSampler } from '../src/core/image';
+import type { Window } from '../src/core/looking';
 import { idling, type IdleId } from '../src/core/idle';
 import { usual, type Path } from '../src/core/movement';
 import { through, type Camera } from '../src/draw/camera';
@@ -43,6 +44,10 @@ export interface Case {
   readonly idle?: IdleId;
   /** What the camera does, from the zoom there is, and how far it has come, from 0 to 1. */
   readonly camera?: Camera & { readonly part: number };
+  /** Where each of the three pictures is seen from, under tiles that stay where they are. */
+  readonly windows?: readonly Window[];
+  /** The one that stands turning over to this, so far on. */
+  readonly turning?: { readonly window: Window; readonly part: number };
   readonly width?: number;
   readonly height?: number;
 }
@@ -290,6 +295,8 @@ function onTheWay(
   moment: number,
   motion?: Partial<Path>,
   builds?: boolean,
+  windows?: readonly Window[],
+  turning?: Case['turning'],
 ): { start: Scene; scene: Scene } {
   const [image, all] = [picture(kind), settle({ ...DEFAULTS, ...settings })];
   const other = croppedLike(picture(kind === 'white' ? 'busy' : 'white'), image);
@@ -306,6 +313,20 @@ function onTheWay(
   for (const link of links) finishLink(link, Infinity);
   const chain = chainOf(from, links, all);
   const path = { ...usual('scatter'), ...motion };
+  if (windows) {
+    const looks = chain.looking((i) => {
+      const from = i ? [second, third][i - 1]! : image;
+      return { sample: smoothSampler(from), width: from.width, height: from.height };
+    });
+    // Past the third there is nothing, and only one of the two is in sight.
+    const seen = [...new Set([Math.floor(moment), builds ? Math.ceil(moment) % 4 : Math.ceil(moment) % 3])]
+      .filter((picture) => picture < 3)
+      .map((picture) => ({ picture, window: windows[picture]!, ...(turning && { next: { ...turning, turn: 0 } }) }));
+    return {
+      start: looks.scene,
+      scene: { ...looks.scene, tiles: [...looks.at(moment, seen, [path, path], 1, builds ? path : undefined)] },
+    };
+  }
   return {
     start: chain.scene,
     scene: { ...chain.scene, tiles: [...chain.at(moment, [path, path], 0.5, builds ? path : undefined)] },
@@ -324,10 +345,12 @@ async function drawBoth({
   builds,
   idle,
   camera,
+  windows,
+  turning,
   width = 600,
   height = 400,
 }: Case) {
-  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment, motion, builds);
+  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment, motion, builds, windows, turning);
   const stood = moved?.scene ?? lay(settings, kind);
   const scene = idle ? { ...stood, tiles: idling(stood, idle, { x: 0.4, y: 0.6 })(stood.tiles, 0.2, 1) } : stood;
   const seen = viewOf(scene, zoom, width, height, pan);

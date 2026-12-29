@@ -10,7 +10,7 @@ import { tidy } from './outline';
 import { seeded, type Random } from './random';
 import { sortedBy } from './sort';
 import { DEFAULTS, type Background, type Scaling, type Settings } from './settings';
-import { SHAPES } from './shapes';
+import { SHAPES, type Layout } from './shapes';
 import { stampMarkup, type Stamp } from './stamp';
 
 /** The most tiles drawn. More than this and a browser is slow to show the result, and an editor slower to open it. */
@@ -23,6 +23,21 @@ export interface Mosaic {
   readonly tiles: number;
   /** Fewer than were asked for when a tall picture would have gone past MOST_TILES. */
   readonly across: number;
+}
+
+/** What a tile was laid by, for it to be laid again with another part of the picture under it. */
+export interface Laid {
+  /** What the picture is there, before any shade. */
+  readonly colour: Colour;
+  /** The side of what it takes its colour from, in tiles. */
+  readonly size: number;
+  /** What chance has its scale multiplied by, and what its place has. */
+  readonly chance: number;
+  readonly own: number;
+  /** Which stamp it had before any was chosen to show its scale. */
+  readonly stamp: number;
+  /** Which way the edges in the picture turned it, where they did. */
+  readonly way?: number | undefined;
 }
 
 /** One tile as it is drawn. */
@@ -55,6 +70,7 @@ export interface DrawnTile {
   readonly tip?: { readonly x: number; readonly y: number } | undefined;
   /** For one on its way: the chance of its place, from 0 to 1, as that goes over from the place it left to the next. */
   readonly luck?: number | undefined;
+  readonly laid?: Laid | undefined;
 }
 
 /** A mosaic laid out, in pixels, and not yet drawn or written. */
@@ -72,12 +88,19 @@ export interface Scene {
   readonly stacked?: 'scale' | 'stamp' | undefined;
   /** Whether a tile's stamp was chosen to suit its place or the picture, and so is not the tile's own. */
   readonly suited: boolean;
+  /** Those left out for being clear or too small, which another part of the picture may bring in. */
+  readonly spare: readonly DrawnTile[];
+  /** The largest scale that light can give a tile, where it is to change. */
+  readonly grows?: number;
+  /** Where light has tiles drawn thicker and not larger: the stamp for each thickness, and all the stamps there can be. */
+  readonly thickens?: { readonly stampFor: (stamp: number, scale: number) => number; stamps(): readonly Stamp[] };
 }
 
 const FILLS: Record<Background, string | null> = { black: '#000000', grey: '#808080', white: '#ffffff', none: null };
 
 /** The largest a tile is drawn, next to its true size. Tiles over 1 overlap their neighbours. */
 const GROWN: Record<Scaling, number> = { none: 1, soft: 1.75, strong: 1.75, random: 1.75 };
+export const MOST_GROWN = GROWN.strong;
 
 /**
  * How far, in pixels, tiles with no gap reach over their neighbours. Two edges in exactly the same place are each
@@ -136,6 +159,7 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
   const field = flow === 'none' ? undefined : flowField(flow, { sample, across, down, perTile, seed: settings.seed });
   const reaches = strays ? layout.stamps.map(reachOf) : [];
   let tiles: { -readonly [K in keyof DrawnTile]: DrawnTile[K] }[] = [];
+  const spare: DrawnTile[] = [];
   const sorts = settings.scaling !== 'none' || shrink > 0;
   for (const [i, { x: ownX, y: ownY, tile: ownTile, turn, size = 1, scale: own, fixed }] of layout.placed.entries()) {
     // Drawn from the seed before anything is left out, so that one setting does not reshuffle another.
@@ -149,9 +173,10 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     const tile = field && layout.steered ? layout.steered(i, way) : ownTile;
     const colour = sample(x * perTile, y * perTile, perTile * size);
     const set = fixed ? 1 : scaleOf(settings.scaling, colour, () => luck) * (by?.scale ?? 1);
-    if (colour.a < 1 / 255 || set < TOO_SMALL) continue;
     const scale = own === undefined ? set : set * own;
-    if (strays && !inSight(x * pitch, y * pitch, reaches[tile]! * scale, width, height)) continue;
+    const shown = (at: number) => !strays || inSight(x * pitch, y * pitch, reaches[tile]! * at, width, height);
+    const out = colour.a < 1 / 255 || set < TOO_SMALL || !shown(scale);
+    if (out && !shown(GROWN[settings.scaling] * (own ?? 1))) continue;
     const shift = (shade - 0.5) * settings.variance;
     const drawn = {
       x: x * pitch,
@@ -166,8 +191,18 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       shade: shift,
       set: own === undefined ? undefined : set,
       fixed,
+      laid: {
+        colour,
+        size,
+        chance: by?.scale ?? 1,
+        own: own ?? 1,
+        stamp: tile,
+        way: settings.flow === 'contours' && !layout.steered ? way : undefined,
+      },
     };
-    tiles.push(drawn);
+    // Lines that are joined keep their size, or would come apart where they were brought in.
+    if (out) spare.push(sorts && layout.resized ? { ...drawn, scale: 1 } : drawn);
+    else tiles.push(drawn);
   }
   const stacked = !sorts || layout.resized ? undefined : shape.sized ? 'stamp' : 'scale';
   // The most scaled go on top. As numbers: the first version sorted them as text.
@@ -182,10 +217,38 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
     }
   }
   // Read only now: resizing may have added some.
-  const { stamps, finest = 1 } = layout;
+  const { stamps, finest = 1, resized } = layout;
+  const thickens = resized && isLight(settings.scaling) ? thickening(layout, resized) : undefined;
   const chosen = shape.sized || finest < 1 || (sorts && layout.resized) || (field && layout.steered);
   const background = FILLS[settings.background];
-  return { finest, width, height, across, background, stamps, tiles, stacked, suited: Boolean(chosen) };
+  return {
+    finest,
+    width,
+    height,
+    across,
+    background,
+    stamps,
+    tiles,
+    stacked,
+    suited: Boolean(chosen),
+    spare,
+    thickens,
+  };
+}
+
+/** Every stamp that a scale by light can ask for, those already there keeping their numbers. Made once it is wanted. */
+function thickening(layout: Layout, stampFor: NonNullable<Layout['resized']>): NonNullable<Scene['thickens']> {
+  let all: readonly Stamp[] | undefined;
+  return {
+    stampFor,
+    stamps() {
+      if (all) return all;
+      const used = new Set(layout.placed.map(({ tile }) => tile));
+      // Finer than any two thicknesses are apart.
+      for (const stamp of used) for (let i = 0; i <= 175; i++) stampFor(stamp, i / 100);
+      return (all = layout.stamps);
+    },
+  };
 }
 
 /** What a tile is stacked by, the least lowest. */
@@ -238,7 +301,10 @@ export function makeMosaic(image: Pixels, settings: Settings, sample: Sampler = 
   return { svg: writeSvg(scene), width, height, tiles: tiles.length, across };
 }
 
-function scaleOf(scaling: Scaling, colour: Colour, random: Random): number {
+/** Whether it is by how light the picture is there. */
+export const isLight = (scaling: Scaling): boolean => scaling === 'soft' || scaling === 'strong';
+
+export function scaleOf(scaling: Scaling, colour: Colour, random: Random): number {
   const brightness = (0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b) / 255;
   switch (scaling) {
     case 'none':

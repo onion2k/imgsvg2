@@ -2,8 +2,7 @@
  * What the worker does with each message: passes it to the engine and sends back the answer. Apart from the worker's
  * own file so that it can be tested with no worker, and so that each request can be seen to be answered once.
  */
-import { createEngine, SLICE, type Engine, type Filming, type Hooks } from '../draw/engine';
-import type { Pixels } from '../core/image';
+import { createEngine, SLICE, type Engine, type Filming, type Hooks, type Opened } from '../draw/engine';
 import { CannotFilm, FilmStopped } from '../draw/film';
 import type { FromWorker, ToWorker } from './messages';
 
@@ -15,7 +14,7 @@ export function createHandler(
   /** Goes up with each film, and as one is called off: only the newest goes on. */
   let films = 0;
   /** The pictures after the first, by number. */
-  let others = new Map<number, Pixels>();
+  let others = new Map<number, Opened>();
 
   const film = async (from: Engine, how: Filming) => {
     const mine = ++films;

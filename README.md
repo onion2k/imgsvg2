@@ -77,8 +77,13 @@ how long they take and how long the picture stands, how many are on their way at
 spin. Set to play once, it starts from nothing and ends on the finished picture.
 
 While a picture stands its tiles can ripple in rings, breathe out of step or shimmer, as strongly as Strength says, and never leave
-their places. Hilbert and Truchet only shimmer, as their lines would come apart. A camera can pull back from a few tiles to the whole,
-push in, or drift across. A marker on the picture says what it goes close to: click, drag it or use the arrow keys.
+their places. Hilbert and Truchet only shimmer, as their lines would come apart.
+
+A camera can pull back from a close-up to the whole, push in, or drift across. It moves the picture through tiles that stay where they
+are, so that going closer shows more of the picture, with tiles that swell and shrink if Scaling is on. Or it can go closer on the
+tiles themselves. With Framings, the tiles turn over in a wave to show one part of the picture after another, up to five. A marker on
+the picture says what each goes close to: click, drag it or use the arrow keys. Each picture has a camera of its own. Blocks are laid
+out by the picture, so there the camera can only go closer on the tiles.
 
 The video has the picture's own proportions, 1080 pixels on the longer side, or is square, tall or wide: filled, with an outline on the
 preview to show what is kept, or with the whole picture between bars. It is made in the browser, and no picture leaves it. None of this

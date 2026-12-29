@@ -1,8 +1,10 @@
 /** Turns a file the user handed over into pixels, or says in plain words why it could not. */
-import type { Picture as Pixels } from './messages';
+import type { Picture as Pixels, Plain } from './messages';
 
 /** Finer than any tile needs: at the most tiles across, each still has five pixels a side to average. */
 const LONGEST_SIDE = 1024;
+/** What is kept besides, for a picture that moves under its tiles: close in, each has as many pixels left as it needs. */
+const FINEST_SIDE = 2048;
 
 export class UnreadablePicture extends Error {}
 
@@ -23,19 +25,26 @@ export async function loadPicture(file: File): Promise<Picture> {
       throw new UnreadablePicture(`${file.name} is not a picture this browser can read.`);
     });
     if (!image.naturalWidth || !image.naturalHeight) throw new UnreadablePicture(`${file.name} does not say its size.`);
-    const scale = Math.min(1, LONGEST_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context)
-      throw new UnreadablePicture('This browser would not give the page a canvas to read the picture with.');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-    const pixels = { width: canvas.width, height: canvas.height, data };
+    const longest = Math.max(image.naturalWidth, image.naturalHeight);
+    const scale = Math.min(1, LONGEST_SIDE / longest);
+    // One that is drawn has as many as it is asked for, whatever size it says it is.
+    const drawn = file.type === 'image/svg+xml';
+    const finer = drawn ? FINEST_SIDE / longest : Math.min(1, FINEST_SIDE / longest);
+    const pixels = { ...read(image, scale), ...(finer > scale ? { fine: read(image, finer) } : {}) };
     return { pixels, width: image.naturalWidth, height: image.naturalHeight };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+function read(image: HTMLImageElement, scale: number): Plain {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new UnreadablePicture('This browser would not give the page a canvas to read the picture with.');
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return { width: canvas.width, height: canvas.height, data };
 }

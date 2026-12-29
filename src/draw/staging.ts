@@ -1,10 +1,20 @@
 /**
- * What there is to see so long after the start: which moment it is, what the tiles do as they stand, and how far the
- * camera has come. The page plays by it and the video is made by it, so that the two cannot differ.
+ * What there is to see so long after the start: which moment it is, what the tiles do as they stand, how far the camera
+ * has come, and how each picture in sight has moved under its tiles. The page plays by it and the video is made by it,
+ * so that the two cannot differ.
  */
 import { timesRound, type IdleId, type Spot } from '../core/idle';
-import { lengthOf, momentAt, type Route } from '../core/movement';
-import { CLOSE, type Camera, type CameraId } from './camera';
+import { inSightAt, lengthOf, momentAt, type InSight, type Route } from '../core/movement';
+import { CLOSE, type Aim, type Camera, type CameraId } from './camera';
+
+/** One of the views that a picture is seen in, turn by turn: so many times nearer than the whole, about a spot. */
+export interface Framing {
+  readonly close: number;
+  readonly spot: Spot;
+}
+
+/** How one picture moves under tiles that stay where they are: as a camera does or, given framings, by turns. */
+export type Shot = Camera | { readonly how: 'framings'; readonly framings: readonly Framing[] };
 
 /** What is chosen, for all of the video. */
 export interface Staging {
@@ -15,6 +25,8 @@ export interface Staging {
   readonly close: number;
   /** What the camera is nearest to, and rings go out from. */
   readonly spot: Spot;
+  /** In place of the camera, which goes closer on the tiles: how each picture moves, the first and so on. */
+  readonly shots?: readonly Shot[] | undefined;
 }
 
 export const UNSTAGED: Staging = {
@@ -25,21 +37,82 @@ export const UNSTAGED: Staging = {
   spot: { x: 0.5, y: 0.5 },
 };
 
+/** How a picture is seen at one time and, where its tiles are turning over, what is on their backs and how far on it is. */
+export interface Sight {
+  readonly picture: number;
+  readonly aim: Aim;
+  readonly next?: { readonly aim: Aim; readonly part: number; /** Which turn it is. */ readonly turn: number };
+}
+
 /** What there is of it at one time. */
 export interface Stage {
   readonly moment: number;
   readonly idle?: { readonly how: IdleId; readonly much: number; readonly phase: number; readonly spot: Spot };
   readonly camera?: Camera & { readonly part: number };
+  readonly sights?: readonly Sight[];
 }
 
 /** How long what the tiles do takes to come in, and to go again where there is an end, in milliseconds. */
 const FADES = 500;
 
-/** `since` is how long it has been played for, where it was begun in the middle. */
+/** How long tiles take to turn over to another framing, from the first to the last of them, in milliseconds. */
+export const TURNS = 1300;
+
+/** Easing at both ends. */
+const softly = (part: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, part)))) / 2;
+
+/** One by itself that is not built never leaves, and so has to come back to where it began. */
+const isAlone = ({ paths, build, loops }: Route) => loops && !build && !paths.length;
+
+/** The way round, with each picture standing for as long as its framings take. */
+export function staged(route: Route, { shots }: Staging): Route {
+  if (!shots?.some(({ how }) => how === 'framings')) return route;
+  const stays = shots.map((shot) => {
+    if (shot.how !== 'framings') return undefined;
+    const many = shot.framings.length;
+    const turns = isAlone(route) && many > 1 ? many : many - 1;
+    return Math.round(route.pause * 1000) * many + turns * TURNS;
+  });
+  return { ...route, stays };
+}
+
+function sightOf(shot: Shot, { picture, since, stands, comes, goes }: InSight, route: Route): Sight {
+  if (shot.how !== 'framings') {
+    // From when half of its tiles have come until half have gone, as it is not to be seen by itself but between those.
+    const part = (since + comes / 2) / (stands + (comes + goes) / 2);
+    return { picture, aim: { ...shot, part: isAlone(route) ? softly(1 - Math.abs(1 - 2 * part)) : softly(part) } };
+  }
+  const { framings } = shot;
+  const many = framings.length;
+  const aimed = (at: number): Aim => ({ how: 'in', ...framings[at % many]!, part: 1 });
+  const each = Math.round(route.pause * 1000) + TURNS;
+  const on = Math.max(0, since);
+  const at = Math.floor(on / each);
+  const part = (on - at * each - (each - TURNS)) / TURNS;
+  if (since >= stands) return { picture, aim: aimed(many - 1) };
+  return part > 0 ? { picture, aim: aimed(at), next: { aim: aimed(at + 1), part, turn: at } } : { picture, aim: aimed(at) }; // prettier-ignore
+}
+
+/** What a picture is looked at about: rings go out from there. */
+const spotOf = (shot: Shot | undefined): Spot =>
+  (shot?.how === 'framings' ? shot.framings.at(-1)?.spot : shot?.spot) ?? UNSTAGED.spot;
+
+/** Goes over from the spot of one picture to that of the next as its tiles do. */
+function spotAt(shots: readonly Shot[], seen: readonly InSight[]): Spot {
+  const [one, next] = seen;
+  if (!one) return next ? spotOf(shots[next.picture]) : UNSTAGED.spot;
+  const from = spotOf(shots[one.picture]);
+  if (!next) return from;
+  const to = spotOf(shots[next.picture]);
+  const part = softly((one.since - one.stands) / one.goes);
+  return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
+}
+
+/** `since` is how long it has been played for, where it was begun in the middle. The route is as `staged` has it. */
 export function stageAt(
   elapsed: number,
   route: Route,
-  { idle, strength, camera, close, spot }: Staging,
+  { idle, strength, camera, close, spot, shots }: Staging,
   since = Infinity,
 ): Stage {
   const length = lengthOf(route);
@@ -47,14 +120,23 @@ export function stageAt(
   // What loops is as strong all the way, or it would not close.
   const left = route.loops ? Infinity : length - elapsed;
   const much = strength * Math.max(0, Math.min(1, since / FADES, left / FADES));
+  const seen = shots ? inSightAt(elapsed, route) : [];
   return {
     moment: momentAt(elapsed, route),
     ...(idle !== 'none' && much > 0
-      ? { idle: { how: idle, much, phase: part * timesRound(idle, length / 1000), spot } }
+      ? {
+          idle: {
+            how: idle,
+            much,
+            phase: part * timesRound(idle, length / 1000),
+            spot: shots ? spotAt(shots, seen) : spot,
+          },
+        }
       : {}),
     // There and back in a loop, and one way where it ends, easing at both ends.
-    ...(camera === 'still'
+    ...(camera === 'still' || shots
       ? {}
       : { camera: { how: camera, close, spot, part: (1 - Math.cos((route.loops ? 2 : 1) * Math.PI * part)) / 2 } }),
+    ...(shots ? { sights: seen.map((one) => sightOf(shots[one.picture] ?? { how: 'still', close, spot }, one, route)) } : {}), // prettier-ignore
   };
 }

@@ -18,29 +18,41 @@ export interface FlowSpace {
   readonly seed: number;
 }
 
+/** The way along the edges: that of each cell and, for what moves over them, one that goes over from cell to cell. */
+interface Contours {
+  readonly field: Field;
+  readonly smooth: Field;
+}
+
 /** Which way a tile at (x, y), in tiles, is turned, in degrees clockwise from level. None, where nothing gives a way. */
 export type Field = (x: number, y: number) => number | undefined;
 
 const DEGREES = 180 / Math.PI;
 
 /** The last contours found in each picture, since most changes are to something else, and they are dear to find. */
-const found = new WeakMap<Sampler, { readonly across: number; readonly down: number; readonly field: Field }>();
+const found = new WeakMap<Sampler, { readonly across: number; readonly down: number } & Contours>();
 
 export function flowField(flow: Exclude<Flow, 'none'>, space: FlowSpace): Field {
   switch (flow) {
-    case 'contours': {
-      const { sample, across, down } = space;
-      const last = found.get(sample);
-      if (last?.across === across && last.down === down) return last.field;
-      const field = contours(space);
-      found.set(sample, { across, down, field });
-      return field;
-    }
+    case 'contours':
+      return contoursOf(space).field;
     case 'swirl':
       return (x, y) => Math.atan2(y - space.down / 2, x - space.across / 2) * DEGREES + 90;
     case 'waves':
       return waves(space);
   }
+}
+
+/** Contours again, but between one cell and the next, so that nothing jerks as the picture goes by under it. */
+export const smoothContours = (space: FlowSpace): Field => contoursOf(space).smooth;
+
+function contoursOf(space: FlowSpace): Contours {
+  const { sample, across, down } = space;
+  const last = found.get(sample);
+  if (last?.across === across && last.down === down) return last;
+  const fresh = { across, down, ...contours(space) };
+  found.set(sample, fresh);
+  return fresh;
 }
 
 /** A grid of numbers, each lot of three being one cell's: how much the picture changes across, down, and both at once. */
@@ -65,21 +77,33 @@ const within = (value: number, count: number) => Math.min(count - 1, Math.max(0,
  * Along the edges. An edge has no head or tail, so directions cannot be averaged as angles are: what is averaged is the
  * products of the changes, in which one way along an edge and the other are the same thing.
  */
-function contours({ sample, across, down, perTile }: FlowSpace): Field {
+function contours({ sample, across, down, perTile }: FlowSpace): Contours {
   const columns = Math.max(1, Math.ceil(across));
   const rows = Math.max(1, Math.ceil(down));
   const near = evened(changesIn(brightnessOf(columns, rows, sample, perTile), columns, rows));
   const { of } = withFarther(near);
-  const turns = Array.from({ length: columns * rows }, (_, i) => {
-    const [xx, yy, xy] = [of[i * 3]!, of[i * 3 + 1]!, of[i * 3 + 2]!];
+  const along = (xx: number, yy: number, xy: number) => {
     const lean = Math.hypot(xx - yy, 2 * xy);
     // Nothing there, or as much one way as another.
     if (xx + yy < NOTHING || lean < 1e-6 * (xx + yy)) return undefined;
     const change = (Math.atan2(2 * xy, xx - yy) * DEGREES) / 2;
     // Across the change, by the turn that leaves a letter the right way up.
     return change > 0 ? change - 90 : change + 90;
-  });
-  return (x, y) => turns[within(Math.floor(y), rows) * columns + within(Math.floor(x), columns)];
+  };
+  const turns = Array.from({ length: columns * rows }, (_, i) => along(of[i * 3]!, of[i * 3 + 1]!, of[i * 3 + 2]!));
+  return {
+    field: (x, y) => turns[within(Math.floor(y), rows) * columns + within(Math.floor(x), columns)],
+    smooth(x, y) {
+      // From the middle of one cell to the middle of the next.
+      const [left, top] = [Math.floor(x - 0.5), Math.floor(y - 0.5)];
+      const [u, v] = [x - 0.5 - left, y - 0.5 - top];
+      const cell = (column: number, row: number) => (within(row, rows) * columns + within(column, columns)) * 3;
+      const [a, b, c, d] = [cell(left, top), cell(left + 1, top), cell(left, top + 1), cell(left + 1, top + 1)];
+      const mixed = (k: number) =>
+        (1 - v) * ((1 - u) * of[a + k]! + u * of[b + k]!) + v * ((1 - u) * of[c + k]! + u * of[d + k]!);
+      return along(mixed(0), mixed(1), mixed(2));
+    },
+  };
 }
 
 /** One brightness to a tile, what is clear counting as black, so that a cut-out has an outline. */

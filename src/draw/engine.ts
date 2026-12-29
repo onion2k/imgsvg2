@@ -7,15 +7,16 @@
  * little. One that has failed, or has not come back, leaves its canvas spent, since a canvas that has been WebGL can
  * never be 2D: another is asked for, and on that the 2D canvas draws what was wanted, from then on.
  */
-import { sampler, type Pixels, type Sampler } from '../core/image';
+import { sampler, smoothSampler, type Fine, type Pixels, type Sampler } from '../core/image';
+import { canLook } from '../core/looking';
 import { layMosaic, writeSvg, type DrawnTile, type Scene } from '../core/mosaic';
-import { idleFor, idling, type Spot } from '../core/idle';
+import { idleFor, idling } from '../core/idle';
 import type { Path, Route } from '../core/movement';
-import { croppedLike } from '../core/rebuild';
+import { croppedLike, middleLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
-import { through } from './camera';
+import { through, windowOf } from './camera';
 import { canvasRenderer } from './canvas';
-import { chainOf, finishLink, linkOf, type Chain, type Link } from './chain';
+import { chainOf, finishLink, linkOf, type Chain, type Link, type LookingChain, type Seen } from './chain';
 import { FilmStopped, makeFilm, pause } from './film';
 import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
@@ -38,6 +39,12 @@ export interface Look extends View {
   readonly fit?: FitId;
   /** How far the tiles go towards the colours of the picture they make, from 0, where they keep their own, to 1. */
   readonly recolour?: number;
+}
+
+/** A picture as it is opened. */
+export interface Opened extends Pixels {
+  /** The same with more pixels, where it has them: to be read as it moves under its tiles, and for nothing else. */
+  readonly fine?: Pixels;
 }
 
 /** What there is of a look besides where it is from. */
@@ -99,12 +106,12 @@ export interface Engine {
    * once it is lost.
    */
   loseContext(restoreAfter: number | undefined, done: (lost: boolean) => void): void;
-  picture(pixels: Pixels): void;
+  picture(pixels: Opened): void;
   /**
    * The pictures to make from the first one's tiles, in order. They are seen once there is a scene laid after them.
    * What was worked out for one that was there before is kept, wherever it now comes.
    */
-  others(pictures: readonly Pixels[]): void;
+  others(pictures: readonly Opened[]): void;
   show(settings: Settings, view: Look): { tiles: number };
   look(view: Look): void;
   /**
@@ -130,14 +137,13 @@ function make(kind: Kind, surface: Surface, choosing: boolean): Renderer {
 
 /** What moves the tiles as they stand, made again only where it is another scene, another way or another spot. */
 function idler() {
-  let made: { scene: Scene; how: string; spot: Spot; at: ReturnType<typeof idling> } | undefined;
+  let made: { scene: Scene; how: string; at: ReturnType<typeof idling> } | undefined;
   return (scene: Scene, shape: Settings['shape'], tiles: readonly DrawnTile[], { idle }: Omit<Stage, 'moment'>) => {
     if (!idle) return tiles;
     const how = idleFor(idle.how, shape);
-    const { x, y } = idle.spot;
-    if (made?.scene !== scene || made.how !== how || made.spot.x !== x || made.spot.y !== y)
-      made = { scene, how, spot: idle.spot, at: idling(scene, how, idle.spot) };
-    return made.at(tiles, idle.phase, idle.much);
+    if (made?.scene !== scene || made.how !== how) made = { scene, how, at: idling(scene, how, idle.spot) };
+    // It may go over from one picture's to the next's.
+    return made.at(tiles, idle.phase, idle.much, idle.spot);
   };
 }
 
@@ -162,15 +168,19 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   let state: 'drawing' | 'lost' | 'spent' = 'drawing';
   /** What was wrong with WebGL, to be said if 2D will not do either. */
   let cause: Error | undefined;
-  let held: { image: Pixels; sample: Sampler } | undefined;
-  let others: readonly Pixels[] = [];
+  let held: { image: Opened; sample: Sampler } | undefined;
+  let others: readonly Opened[] = [];
+  /** Each picture read finely, made only once it is to move, as it is large. */
+  let fines = new Map<Opened, Fine>();
   /** Each of them cropped to suit the first, which is slow, and so is kept until either changes. */
   let cropped = new Map<Pixels, { like: Pixels; image: Pixels; sample: Sampler }>();
-  let scene: { laid: Scene; settings: Settings; image: Pixels } | undefined;
+  let scene: { laid: Scene; settings: Settings; image: Opened } | undefined;
   /** What has been found for each under the present settings, which is slower still. */
   let links = new Map<Pixels, Link>();
   /** All the pictures together, once anything but the first has been wanted. */
   let chain: Chain | undefined;
+  /** And together as they move under their tiles, once they have. */
+  let moves: { of: Chain; by: LookingChain } | undefined;
   /** The newest view asked for, whether or not it could be drawn. */
   let view: Look | undefined;
   /** What the renderer has been shown: which scene, and which of its moments. */
@@ -224,21 +234,59 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   const chainNow = (): Chain => (chain ??= makeChain());
   const idle = idler();
 
+  /** A picture's own pixels between which it is read, of those there are now, the first being 0. */
+  const fineOf = (picture: number): Fine => {
+    const { image } = present();
+    const opened = picture ? others[picture - 1]! : image;
+    let fine = fines.get(opened);
+    if (!fine) {
+      const from = opened.fine ?? opened;
+      fine = { sample: smoothSampler(from), width: from.width, height: from.height };
+      fines.set(opened, fine);
+    }
+    return picture ? middleLike(fine, image) : fine;
+  };
+  /** Those that are gone are let go of, as they are large. */
+  const letGo = () => {
+    fines = new Map([...fines].filter(([picture]) => picture === held?.image || others.includes(picture)));
+  };
+  /** How each picture in sight is seen, within what the frame keeps. */
+  const seenBy = ({ sights = [] }: Omit<Stage, 'moment'>, laid: Scene, frame: FrameId, fit: FitId): readonly Seen[] => {
+    const keeps = kept(laid, frame, fit);
+    return sights.map(({ picture, aim, next }) => ({
+      picture,
+      window: windowOf(aim, keeps),
+      ...(next && { next: { ...next, window: windowOf(next.aim, keeps) } }),
+    }));
+  };
+
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
     const { laid, settings } = present();
     const { paths = [], recolour = 0, build, stage = {}, frame = 'picture', fit = 'fill' } = look;
     const moment = others.length || build ? (look.moment ?? 0) : 0;
+    const { idle: stirs, camera } = stage;
+    if (stage.sights && canLook(settings.shape)) {
+      const of = chainNow();
+      if (moves?.of !== of) moves = { of, by: of.looking(fineOf) };
+      const { by } = moves;
+      const seen = seenBy(stage, laid, frame, fit);
+      const word = `${by.wordAt(moment, seen, paths, recolour, build)} ${JSON.stringify(stirs)}`;
+      if (had?.scene !== by.scene) to.show(by.scene);
+      if (had?.scene !== by.scene || had.at !== word)
+        to.move(idle(by.scene, settings.shape, by.at(moment, seen, paths, recolour, build), stage));
+      to.look(look);
+      return { scene: by.scene, at: word };
+    }
     // One that has the stamps of all keeps them for the first picture too, as it comes round again and again.
     const all = moment > 0 || (chain && had?.scene === chain.scene) ? chainNow() : undefined;
     const now = all?.scene ?? laid;
-    const { idle: moves, camera } = stage;
     const still = all ? all.wordAt(moment, paths, recolour, build) : '';
-    const at = moves ? `${still} ${moves.how} ${moves.much} ${moves.phase} ${moves.spot.x} ${moves.spot.y}` : still;
+    const at = stirs ? `${still} ${stirs.how} ${stirs.much} ${stirs.phase} ${stirs.spot.x} ${stirs.spot.y}` : still; // prettier-ignore
     const fresh = had?.scene !== now;
     if (fresh) to.show(now);
     // Shown just now, the tiles of the first picture are there already.
-    if (fresh ? all || moves : had.at !== at)
+    if (fresh ? all || stirs : had.at !== at)
       to.move(idle(now, settings.shape, all ? all.at(moment, paths, recolour, build) : laid.tiles, stage));
     to.look(camera ? through(look, laid, kept(laid, frame, fit), camera, camera.part) : look);
     return { scene: now, at };
@@ -361,11 +409,13 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     },
     picture(image) {
       held = { image, sample: sampler(image) };
+      letGo();
     },
     others(pictures) {
       others = pictures;
       cropped = new Map([...cropped].filter(([picture]) => pictures.includes(picture)));
       links = new Map([...links].filter(([picture]) => pictures.includes(picture)));
+      letGo();
       chain = undefined;
     },
     show(settings, next) {
@@ -434,11 +484,16 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         const view = framing(laid, frame, fit);
         const keeps = kept(laid, frame, fit);
         const idle = idler();
-        by.show(all.scene);
+        const looks = staging.shots && canLook(settings.shape) ? all.looking(fineOf) : undefined;
+        const shows = looks?.scene ?? all.scene;
+        by.show(shows);
         const draw = (elapsed: number) => {
           if (lost) throw new LostContext();
           const { moment, ...stage } = stageAt(elapsed, route, staging);
-          by.move(idle(all.scene, settings.shape, all.at(moment, route.paths, recolour, route.build), stage));
+          const tiles = looks
+            ? looks.at(moment, seenBy(stage, laid, frame, fit), route.paths, recolour, route.build)
+            : all.at(moment, route.paths, recolour, route.build);
+          by.move(idle(shows, settings.shape, tiles, stage));
           const { camera } = stage;
           by.look(camera ? through(view, laid, keeps, camera, camera.part) : view);
           return surface;

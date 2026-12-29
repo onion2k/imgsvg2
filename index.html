@@ -276,6 +276,30 @@
                 <label for="camera">Camera</label>
                 <select id="camera"></select>
               </div>
+              <div class="row">
+                <span class="name" aria-hidden="true">Moves</span>
+                <div class="choice" role="radiogroup" aria-label="Moves">
+                  <label><input type="radio" name="moves" value="picture" checked />The picture</label>
+                  <label><input type="radio" name="moves" value="tiles" />The tiles</label>
+                </div>
+              </div>
+              <p id="blocks-hint" class="hint" hidden>
+                Blocks are laid out by the picture, so it cannot move under them.
+              </p>
+              <p id="colours-hint" class="hint" hidden>
+                At 0% Recolour this picture has none of its own colours to show as it moves.
+              </p>
+              <div id="framing-row" class="row" hidden>
+                <span class="name" aria-hidden="true">Framing</span>
+                <div id="framings" class="choice" role="radiogroup" aria-label="Framing"></div>
+              </div>
+              <div id="framing-buttons" class="buttons" hidden>
+                <button id="framing-add" type="button">Add framing</button>
+                <button id="framing-remove" type="button">Take away</button>
+              </div>
+              <p id="framings-hint" class="hint" hidden>
+                There can be five framings to a picture, and twelve in all after the first of each.
+              </p>
               <div id="close-place" data-unit="×">Close-up</div>
               <p id="spot-hint" class="hint" hidden>
                 Click the picture, or drag the marker on it, to say what to go close to.

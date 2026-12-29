@@ -221,6 +221,7 @@ describe('a scene', () => {
       across: 1,
       background: null,
       suited: false,
+      spare: [],
       stamps: [{ kind: 'path', d: 'M0 0Z', box: { x: 0, y: 0, width: 0, height: 0 } }],
       tiles: [tile, { ...tile, turn: 0, scale: 0.5, a: 0.25 }, { ...tile, turn: 12.34, a: 0.996 }],
     };

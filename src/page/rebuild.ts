@@ -3,6 +3,7 @@
  * nothing and from one to the next, and into a video. None of it is in the settings, since a link cannot hold a picture.
  */
 import {
+  arrivesAt,
   lengthOf,
   MOTION_LIMITS,
   MOVEMENTS,
@@ -20,7 +21,7 @@ import {
 import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
-import { stageAt, type Stage } from '../draw/staging';
+import { staged, stageAt, type Stage } from '../draw/staging';
 import { numberControl } from './controls';
 import { createPictures } from './pictures';
 import { NoFilm, type Preview } from './preview';
@@ -146,22 +147,26 @@ export function createRebuild(
   };
   const pictures = createPictures(
     { list: find('pictures'), file: find<HTMLInputElement>('more'), full: find('full-hint') },
-    { changed: (fresh) => listed(fresh), chosen: () => redraw(), say, path: () => first.path },
+    { changed: (fresh) => listed(fresh), chosen: () => chosen(), say, path: () => first.path },
   );
   const paths = (): readonly Path[] => pictures.added.map(({ path }) => path);
   const rows = createStaging(group, mosaic, {
-    changed: () => moved(),
-    built: (change) => reroute(change),
+    changed: (change) => reroute(change),
+    looked: () => preview.look(),
   });
+  /** The rows for the camera are for the picture on show. */
+  const showCamera = () => rows.list([first, ...pictures.added], pictures.shown);
+  const chosen = () => {
+    showCamera();
+    redraw();
+  };
   const several = () => pictures.added.length > 0;
   const build = () => (rows.builds ? first.path : undefined);
-  const route = (): Route => ({ paths: paths(), build: build(), ...times });
+  const route = (): Route => staged({ paths: paths(), build: build(), ...times }, rows.staging);
   const see = ({ moment, ...stage }: Stage) => {
     preview.at({ moment, paths: paths(), build: build(), stage, frame, fit });
   };
   const stand = () => see({ moment: pictures.shown });
-  /** Whether there is anything to see in a picture that stands. */
-  const stirs = () => rows.staging.idle !== 'none' || rows.staging.camera !== 'still';
   const cannotFilm = () => {
     canFilm = false;
     film.disabled = true;
@@ -218,9 +223,9 @@ export function createRebuild(
     const { shown, added } = pictures;
     // One that has come to its end begins again.
     const from = !times.loops && shown === added.length ? 0 : shown;
-    // From the first picture, all there is to see before the tiles set off is seen too.
-    const whole = from === 0 && (stirs() || (rows.builds && !times.loops));
-    elapsed = whole ? 0 : startsOf(route(), from);
+    // All there is to see before the tiles set off is seen too, of the first picture and of any that moves.
+    const whole = from === 0 ? rows.stirs || (rows.builds && !times.loops) : rows.staging.shots !== undefined;
+    elapsed = whole ? arrivesAt(route(), from) : startsOf(route(), from);
     since = 0;
     seen = { moment: shown };
     rows.mark(false);
@@ -238,6 +243,7 @@ export function createRebuild(
       elapsed = next.elapsed;
       if (next.over) {
         pictures.show(pictures.added.length);
+        showCamera();
         stop();
         // All that is said of what is on show is of another picture now.
         redraw();
@@ -245,7 +251,7 @@ export function createRebuild(
       }
       const { moment } = seen;
       seen = stageAt(elapsed, route(), rows.staging, since);
-      if (seen.moment !== moment || stirs()) {
+      if (seen.moment !== moment || rows.stirs) {
         see(seen);
         preview.look();
       }
@@ -307,7 +313,7 @@ export function createRebuild(
         input.disabled = stays || (key === 'curve' && flips);
     find('flip-hint').hidden = stays || !flips;
     find('scatter-hint').hidden = stays || !nowhere;
-    find('still-hint').hidden = !stays || stirs();
+    find('still-hint').hidden = !stays || rows.stirs;
     showFilm();
   };
   /** How long and how large the video is, and what it keeps of the mosaic. */
@@ -316,6 +322,7 @@ export function createRebuild(
     find('film-length').textContent = `The video is ${lengthOf(route()) / 1000} seconds long, ${width} × ${height}.`;
     for (const input of fits) input.disabled = frame === 'picture';
     const keeps = opened ? kept(size, frame, fit) : undefined;
+    rows.frame(keeps);
     cutting.hidden = !keeps;
     if (keeps) for (const side of ['left', 'top', 'width', 'height'] as const) cutting.style[side] = `${keeps[side]}%`;
   };
@@ -373,6 +380,7 @@ export function createRebuild(
   const recolourPlace = find('recolour-place');
   const recolour = (to: number) => {
     preview.recolour(to / RECOLOUR.max);
+    rows.recoloured(to / RECOLOUR.max);
     showRecolour(to, RECOLOUR);
   };
   const showRecolour = numberControl(recolourPlace, 'recolour', (value) => {
@@ -391,6 +399,7 @@ export function createRebuild(
       added.map(({ number }) => number),
       fresh,
     );
+    showCamera();
     suit();
     showWhose();
     find('recolour-place').hidden = !added.length;
@@ -474,6 +483,7 @@ export function createRebuild(
       opened = true;
       pictures.first(name);
       first.name = name;
+      showCamera();
       showWhose();
       options.hidden = false;
       play.disabled = false;

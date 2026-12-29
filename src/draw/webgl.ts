@@ -351,7 +351,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
 
   return {
     show(scene) {
-      const most = scene.tiles.reduce((largest, { scale }) => Math.max(largest, scale), 0) || 1;
+      const most = scene.tiles.reduce((largest, { scale }) => Math.max(largest, scale), scene.grows ?? 0) || 1;
       held = { scene, stamps: scene.stamps.map((stamp) => readyStamp(measure, stamp)), most, instances: put(scene) };
       // The stamps may all be others now.
       atlas = undefined;

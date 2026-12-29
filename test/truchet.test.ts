@@ -244,7 +244,7 @@ describe('which way a square is turned', () => {
     const [still, steered] = [lay({ variance: 40 }, image), lay({ variance: 40, flow }, image)];
     expect(writeSvg(steered)).not.toContain('rotate');
     expect(writeSvg(steered)).not.toBe(writeSvg(still));
-    const plain = (tile: (typeof still.tiles)[number]) => ({ ...tile, stamp: 0 });
+    const plain = (tile: (typeof still.tiles)[number]) => ({ ...tile, stamp: 0, laid: { ...tile.laid, stamp: 0 } });
     expect(steered.tiles.map(plain)).toEqual(still.tiles.map(plain));
   });
 

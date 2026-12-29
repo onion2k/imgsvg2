@@ -3,9 +3,10 @@
  * little at a time, and what there is to draw at any moment on the way from picture to picture.
  */
 import { building } from '../core/building';
-import type { Sampler, Pixels } from '../core/image';
-import type { DrawnTile, Scene } from '../core/mosaic';
-import { joined, moving, pathOf, stepAt, usual, type Path } from '../core/movement';
+import type { Fine, Sampler, Pixels } from '../core/image';
+import { looking, type Looking, type Window } from '../core/looking';
+import { isLight, MOST_GROWN, type DrawnTile, type Scene } from '../core/mosaic';
+import { flipping, joined, moving, pathOf, stepAt, usual, WAYS, type Path } from '../core/movement';
 import { between, laySecond, matcher, rebuilt, type Matcher, type Rebuilt } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 
@@ -45,6 +46,30 @@ export function finishLink(link: Link, ms: number): boolean {
   return link.finished;
 }
 
+/** How a picture that moves under its tiles is seen just now and, where they are turning over, what is on their backs. */
+export interface Seen {
+  readonly picture: number;
+  readonly window: Window;
+  readonly next?: { readonly window: Window; readonly part: number; readonly turn: number };
+}
+
+/** A chain whose pictures move under their tiles. What is laid of them is not laid again. */
+export interface LookingChain {
+  /** To be shown before any of `at` is drawn. It is the chain's own scene unless light changes the tiles. */
+  readonly scene: Scene;
+  wordAt(moment: number, seen: readonly Seen[], paths: readonly Path[], recolour?: number, build?: Path): string;
+  at(
+    moment: number,
+    seen: readonly Seen[],
+    paths: readonly Path[],
+    recolour?: number,
+    build?: Path,
+  ): readonly DrawnTile[];
+}
+
+/** How much of a turn to another framing each tile is on its way for, in hundredths. */
+const TURNING = 35;
+
 export interface Chain {
   /** The first picture's tiles with the stamps of all, to be shown before any of `at` is drawn. */
   readonly scene: Scene;
@@ -58,16 +83,27 @@ export interface Chain {
   at(moment: number, paths: readonly Path[], recolour?: number, build?: Path): readonly DrawnTile[];
   /** A picture as it is made just now, the first being 0. */
   still(picture: number, recolour?: number): Scene;
+  /** The same pictures as they move, each read from these. */
+  looking(fineOf: (picture: number) => Fine): LookingChain;
 }
 
-export function chainOf(from: Scene, links: readonly Link[], settings: Settings): Chain {
-  const pictures = links.length + 1;
-  let scene: Scene = from;
-  const numbers = links.map(({ to }) => {
+/** The scene of all, by the stamps of each, and which of those each one's own are. */
+function stampsOf(from: Scene, others: readonly Scene[]): { scene: Scene; numbers: readonly (readonly number[])[] } {
+  let scene = from;
+  const numbers = others.map((to) => {
     const both = joined(scene, to);
     scene = { ...scene, stamps: both.stamps, finest: Math.min(scene.finest, to.finest) };
     return both.numbers;
   });
+  return { scene, numbers };
+}
+
+export function chainOf(from: Scene, links: readonly Link[], settings: Settings): Chain {
+  const pictures = links.length + 1;
+  const { scene, numbers } = stampsOf(
+    from,
+    links.map(({ to }) => to),
+  );
   const { stamps } = scene;
   /** The first's stamps are numbered as they were, before those that only the others have. */
   const own = from.stamps.map((_, i) => i);
@@ -107,6 +143,86 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
     return moving(leaving(old, recolour), goes, both, pathTo(to, paths), settings.seed);
   };
 
+  const lookingBy = (fineOf: (picture: number) => Fine): LookingChain => {
+    const { scaling } = settings;
+    const wide = (one: Scene): Scene => (one.thickens ? { ...one, stamps: one.thickens.stamps() } : one);
+    const all = from.thickens ? stampsOf(wide(from), links.map(({ to }) => wide(to))) : { scene, numbers }; // prettier-ignore
+    const grows = isLight(scaling) ? MOST_GROWN : 0;
+    const shown: Scene = grows && !from.thickens ? { ...all.scene, grows: Math.max(...from.tiles.map(({ laid }) => laid?.own ?? 1), 1) * grows } : all.scene; // prettier-ignore
+    const same = shown.stamps.map((_, i) => i);
+
+    /** Two of each picture, one for each side of its tiles. */
+    const lookers = new Map<string, { of: Scene; recolour: number; by: Looking }>();
+    const lookerOf = (picture: number, recolour: number, side: 'front' | 'back'): Looking => {
+      const of = made(picture, recolour).scene;
+      const key = `${picture} ${side}`;
+      const known = lookers.get(key);
+      // The first is never recoloured, being where the tiles are from.
+      const by = picture ? recolour : 1;
+      if (known?.of === of && known.recolour === by) return known.by;
+      const fresh = looking(of, fineOf(picture), settings, by, picture ? all.numbers[picture - 1] : undefined);
+      lookers.set(key, { of, recolour: by, by: fresh });
+      return fresh;
+    };
+    const sceneOf = ({ tiles }: Looking): Scene => ({ ...shown, tiles });
+    /** Which tile of the first each is, those that the still leaves out being none of them. */
+    const rebuiltOf = (picture: number, recolour: number, by: Looking): Rebuilt => {
+      const { source } = made(picture, recolour);
+      const longer = new Int32Array(by.tiles.length).fill(-1);
+      longer.set(source);
+      return { scene: sceneOf(by), source: longer };
+    };
+    /** Over to the next framing, the way its tiles come to a picture where a flip can go that way. */
+    const turning = (picture: number, paths: readonly Path[], build: Path | undefined): Path => {
+      const { way } = picture ? pathTo(picture, paths) : (build ?? pathTo(0, paths));
+      const usually = usual('flip');
+      return { ...usually, way: way in WAYS.flip ? way : usually.way, spread: TURNING };
+    };
+
+    let step: { word: string; at: (part: number) => readonly DrawnTile[] } | undefined;
+    const wordFor = (moment: number, seen: readonly Seen[], paths: readonly Path[], recolour: number, build?: Path) => {
+      const turn = seen.length === 1 ? seen[0]!.next : undefined;
+      if (!turn) return wordOf(moment, paths, recolour, build);
+      const { picture, window } = seen[0]!;
+      const path = pathOf(turning(picture, paths, build));
+      return JSON.stringify([picture, links[picture - 1]?.version, turn.turn, window, turn.window, recolour, path]);
+    };
+    return {
+      scene: shown,
+      wordAt: (moment, seen, paths, recolour = 0, build) =>
+        `${moment} ${wordFor(moment, seen, paths, recolour, build)} ${JSON.stringify(seen)}`,
+      at(moment, seen, paths, recolour = 0, build) {
+        const [one] = seen;
+        if (!one) return [];
+        const by = new Map(seen.map((sight) => [sight.picture, lookerOf(sight.picture, recolour, 'front')]));
+        for (const { picture, window } of seen) by.get(picture)!.see(window);
+        const word = wordFor(moment, seen, paths, recolour, build);
+        if (one.next && seen.length === 1) {
+          const { picture, next } = one;
+          const front = by.get(picture)!;
+          const back = lookerOf(picture, recolour, 'back');
+          back.see(next.window);
+          if (step?.word !== word)
+            step = { word, at: flipping(sceneOf(front), sceneOf(back), same, turning(picture, paths, build), settings.seed) }; // prettier-ignore
+          return step.at(next.part);
+        }
+        if (Number.isInteger(moment)) return by.get(one.picture)!.tiles;
+        const { from: old, to, part } = stepAt(moment, pictures, Boolean(build));
+        if (step?.word !== word) {
+          const goes = to === pictures;
+          if (build && (goes || old === pictures))
+            step = { word, at: building(sceneOf(by.get(goes ? old : to)!), build, goes, settings.seed, grows) };
+          else {
+            const [leaves, comes] = [old, to].map((picture) => rebuiltOf(picture, recolour, by.get(picture)!)) as [Rebuilt, Rebuilt]; // prettier-ignore
+            const goesTo = { scene: comes.scene, source: between(leaves, comes) };
+            step = { word, at: moving(leaves.scene, goesTo, { stamps: shown.stamps, numbers: same }, pathTo(to, paths), settings.seed) }; // prettier-ignore
+          }
+        }
+        return step.at(part);
+      },
+    };
+  };
+
   /** The step that is on show, and no other, as they are quick to make and large to keep. */
   let step: { word: string; at: (part: number) => readonly DrawnTile[] } | undefined;
   return {
@@ -128,5 +244,6 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       return step.at(part);
     },
     still: (picture, recolour = 0) => (picture ? made(picture, recolour).scene : from),
+    looking: lookingBy,
   };
 }

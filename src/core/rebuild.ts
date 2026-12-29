@@ -3,7 +3,7 @@
  * tile takes its colour with it, and its size where that was the settings' doing. All else is the place's own. It can
  * be recoloured as well, some or all of the way to the second picture, for two whose colours have little in common.
  */
-import { sampler, type Pixels } from './image';
+import { sampler, type Fine, type Pixels } from './image';
 import { toLab, toRgb } from './lab';
 import { channel, layMosaic, stackedBy, type DrawnTile, type Scene } from './mosaic';
 import { seeded } from './random';
@@ -13,15 +13,35 @@ import { sortedBy } from './sort';
 /** The longest side the second picture is taken to, or a small first picture would leave it a blur. */
 const FINE = 800;
 
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where the largest middle part of a picture in these proportions begins, and how many of its pixels go to one of them. */
+function middleOf(image: Size, width: number, height: number): { left: number; top: number; pixel: number } {
+  const pixel = Math.min(image.width / width, image.height / height);
+  return { left: (image.width - width * pixel) / 2, top: (image.height - height * pixel) / 2, pixel };
+}
+
+/** The same middle of a picture that has more pixels, read as it is, with nothing copied. */
+export function middleLike({ sample, ...image }: Fine, like: Size): Fine {
+  const { left, top, pixel } = middleOf(image, like.width, like.height);
+  return {
+    sample: (x, y, size) => sample(left + x, top + y, size),
+    width: like.width * pixel,
+    height: like.height * pixel,
+  };
+}
+
 /**
  * The middle of a picture, in the proportions of another. Its sides are whole times the other's, so that a mosaic of
  * it comes out with exactly the same places.
  */
-export function croppedLike(image: Pixels, like: { readonly width: number; readonly height: number }): Pixels {
+export function croppedLike(image: Pixels, like: Size): Pixels {
   const times = Math.max(1, Math.round(FINE / Math.max(like.width, like.height)));
   const [width, height] = [like.width * times, like.height * times];
-  const pixel = Math.min(image.width / width, image.height / height);
-  const [left, top] = [(image.width - width * pixel) / 2, (image.height - height * pixel) / 2];
+  const { left, top, pixel } = middleOf(image, width, height);
   // Where it is magnified, the one pixel there.
   const seen = Math.max(1, pixel);
   const sample = sampler(image);
@@ -184,7 +204,7 @@ export interface Rebuilt {
 }
 
 /** How light a tile is matters more than its colour, so by halfway it is as light or dark as the second picture. */
-const lightened = (recolour: number): number => Math.min(1, 2 * recolour);
+export const lightened = (recolour: number): number => Math.min(1, 2 * recolour);
 
 /** A tile's colour, this far on its way to what it would be in the second picture. It keeps its own shade. */
 function recoloured(tile: DrawnTile, there: DrawnTile, recolour: number): Pick<DrawnTile, 'r' | 'g' | 'b'> {

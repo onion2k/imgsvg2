@@ -1,0 +1,177 @@
+/** Several pictures moving under the tiles of the first: by themselves, on the way from one to another, and turning over. */
+import { describe, expect, it } from 'vitest';
+import { sampler, smoothSampler, type Fine, type Pixels } from '../src/core/image';
+import { WHOLE, type Window } from '../src/core/looking';
+import { layMosaic, reachOf, type DrawnTile } from '../src/core/mosaic';
+import { MOVEMENTS, usual, type MovementId } from '../src/core/movement';
+import { croppedLike, middleLike } from '../src/core/rebuild';
+import { settle, type Settings } from '../src/core/settings';
+import { stampMarkup, type Stamp } from '../src/core/stamp';
+import { chainOf, finishLink, linkOf, type Seen } from '../src/draw/chain';
+import { bright, partClear, ring } from './pictures';
+
+const image = bright();
+const PICTURES = [image, ring(), partClear(ring(90, 60), 0.4)];
+const ALL = Object.keys(MOVEMENTS) as MovementId[];
+
+function chained(some: Partial<Settings>, many = 3) {
+  const settings = settle({ shape: 'square', across: 16, ...some });
+  const from = layMosaic(image, settings);
+  const links = PICTURES.slice(1, many).map((picture) => {
+    const fitted = croppedLike(picture, image);
+    const link = linkOf(from, { image: fitted, sample: sampler(fitted) }, settings);
+    finishLink(link, Infinity);
+    return link;
+  });
+  const chain = chainOf(from, links, settings);
+  const fine = (picture: Pixels): Fine => ({ sample: smoothSampler(picture), width: picture.width, height: picture.height }); // prettier-ignore
+  const looks = chain.looking((i) => (i ? middleLike(fine(PICTURES[i]!), image) : fine(image)));
+  return { chain, looks, from };
+}
+const seenAt = (moment: number, many: number, windows: readonly Window[]): Seen[] => {
+  const [from, to] = [Math.floor(moment), Math.ceil(moment) % many];
+  return [...new Set([from, to])].map((picture) => ({ picture, window: windows[picture]! }));
+};
+const plain = (tiles: readonly DrawnTile[], stamps?: readonly Stamp[]) =>
+  tiles
+    .filter(({ scale, a }) => scale > 0 && a > 0)
+    .map(({ x, y, turn = 0, scale, stamp, r, g, b, a, tip }) => ({ x, y, turn, scale, stamp: stamps ? stampMarkup(stamps[stamp]!, '') : stamp, r, g, b, a, tip })); // prettier-ignore
+const CLOSE: Window[] = [{ x: 0.3, y: 0.2, nearer: 3 }, { x: 0.8, y: 0.5, nearer: 2 }, { x: 1, y: 1, nearer: 4 }]; // prettier-ignore
+
+describe.each(ALL)('%s', (movement) => {
+  const paths = [usual(movement), { ...usual(movement), spread: 80 }];
+
+  it('is as it would be were nothing to move, where all of each is seen', () => {
+    for (const some of [{}, { scaling: 'strong' }, { shape: 'hilbert', scaling: 'soft' }, { shape: 'spiral' }] as const)
+      for (const recolour of [1, 0.4]) {
+        const { chain, looks } = chained(some);
+        for (const moment of [0, 0.3, 1, 1.6, 2, 2.5]) {
+          const wanted = plain(chain.at(moment, paths, recolour), chain.scene.stamps);
+          const now = plain(
+            looks.at(moment, seenAt(moment, 3, [WHOLE, WHOLE, WHOLE]), paths, recolour),
+            looks.scene.stamps,
+          );
+          expect(now, `${JSON.stringify(some)} ${recolour} ${moment}`).toEqual(wanted);
+        }
+        const build = usual(movement);
+        // Where light makes them larger or thicker they start from further out.
+        for (const moment of 'scaling' in some ? [] : [2.4, 3.6]) {
+          const wanted = plain(chain.at(moment, paths, recolour, build), chain.scene.stamps);
+          const picture = moment < 3 ? 2 : 0;
+          expect(
+            plain(looks.at(moment, [{ picture, window: WHOLE }], paths, recolour, build), looks.scene.stamps),
+          ).toEqual(wanted);
+        }
+      }
+  });
+
+  it('sets off and lands with no jump, each picture where it is seen', () => {
+    const { looks } = chained({ scaling: 'soft', variance: 0 });
+    const look = (moment: number) =>
+      plain(looks.at(moment, seenAt(moment, 3, CLOSE), paths, 1))
+        .map(({ x, y, r, g, b, a, scale }) => [Math.round(x), Math.round(y), r, g, b, a, scale] as const)
+        .filter(([, , , , , , scale]) => scale > 0.01)
+        .sort((one, other) => one[0] - other[0] || one[1] - other[1]);
+    for (const picture of [0, 1, 2]) {
+      const stands = look(picture);
+      const after = look(picture + 1e-6);
+      const before = look(picture ? picture - 1e-6 : 3 - 1e-6);
+      expect(stands.length).toBeGreaterThan(30);
+      for (const now of [after, before]) {
+        expect(now.length).toBe(stands.length);
+        now.forEach((tile, i) =>
+          tile.forEach((value, k) => expect(Math.abs(value - stands[i]![k]!)).toBeLessThan(1.01)),
+        );
+      }
+    }
+  });
+
+  it('follows the picture as it goes by, for tiles that are on their way as for those that stand', () => {
+    const { looks } = chained({ variance: 0 });
+    const colours = (window: Window) =>
+      plain(looks.at(0.5, [{ picture: 0, window }, { picture: 1, window }], paths, 1)).map(({ r, g, b }) => r + g + b); // prettier-ignore
+    const [one, other] = [colours(CLOSE[0]!), colours({ x: 0.9, y: 0.9, nearer: 3 })];
+    const changed = one.filter((sum, i) => Math.abs(sum - other[i]!) > 20).length;
+    expect(changed).toBeGreaterThan(one.length / 3);
+  });
+
+  it('has every tile as it would be had it set off as the picture is now', () => {
+    const build = usual(movement);
+    const other: Window[] = [{ x: 0.9, y: 0.9, nearer: 2 }, { x: 0.1, y: 0.4, nearer: 5 }, { x: 0, y: 0, nearer: 2 }]; // prettier-ignore
+    for (const some of [{ scaling: 'soft' }, { shape: 'hilbert', scaling: 'soft' }] as const) {
+      const [kept, fresh] = [chained(some).looks, () => chained(some).looks];
+      // From picture to picture, one of which is part clear, and to nothing and from it.
+      for (const [moment, later] of [
+        [0.3, 0.5],
+        [1.3, 1.5],
+        [2.3, 2.5],
+        [3.3, 3.5],
+      ] as const) {
+        // prettier-ignore
+        const seen = (when: number, windows: Window[]) =>
+          seenAt(when, 4, [...windows, WHOLE]).filter(({ picture }) => picture < 3);
+        kept.at(moment, seen(moment, CLOSE), paths, 1, build);
+        const now = plain(kept.at(later, seen(later, other), paths, 1, build));
+        expect(now, `${JSON.stringify(some)} ${later}`).toEqual(
+          plain(fresh().at(later, seen(later, other), paths, 1, build)),
+        );
+      }
+    }
+  });
+
+  it('is built from out of sight, however large light makes a tile on its way', () => {
+    const { looks, from } = chained({ scaling: 'strong', shape: 'circle' }, 1);
+    const build = { ...usual(movement), spread: 100, curve: 0 };
+    const at = (moment: number, nearer: number) =>
+      looks.at(moment, [{ picture: 0, window: { x: 1, y: 0.5, nearer } }], [], 1, build).map((tile) => ({ ...tile }));
+    at(1.0001, 1);
+    for (const tile of at(1.0001, 8)) {
+      const reach = reachOf(from.stamps[tile.stamp]!) * tile.scale;
+      const out = tile.x + reach < 0 || tile.x - reach > from.width || tile.y + reach < 0 || tile.y - reach > from.height; // prettier-ignore
+      const narrow = tile.tip ? 1 - Math.hypot(tile.tip.x, tile.tip.y) ** 2 < 0.02 : false;
+      expect(out || narrow || tile.scale < 0.02 || tile.a < 0.02).toBe(true);
+    }
+  });
+});
+
+describe('turning over to another framing', () => {
+  const far: Window = { x: 0.9, y: 0.9, nearer: 5 };
+  const turned = (part: number, looks: ReturnType<typeof chained>['looks'], picture = 0, paths = [usual('sweep'), usual('sweep')]) =>
+    looks.at(picture, [{ picture, window: CLOSE[0]!, next: { window: far, part, turn: 0 } }], paths, 1).map((tile) => ({ ...tile })); // prettier-ignore
+
+  it.each([0, 1, 2])('shows nothing of the new one before a tile is edge on: %i', (picture) => {
+    const { looks } = chained({ variance: 0 });
+    const by = (window: Window) =>
+      new Map(looks.at(picture, [{ picture, window }], [], 1).map(({ x, y, r, g, b }) => [`${x} ${y}`, `${r} ${g} ${b}`])); // prettier-ignore
+    const [old, fresh] = [by(CLOSE[0]!), by(far)];
+    const narrow = new Map<string, number>();
+    const showing = new Map<string, 'old' | 'fresh'>();
+    for (let part = 0; part <= 1; part += 0.005)
+      for (const { x, y, r, g, b, tip } of turned(part, looks, picture)) {
+        const [key, colour] = [`${x} ${y}`, `${r} ${g} ${b}`];
+        if (old.get(key) === fresh.get(key)) continue;
+        const now = colour === old.get(key) ? 'old' : 'fresh';
+        if (now === 'fresh') expect(colour).toBe(fresh.get(key));
+        const wide = tip ? 1 - tip.x ** 2 - tip.y ** 2 : 1;
+        // Once it is over it stays so, and it goes over where there is next to nothing of it to be seen.
+        if (showing.get(key) !== now && showing.has(key)) {
+          expect(now).toBe('fresh');
+          expect(Math.min(wide, narrow.get(key)!)).toBeLessThan(0.15);
+        }
+        showing.set(key, now);
+        narrow.set(key, wide);
+      }
+    expect(new Set(showing.values())).toEqual(new Set(['fresh']));
+    expect(plain(turned(0, looks, picture)).length).toBeGreaterThan(30);
+  });
+
+  it('goes the way the tiles come, where a flip can go that way', () => {
+    const { looks } = chained({ variance: 0 });
+    const lean = (way: 'left' | 'right' | 'out-clockwise') => {
+      const tiles = turned(0.3, looks, 1, [{ ...usual('sweep'), way }, usual('sweep')]).filter(({ tip }) => tip);
+      return tiles.reduce((sum, { x }) => sum + x, 0) / tiles.length;
+    };
+    expect(lean('left')).toBeLessThan(lean('right'));
+    expect(lean('out-clockwise')).toBe(lean('left'));
+  });
+});

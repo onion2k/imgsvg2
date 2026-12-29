@@ -6,7 +6,7 @@
  */
 import type { Settings } from '../core/settings';
 import type { Bitmap, Film, Filming, Kind, Look, Timed, Written } from '../draw/engine';
-import type { FromWorker, Picture, ToWorker } from './messages';
+import { buffersOf, type FromWorker, type Picture, type ToWorker } from './messages';
 import { createQueue } from './queue';
 
 interface Size {
@@ -191,12 +191,8 @@ export function createPreview({
   }
 
   return {
-    picture: (picture) => post({ type: 'picture', picture }, [picture.data.buffer]),
-    others: (numbers, fresh) =>
-      post(
-        { type: 'others', numbers, fresh },
-        [...fresh.values()].map(({ data }) => data.buffer),
-      ),
+    picture: (picture) => post({ type: 'picture', picture }, buffersOf(picture)),
+    others: (numbers, fresh) => post({ type: 'others', numbers, fresh }, [...fresh.values()].flatMap(buffersOf)),
     at: (next) => {
       time = next;
     },

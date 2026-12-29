@@ -47,16 +47,23 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `building.ts`: a picture coming from nothing and going to it, by the movement chosen. It goes onwards, never backwards.
     `idle.ts`: what tiles do as they stand. Neither moves a `fixed` tile. A tile on its way says its `luck`, which goes over from
     that of the place it left to the next, or what it does as it stands would jump.
+  - `looking.ts`: the picture seen through a `Window` that moves, under tiles that stay where they are: `see` rewrites their colours, sizes,
+    thicknesses and turns in place, so `moving`, `flipping` and `building` read a tile at each moment and keep no copy. It is read by
+    `smoothSampler`, from a finer copy, and is come to from the still's own colours without a jump. A tile's `laid` says what it was
+    laid by, and `spare` holds those the still leaves out, which another part of the picture may bring in.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
   - `engine.ts`: holds the picture and the scene, chooses the renderer, and carries on when WebGL is refused, fails or is lost.
   - `chain.ts`: the first picture and up to five made from its tiles, for the engine. A `Link` is one of those and its match, which
     is kept however the list changes; the chain is what to draw at a moment on the way through them. Only the step on show is made. A
-    renderer is shown the stamps of all once, and then only told where the tiles are, by `move`.
+    renderer is shown the stamps of all once, and then only told where the tiles are, by `move`. `looking` on it is the same with each
+    picture moving, both of them on the way from one to the other, and the turn from one framing to the next.
   - `framing.ts`: the frames a video can have, and what each keeps of the mosaic. The page uses it too, for the outline.
-  - `staging.ts`: all there is to see so long after the start, for the page and the video alike. `camera.ts`: a view closer in on a spot,
-    which stays `within` where the mosaic was, and is `moving`, so that letters and small tiles do not step.
+  - `staging.ts`: all there is to see so long after the start, for the page and the video alike. It gives
+    `sights`, how each picture in sight is seen, or one `camera` that goes closer on the tiles. `staged` makes a picture stand for as long
+    as its framings take. `camera.ts`: `windowOf` is what either kind of camera sees. `through` is a view closer in on the tiles, which stays
+    `within` where the mosaic was, and is `moving`, so that letters and small tiles do not step.
   - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
   - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
@@ -71,7 +78,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `rebuild.ts`: the Video group, called Rebuild once, as its ids still are: playing, filming and the motion of each picture. What it holds is not in the settings. Recolour
     goes with the view too, so it lays and matches nothing again. The moment goes with the view in `look`, so late frames are dropped as
     late views are. The matches are worked at in slices once changes rest, by asking `finish` until it says 1.
-  - `staging.ts`: the rows in it for Build, While still and Camera, and what they start at. `spot.ts`: the marker for the close-up.
+  - `staging.ts`: the rows in it for Build, While still and Camera. `cameras.ts`: the camera of each picture, and that of the tiles, with
+    how many framings there can be; it knows nothing of the page. `spot.ts`: the markers, and the box for what a framing takes in.
+  - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
   - `pictures.ts`: the list in it: which there are, in what order, and which is on show.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
     on show, `data-menu` a menu. `data-in` is the panel it is in on a phone.
@@ -102,7 +111,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **Something else to say of a motion:** `spin`: `Path`, `MOTION_LIMITS` and `pathOf`, or the paths are not made again. What is of the whole video is in `Route`.
 - **Something for tiles to do as they stand:** `shimmer` in `idle.ts`: `IDLES`, `PERIODS`, and `idleFor` if lines that are joined can do
   it. It comes round once for each whole phase, and changes only size or colour. `test/idle.test.ts` takes it up by itself.
-- **A way for the camera to go:** `drift` in `camera.ts`: `CAMERAS`, and how near and about where at each part of its way.
+- **A way for the camera to go:** `drift` in `camera.ts`: `CAMERAS`, and how near and about where at each part of its way, in `windowOf`. Both kinds of camera
+  take it up.
 - **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
@@ -171,6 +181,10 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   round; a crossing, through which it goes on.
 - **Camera:** the spot in a corner, or outside what a tall frame keeps; the size at which small tiles stop being drawn large; letters, which the 2D
   canvas moves by quarters of a pixel at best; a page zoomed or scrolled while it plays.
+- **A picture that moves:** the whole, which is the still to the last tile; one with fewer pixels than there are tiles; part clear, whose tiles come and
+  go; Strong scaling, and Hilbert's lines, which grow after they set off; Contours; a crossing with both moving; Recolour at 0%, where later pictures
+  have nothing to show; Blocks, which cannot.
+- **Framings:** one alone; five, and twelve more in all; two in one place; no pause; one by itself, which turns back to its first; Once, which ends on its last.
 - **Several pictures:** the list full, or added to by ten files at once, some not pictures; one clear all through in the middle, where every tile
   shrinks away and grows again; the one on show taken away; Once with no pause, or chosen on the way home; six at 200 across, which take some 10 s to match.
 - **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.

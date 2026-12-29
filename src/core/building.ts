@@ -1,6 +1,18 @@
 /** A picture coming from nothing and going to nothing: where each tile is at any part of either. */
 import { reachOf, type DrawnTile, type Scene } from './mosaic';
-import { eased, inside, LIFTS, luckAt, orderOf, PATHS, restingLuck, tipOf, type Live, type Path } from './movement';
+import {
+  eased,
+  inside,
+  LIFTS,
+  luckAt,
+  orderOf,
+  PATHS,
+  refresh,
+  restingLuck,
+  tipOf,
+  type Live,
+  type Path,
+} from './movement';
 import { seeded } from './random';
 
 /** How much further out some start than others, in widths of the picture, or they would come as one sheet. */
@@ -31,6 +43,8 @@ export function building(
   { movement, way, spread, curve, spin }: Path,
   leaving: boolean,
   seed: number,
+  /** The largest that any may come to be on its way, next to its place, where the picture goes by under them. */
+  grows = 0,
 ): (part: number) => readonly DrawnTile[] {
   const { width, height, stamps } = scene;
   const lasts = spread / 100;
@@ -43,7 +57,7 @@ export function building(
   const onwards = leaving ? 1 : -1;
 
   const putter = (tile: DrawnTile, now: Live): Builder['put'] => {
-    const { x, y, scale, a } = tile;
+    const { x, y } = tile;
     const reach = reachesAt(tile);
     // Drawn for every tile, whatever becomes of it, so that one setting does not reshuffle another.
     const [far, side, sideways, downwards] = [random(), 2 * random() - 1, random() - 0.5, random() - 0.5];
@@ -72,7 +86,7 @@ export function building(
         const [from, to] = [out + (end - out) * away, angle + winds * away];
         now.x = middle + from * Math.cos(to);
         now.y = centre + from * Math.sin(to);
-        now.scale = inmost ? scale * (1 - away) : scale;
+        now.scale = inmost ? tile.scale * (1 - away) : tile.scale;
         spun(away);
       };
     }
@@ -83,8 +97,8 @@ export function building(
         const aside = Math.sin(Math.PI * away) * bend;
         now.x = x + dx * away - dy * aside;
         now.y = y + dy * away + dx * aside;
-        now.scale = scale * (leaving ? 1 - away : 1 + LOOMS * away);
-        now.a = leaving ? a : a * (1 - away);
+        now.scale = tile.scale * (leaving ? 1 - away : 1 + LOOMS * away);
+        now.a = leaving ? tile.a : tile.a * (1 - away);
         spun(away);
       };
     }
@@ -98,11 +112,14 @@ export function building(
       const [along, aside] = [run * away, run * Math.sin(Math.PI * away) * bend];
       now.x = x + dx * along - dy * aside;
       now.y = y + dy * along + dx * aside;
-      now.scale = scale * (1 + LIFTS * Math.sin(Math.PI * away));
+      now.scale = tile.scale * (1 + LIFTS * Math.sin(Math.PI * away));
       spun(away);
     };
   };
-  const reachesAt = ({ stamp, scale }: DrawnTile) => reaches[stamp]! * scale;
+  // Its lines may be at their thickest by the time it is in sight, as others may be at their largest.
+  const thickest = grows && scene.thickens ? reaches.reduce((most, reach) => Math.max(most, reach), 0) : 0;
+  const reachesAt = ({ stamp, scale, laid }: DrawnTile) =>
+    thickest ? thickest * scale : reaches[stamp]! * Math.max(scale, grows * (laid?.own ?? 1));
 
   const builders = scene.tiles
     .filter(({ fixed }) => !fixed)
@@ -123,12 +140,14 @@ export function building(
     for (const one of builders) if (leaving ? partOf(one) <= 0 : partOf(one) >= 1) tiles.push(one.tile);
     // It goes nowhere, so it takes all the time there is.
     if (nowDot) {
+      refresh(nowDot, dot);
       nowDot.a = dot.a * (leaving ? 1 - eased(part) : eased(part));
       tiles.push(nowDot);
     }
     for (const one of builders) {
       const on = partOf(one);
       if (on <= 0 || on >= 1) continue;
+      refresh(one.now, one.tile);
       one.put(leaving ? eased(on) : 1 - eased(on));
       tiles.push(one.now);
     }

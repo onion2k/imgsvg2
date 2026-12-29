@@ -55,6 +55,80 @@ export function sampler(image: Pixels): Sampler {
   };
 }
 
+/** A picture read between its pixels, and with more of them than the still is laid from, where there are more. */
+export interface Fine {
+  readonly sample: Sampler;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The same, but read between the pixels, so that what moves by less than one changes by less than one. It is for a picture
+ * that moves under its tiles, and is kept from the stills, whose every colour would come out a little other.
+ */
+export function smoothSampler({ width, height, data }: Pixels): Sampler {
+  let solid = true;
+  for (let i = 3; i < data.length && solid; i += 4) solid = data[i] === 255;
+  // Most pictures have nothing clear in them, and then the totals are whole numbers that take a third of the room.
+  const parts = solid ? 3 : 4;
+  const stride = (width + 1) * parts;
+  const totals = solid ? new Uint32Array(stride * (height + 1)) : new Float64Array(stride * (height + 1));
+  const row = [0, 0, 0, 0];
+  for (let y = 0; y < height; y++) {
+    row.fill(0);
+    for (let x = 0; x < width; x++) {
+      const from = (y * width + x) * 4;
+      const to = (y + 1) * stride + (x + 1) * parts;
+      const alpha = solid ? 1 : data[from + 3]!;
+      for (let c = 0; c < parts; c++) {
+        row[c]! += c === 3 ? alpha : data[from + c]! * alpha;
+        totals[to + c] = totals[to - stride + c]! + row[c]!;
+      }
+    }
+  }
+
+  // Asked of 50,000 tiles to a frame, and so with nothing made on the way but the answer.
+  let [red, green, blue, clear] = [0, 0, 0, 0];
+  /** Adds so much of what is above and to the left of a corner, which may be partway through a pixel. */
+  const add = (x: number, y: number, sign: number) => {
+    const column = Math.min(width - 1, Math.floor(x));
+    const line = Math.min(height - 1, Math.floor(y));
+    const u = x - column;
+    const v = (y - line) * sign;
+    const above = line * stride + column * parts;
+    const under = above + stride;
+    const a = (1 - u) * (sign - v);
+    const b = u * (sign - v);
+    const c = (1 - u) * v;
+    const d = u * v;
+    const next = above + parts;
+    const last = under + parts;
+    red += a * totals[above]! + b * totals[next]! + c * totals[under]! + d * totals[last]!;
+    green += a * totals[above + 1]! + b * totals[next + 1]! + c * totals[under + 1]! + d * totals[last + 1]!;
+    blue += a * totals[above + 2]! + b * totals[next + 2]! + c * totals[under + 2]! + d * totals[last + 2]!;
+    if (!solid) clear += a * totals[above + 3]! + b * totals[next + 3]! + c * totals[under + 3]! + d * totals[last + 3]!; // prettier-ignore
+  };
+  // Clipped to the picture, as whole pixels are, and never less than one.
+  const low = (centre: number, size: number, limit: number) => Math.min(limit - 1, Math.max(0, centre - size / 2));
+  return (x, y, size) => {
+    const wide = Math.max(1, size);
+    const left = low(x, wide, width);
+    const top = low(y, wide, height);
+    const right = Math.min(width, Math.max(left + 1, x + wide / 2));
+    const bottom = Math.min(height, Math.max(top + 1, y + wide / 2));
+    red = green = blue = clear = 0;
+    add(right, bottom, 1);
+    add(left, bottom, -1);
+    add(right, top, -1);
+    add(left, top, 1);
+    const area = (right - left) * (bottom - top);
+    if (solid) return { r: red / area, g: green / area, b: blue / area, a: 1 };
+    // Less than nothing is left of what is clear, by rounding.
+    if (clear < 1e-3) return { r: 0, g: 0, b: 0, a: 0 };
+    return { r: red / clear, g: green / clear, b: blue / clear, a: clear / 255 / area };
+  };
+}
+
 function range(centre: number, size: number, limit: number): [number, number] {
   const low = Math.min(limit - 1, Math.max(0, Math.round(centre - size / 2)));
   return [low, Math.min(limit, Math.max(low + 1, Math.round(centre + size / 2)))];

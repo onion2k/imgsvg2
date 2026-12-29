@@ -611,7 +611,7 @@ input[type='range']::-moz-range-thumb {
 }
 
 /* What the camera goes close to: a ring with a dot, in the same two colours. All of it, seen or not, can be taken hold of. */
-#spot {
+.spot {
   position: absolute;
   display: grid;
   place-items: center;
@@ -623,8 +623,8 @@ input[type='range']::-moz-range-thumb {
   touch-action: none;
 }
 
-#spot::before,
-#spot::after {
+.spot::before,
+.spot::after {
   content: '';
   grid-area: 1 / 1;
   border: 2px solid #ffffff;
@@ -632,14 +632,50 @@ input[type='range']::-moz-range-thumb {
   outline: 2px solid #000000;
 }
 
-#spot::before {
+.spot::before {
   width: 28px;
   height: 28px;
 }
 
-#spot::after {
+.spot::after {
   width: 4px;
   height: 4px;
+}
+
+/* One of several says which it is, and the one that is chosen is filled the other way and lies over the rest. */
+.spot[data-number]::before {
+  background: #ffffff;
+}
+
+.spot[data-number]::after {
+  content: attr(data-number);
+  width: auto;
+  height: auto;
+  border: 0;
+  outline: 0;
+  color: #000000;
+  font-weight: 600;
+}
+
+.spot.chosen {
+  z-index: 1;
+}
+
+.spot.chosen[data-number]::before {
+  background: #000000;
+}
+
+.spot.chosen[data-number]::after {
+  color: #ffffff;
+}
+
+/* What the chosen framing takes in, broken where the frame of a video is whole. */
+#taken {
+  position: absolute;
+  border: 2px dashed #ffffff;
+  outline: 2px dashed #000000;
+  outline-offset: -4px;
+  pointer-events: none;
 }
 
 .empty {
@@ -756,7 +792,7 @@ footer:has(.problem) {
 
 /* Focus */
 
-:is(button, select, input, .view, a, #spot):focus-visible,
+:is(button, select, input, .view, a, .spot):focus-visible,
 :is(.button, .choice label, .shapes label, .picture label):has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;

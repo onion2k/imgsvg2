@@ -43,16 +43,16 @@ export const timesRound = (how: IdleId, seconds: number): number =>
 export function idling(
   { width, height }: Scene,
   how: IdleId,
-  spot: Spot,
-): (tiles: readonly DrawnTile[], phase: number, much: number) => readonly DrawnTile[] {
+  about: Spot,
+): (tiles: readonly DrawnTile[], phase: number, much: number, spot?: Spot) => readonly DrawnTile[] {
   const longer = Math.max(width, height);
-  const [middle, centre] = [spot.x * width, spot.y * height];
   /** Kept and rewritten, as there can be 60,000 of them to a frame. */
   const kept: Live[] = [];
   const given: DrawnTile[] = [];
 
-  return (tiles, phase, much) => {
+  return (tiles, phase, much, spot = about) => {
     if (how === 'none' || much <= 0) return tiles;
+    const [middle, centre] = [spot.x * width, spot.y * height];
     given.length = tiles.length;
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i]!;
@@ -76,6 +76,7 @@ export function idling(
       now.fixed = tile.fixed;
       now.tip = tile.tip;
       now.luck = tile.luck;
+      now.laid = tile.laid;
       given[i] = now;
       if (how === 'ripple') {
         const far = Math.hypot(tile.x - middle, tile.y - centre) / (longer * RINGS);

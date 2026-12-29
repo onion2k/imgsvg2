@@ -148,3 +148,12 @@ it.each(['sweep', 'swirl', 'scatter'] as MovementId[])(
     }
   },
 );
+
+it('has rings go out from wherever they are told to, from one time to the next', () => {
+  const scene = layMosaic(bright(), settle({ shape: 'hex', across: 14 }));
+  const other = { x: 0.9, y: 0.1 };
+  const at = idling(scene, 'ripple', SPOT);
+  const here = plain(at(scene.tiles, 0.2, 1));
+  expect(plain(at(scene.tiles, 0.2, 1, other))).toEqual(plain(idling(scene, 'ripple', other)(scene.tiles, 0.2, 1)));
+  expect(plain(at(scene.tiles, 0.2, 1))).toEqual(here);
+});

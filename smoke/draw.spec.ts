@@ -21,6 +21,9 @@ test.use(
     : { launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } },
 );
 
+/** Where the three pictures of a case are seen from, where they move under their tiles. */
+const CLOSER = [{ x: 0.3, y: 0.6, nearer: 3 }, { x: 0.8, y: 0.2, nearer: 2 }, { x: 0.5, y: 1, nearer: 5 }]; // prettier-ignore
+
 let bundle = '';
 test.beforeAll(async () => {
   const built = await build({
@@ -523,6 +526,40 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
     moment: 0.5,
     idle: 'shimmer',
     camera: { how: 'back', close: 6, spot: { x: 0.5, y: 0.5 }, part: 0.2 },
+  },
+  'a picture moving under its tiles': {
+    settings: { shape: 'hex', across: 40 },
+    moment: 0,
+    windows: CLOSER,
+  },
+  'a picture moving, its tiles swelling with the light': {
+    settings: { shape: 'circle', across: 30, scaling: 'strong' },
+    moment: 0,
+    windows: CLOSER,
+  },
+  'a picture moving, its lines thickening': {
+    settings: { shape: 'hilbert', across: 32, scaling: 'strong' },
+    moment: 1,
+    windows: CLOSER,
+  },
+  'a crossing between two that move': {
+    settings: { shape: 'penrose', across: 24, scaling: 'soft', background: 'none' },
+    picture: 'alpha',
+    moment: 0.5,
+    windows: CLOSER,
+  },
+  'one that moves going to nothing': {
+    settings: { shape: 'circle', across: 24, scaling: 'strong' },
+    moment: 2.5,
+    builds: true,
+    motion: usual('sweep'),
+    windows: CLOSER,
+  },
+  'turning over to another framing': {
+    settings: { shape: 'hex', across: 30 },
+    moment: 0,
+    windows: CLOSER,
+    turning: { window: { x: 0.9, y: 0.8, nearer: 6 }, part: 0.5 },
   },
   'moving, near': { settings: { shape: 'hex', across: 40, scaling: 'soft' }, zoom: 3, pan: [0.4, 0.6], moment: 0.7 },
 })) {
