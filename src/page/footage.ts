@@ -1,5 +1,6 @@
 /** The rows of the Video group for a clip: which part of it is used. */
 import { RATE } from '../draw/film';
+import type { Size } from '../draw/footage';
 import type { Clip } from './clip';
 import { numberControl } from './controls';
 
@@ -12,69 +13,81 @@ const down = (value: number) => Math.floor(value / STEP + 1e-6) * STEP;
 /** Tenths as they are written: a third of a tenth more would show in the box. */
 const tidy = (value: number) => Number(value.toFixed(1));
 
-export interface Footage {
-  /** The clip that is open, if one is. */
-  readonly clip: Clip | undefined;
-  /** Where in it to begin, and how much to use, in seconds. */
-  readonly start: number;
-  readonly length: number;
-  /** How many frames its video has. */
-  readonly frames: number;
-  /** Another clip is open, or none. The last is let go of. */
-  open(clip: Clip | undefined): void;
+/** A clip in the video, and the part of it that is used, in seconds. */
+export interface Take {
+  readonly clip: Clip;
+  /** What was asked for, once it has been. A length is had again where Start is moved back. */
+  start?: number | undefined;
+  length?: number | undefined;
+  /** How much is left at each end for the tiles to come and go by, where nothing was asked for. */
+  back: number;
+  /** What its tiles are laid from, once that is known. */
+  read?: { readonly start: number; readonly size: Size } | undefined;
 }
 
-export function createFootage(group: HTMLElement, changed: (what: 'start' | 'length') => void): Footage {
-  const find = (id: string) => group.querySelector<HTMLElement>(`#${id}`)!;
-  let clip: Clip | undefined;
-  let start = 0;
-  /** How much was asked for, which is had again where Start is moved back. */
-  let asked = LONGEST;
+interface Limits {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+}
 
-  const room = () => (clip?.lasts ?? SHORTEST) - start;
-  const starts = () => ({ min: 0, max: tidy(Math.max(0, down((clip?.lasts ?? 0) - SHORTEST))), step: STEP });
-  const lengths = () => {
-    const max = tidy(Math.min(LONGEST, Math.max(STEP, down(room()))));
-    return { min: Math.min(SHORTEST, max), max, step: STEP };
-  };
-  const held = (value: number, { min, max }: { min: number; max: number }) =>
-    tidy(Math.min(max, Math.max(min, value || 0)));
-  const length = () => held(asked, lengths());
+const held = (value: number, { min, max }: Limits) => tidy(Math.min(max, Math.max(min, value || 0)));
+
+const startLimits = ({ clip }: Take): Limits => ({
+  min: 0,
+  max: tidy(Math.max(0, down(clip.lasts - SHORTEST))),
+  step: STEP,
+});
+/** Where in the clip it begins. */
+export const startOf = (take: Take): number => held(take.start ?? take.back, startLimits(take));
+
+export const lengthLimits = (take: Take): Limits => {
+  const max = tidy(Math.min(LONGEST, Math.max(STEP, down(take.clip.lasts - startOf(take)))));
+  return { min: Math.min(SHORTEST, max), max, step: STEP };
+};
+/** How much of it is used. */
+export const lengthOf = (take: Take): number =>
+  held(take.length ?? take.clip.lasts - startOf(take) - take.back, lengthLimits(take));
+
+/** How much of a clip to leave at each end where its tiles take so long to come. A short one keeps half to be seen whole. */
+export const backFor = ({ lasts }: Clip, crossing: number): number => tidy(down(Math.min(crossing, lasts / 4)));
+
+/** How many frames a video of it by itself has. */
+export const framesOf = (take: Take): number => Math.max(1, Math.round(lengthOf(take) * RATE));
+
+export interface Footage {
+  /** The rows are for this clip, or there is none for them. */
+  show(take: Take | undefined): void;
+}
+
+/** `change` is given what is to be done, as the way round may be longer for it. */
+export function createFootage(
+  place: HTMLElement,
+  changed: (what: 'start' | 'length', change: () => void) => void,
+): Footage {
+  const find = (id: string) => place.querySelector<HTMLElement>(`#${id}`)!;
+  let take: Take | undefined;
 
   const show = () => {
-    showStart(start, starts());
-    showLength(length(), lengths());
+    place.hidden = !take;
+    if (!take) return;
+    showStart(startOf(take), startLimits(take));
+    showLength(lengthOf(take), lengthLimits(take));
   };
-  const showStart = numberControl(find('start-place'), 'start', (value) => {
-    start = held(Number(value), starts());
-    show();
-    changed('start');
-  });
-  const showLength = numberControl(find('length-place'), 'length', (value) => {
-    asked = held(Number(value), lengths());
-    show();
-    changed('length');
-  });
+  const row = (what: 'start' | 'length', limits: (take: Take) => Limits) =>
+    numberControl(find(`${what}-place`), what, (value) => {
+      const one = take;
+      if (!one) return;
+      changed(what, () => (one[what] = held(Number(value), limits(one))));
+      show();
+    });
+  const showStart = row('start', startLimits);
+  const showLength = row('length', lengthLimits);
 
   return {
-    get clip() {
-      return clip;
-    },
-    get start() {
-      return start;
-    },
-    get length() {
-      return length();
-    },
-    get frames() {
-      return Math.max(1, Math.round(length() * RATE));
-    },
-    open(next) {
-      clip?.close();
-      clip = next;
-      [start, asked] = [0, LONGEST];
-      group.classList.toggle('plays-clip', next !== undefined);
-      if (next) show();
+    show(next) {
+      take = next;
+      show();
     },
   };
 }

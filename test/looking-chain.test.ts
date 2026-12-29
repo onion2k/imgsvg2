@@ -4,10 +4,10 @@ import { sampler, smoothSampler, type Fine, type Pixels } from '../src/core/imag
 import { WHOLE, type Window } from '../src/core/looking';
 import { layMosaic, reachOf, type DrawnTile } from '../src/core/mosaic';
 import { MOVEMENTS, orderOf, stays, usual, type MovementId, type Path } from '../src/core/movement';
-import { croppedLike, middleLike } from '../src/core/rebuild';
+import { croppedLike, laySecond, middleLike } from '../src/core/rebuild';
 import { settle, type Settings } from '../src/core/settings';
 import { stampMarkup, type Stamp } from '../src/core/stamp';
-import { chainOf, finishLink, linkOf, type Seen } from '../src/draw/chain';
+import { chainOf, finishLink, linkOf, type Frame, type Seen } from '../src/draw/chain';
 import { bright, partClear, ring } from './pictures';
 
 const image = bright();
@@ -247,5 +247,113 @@ describe('turning over to another framing', () => {
     expect(Math.min(kept.length, gone.length)).toBeGreaterThan(5);
     const mean = (tiles: DrawnTile[]) => tiles.reduce((sum, tile) => sum + light(tile), 0) / tiles.length;
     expect(mean(gone)).toBeLessThan(mean(kept));
+  });
+});
+
+/** The first and the second are clips, and the third is a picture. */
+describe('clips on the way from one to another', () => {
+  const FRAMES = [bright(), ring(120, 90), partClear(bright(), 0.5), partClear(ring(120, 90), 0.2)];
+  let count = 0;
+  const frame = (of: Pixels | undefined): Frame => ({ sample: of && sampler(of), count: ++count, width: 120 });
+  const seen = (moment: number, frames: readonly (Pixels | undefined)[]): Seen[] =>
+    seenAt(moment, 3, [WHOLE, WHOLE, WHOLE]).map((one) =>
+      one.picture < 2 ? { ...one, frame: frame(frames[one.picture]) } : one,
+    );
+
+  it('are each of their own frame, where they stand', () => {
+    const settings = settle({ shape: 'square', across: 16, scaling: 'soft', variance: 0 });
+    const { looks } = chained(settings);
+    const places = (tiles: readonly DrawnTile[]) =>
+      plain(tiles, looks.scene.stamps)
+        .map((tile) => JSON.stringify(tile))
+        .sort();
+    const paths = [usual('sweep'), usual('sweep')];
+    for (const of of FRAMES) {
+      const laid = laySecond(of, settings);
+      const wanted = plain(laid.tiles, laid.stamps).map((tile) => JSON.stringify(tile)).sort(); // prettier-ignore
+      expect(places(looks.at(0, seen(0, [of, FRAMES[0]]), paths, 1))).toEqual(wanted);
+      expect(places(looks.at(1, seen(1, [FRAMES[0], of]), paths, 1))).toEqual(wanted);
+    }
+  });
+
+  it('are drawn again for each frame, and not where nothing has changed', () => {
+    const { looks } = chained({});
+    const [one, other] = [seen(0.5, FRAMES), seen(0.5, FRAMES)];
+    expect(looks.wordAt(0.5, one, [])).toBe(looks.wordAt(0.5, [...one], []));
+    expect(looks.wordAt(0.5, one, [])).not.toBe(looks.wordAt(0.5, other, []));
+  });
+
+  describe.each(ALL)('%s', (movement) => {
+    const paths = [usual(movement), { ...usual(movement), spread: 80 }];
+    const build = usual(movement);
+
+    it('have every tile as it would be had it set off as they are now', () => {
+      for (const some of [{ scaling: 'soft' }, { shape: 'hilbert', scaling: 'strong' }, { shape: 'blocks' }] as const)
+        for (const recolour of [1, 0.4]) {
+          const { looks } = chained(some);
+          for (const [moment, later] of [
+            [0.3, 0.5],
+            [1.3, 1.5],
+            [2.3, 2.6],
+          ] as const) {
+            // prettier-ignore
+            looks.at(moment, seen(moment, [FRAMES[0], FRAMES[1]]), paths, recolour);
+            const now = plain(looks.at(later, seen(later, [FRAMES[3], FRAMES[2]]), paths, recolour));
+            const fresh = chained(some).looks.at(later, seen(later, [FRAMES[3], FRAMES[2]]), paths, recolour);
+            expect(now, `${JSON.stringify(some)} ${recolour} ${later}`).toEqual(plain(fresh));
+          }
+        }
+    });
+
+    it('set off and land with no jump', () => {
+      const { looks } = chained({ scaling: 'soft', variance: 0 });
+      const look = (moment: number, building?: Path) =>
+        plain(looks.at(moment, building ? seen(0, [FRAMES[3]]) : seen(moment, [FRAMES[3], FRAMES[1]]), paths, 1, building)) // prettier-ignore
+          .map(({ x, y, r, g, b, a, scale }) => [Math.round(x), Math.round(y), r, g, b, a, scale] as const)
+          .filter(([, , , , , a, scale]) => scale > 0.01 && a > 0.01)
+          .sort((one, other) => one[0] - other[0] || one[1] - other[1]);
+      for (const [stands, near] of [
+        [look(0), look(1e-6)],
+        [look(1), look(1 - 1e-6)],
+        [look(0, build), look(4 - 1e-6, build)],
+      ] as const) {
+        // prettier-ignore
+        expect(stands.length).toBeGreaterThan(30);
+        expect(near.length).toBe(stands.length);
+        near.forEach((tile, i) =>
+          tile.forEach((value, k) => expect(Math.abs(value - stands[i]![k]!)).toBeLessThan(1.01)),
+        );
+      }
+    });
+
+    // By light, when a tile sets off goes by how bright it is just now, which wavers with the edges.
+    it.skipIf(movement === 'light')('turn smoothly along edges that waver about upright', () => {
+      const slanted = (by: number): Pixels => ({
+        ...image,
+        data: Uint8ClampedArray.from(image.data, (value, i) => {
+          const [x, y] = [(i >> 2) % image.width, Math.floor((i >> 2) / image.width)];
+          return i % 4 === 3 ? value : 128 + 100 * Math.sin((x + by * y) / 9);
+        }),
+      });
+      const { looks } = chained({ flow: 'contours' });
+      const wavers = [slanted(0.06), slanted(-0.06)];
+      let last: (readonly [number, number])[] = [];
+      for (let i = 0; i < 20; i++) {
+        const moment = 0.45 + i / 400;
+        const [one, other] = [wavers[i % 2], wavers[(i + 1) % 2]];
+        const now = looks
+          .at(moment, seen(moment, [one, other]), paths, 1)
+          .map(({ x, y, turn = 0 }) => [Math.round(x) * 1e4 + Math.round(y), turn] as const);
+        const were = new Map(last);
+        // By where they are, for those that stay: what is on its way elsewhere is seldom where another was.
+        if (stays(movement) || movement === 'flip')
+          for (const [place, turn] of now) {
+            const was = were.get(place);
+            const by = was === undefined ? 0 : Math.abs(((((turn - was) % 180) + 270) % 180) - 90);
+            expect(by).toBeLessThan(20);
+          }
+        last = now;
+      }
+    });
   });
 });

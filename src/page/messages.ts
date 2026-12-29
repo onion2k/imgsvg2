@@ -16,12 +16,23 @@ export interface Plain {
 /** And the same with more of them, where there are more, for when it moves under its tiles. */
 export interface Picture extends Plain {
   readonly fine?: Plain;
+  /** That it is a frame of a clip, whose others are read as large. */
+  readonly clip?: boolean;
 }
 
 export const buffersOf = ({ data, fine }: Picture): ArrayBuffer[] => [data.buffer, ...(fine ? [fine.data.buffer] : [])];
 
-/** What a video of a clip is to be of: the file itself, for the worker to decode, and how large its frames are read. */
-export type ClipToFilm = Omit<FilmingClip, 'frames'> & { readonly file: Blob; readonly size: Size };
+/** A clip for the worker to decode, and how large its frames are read. */
+export interface ClipFile {
+  readonly file: Blob;
+  readonly size: Size;
+}
+
+/** What a video of a clip is to be of. */
+export type ClipToFilm = Omit<FilmingClip, 'frames'> & ClipFile;
+
+/** What a video of pictures is to be of, with the clips there are among them, the first and so on. */
+export type ToFilm = Filming & { readonly clips?: readonly (ClipFile | undefined)[] };
 
 /** What is asked about the scene as it is, once it is the newest one. */
 export type Question =
@@ -35,7 +46,8 @@ export type Question =
 
 export type Request = { id: number } & (
   | { type: 'show'; settings: Settings; view: Look }
-  | { type: 'look'; view: Look }
+  /** With the frames to show of clips among the pictures, by the number each has, the first being 0. */
+  | { type: 'look'; view: Look; frames?: ReadonlyMap<number, ImageBitmap> }
   | { type: 'frame'; image: ImageBitmap | undefined; view: Look }
   | Question
 );
@@ -51,7 +63,7 @@ export type ToWorker =
    */
   | { type: 'others'; numbers: readonly number[]; fresh: ReadonlyMap<number, Picture>; whole: readonly number[] }
   /** Asked apart from the rest, as it takes seconds, and answered with `filmed` or `unfilmed`. */
-  | ({ type: 'film'; film: number } & Filming)
+  | ({ type: 'film'; film: number } & ToFilm)
   /** The same of a clip. Where the worker cannot decode it, it asks for each frame with a `step`. */
   | ({ type: 'filmClip'; film: number } & ClipToFilm)
   /** The frame that was asked for, or why there is none. */
@@ -77,8 +89,8 @@ export type FromWorker =
   | { type: 'failed'; message: string }
   /** What is said of a video is under its number, as the last of one called off can come once another is begun. */
   | { type: 'filming'; film: number; part: number }
-  /** Asks for what the clip shows at so many seconds, to be answered by its number. */
-  | { type: 'step'; step: number; time: number }
+  /** Asks for what a clip shows at so many seconds, by which picture it is, the first being 0, to be answered by its number. */
+  | { type: 'step'; step: number; picture: number; time: number }
   | ({ type: 'filmed'; film: number } & Film)
   /** Why there is no film: this browser cannot, it was called off, or something went wrong. */
   | { type: 'unfilmed'; film: number; why: 'cannot' | 'cut' | 'failed'; message: string }

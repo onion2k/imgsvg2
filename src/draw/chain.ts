@@ -8,6 +8,7 @@ import { looking, type Looking, type Window } from '../core/looking';
 import { isLight, MOST_GROWN, type DrawnTile, type Scene } from '../core/mosaic';
 import { flipping, joined, moving, pathOf, stays, stepAt, usual, WAYS, type Path } from '../core/movement';
 import { between, laySecond, matcher, rebuilt, type Matcher, type Rebuilt } from '../core/rebuild';
+import { passing } from '../core/passing';
 import type { Settings } from '../core/settings';
 import { staying } from '../core/staying';
 
@@ -47,10 +48,22 @@ export function finishLink(link: Link, ms: number): boolean {
   return link.finished;
 }
 
+/** The frame of a clip that is on show, read as the picture was that its tiles are laid from. */
+export interface Frame {
+  /** Another for each frame. There is none where the clip is as it was laid. */
+  readonly sample: Sampler | undefined;
+  /** Goes up with each frame. */
+  readonly count: number;
+  /** How wide that picture is, in its own pixels. */
+  readonly width: number;
+}
+
 /** How a picture that moves under its tiles is seen just now and, where they are turning over, what is on their backs. */
 export interface Seen {
   readonly picture: number;
   readonly window: Window;
+  /** For a clip, which is always seen whole. */
+  readonly frame?: Frame;
   readonly next?: {
     readonly window: Window;
     readonly part: number;
@@ -159,6 +172,25 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
 
     /** Two of each picture, one for each side of its tiles. */
     const lookers = new Map<string, { of: Scene; recolour: number; by: Looking }>();
+    /** The frames of each clip that is seen, for its tiles to be brought up to. */
+    const frames = new Map<number, Frame>();
+    /** A clip under its tiles, which has the frame that it is given and no window. */
+    const playing = (of: Scene, picture: number, recolour: number, width: number): Looking => {
+      const by = passing(of, settings, width, {
+        steady: true,
+        ...(picture && { recolour, numbers: numbers[picture - 1] }),
+      });
+      let last: Sampler | undefined;
+      by.see(last);
+      return {
+        tiles: by.scene.tiles,
+        stamps: by.scene.stamps,
+        see() {
+          const { sample } = frames.get(picture)!;
+          if (sample !== last) by.see((last = sample));
+        },
+      };
+    };
     const lookerOf = (picture: number, recolour: number, side: 'front' | 'back'): Looking => {
       const of = made(picture, recolour).scene;
       const key = `${picture} ${side}`;
@@ -166,7 +198,10 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       // The first is never recoloured, being where the tiles are from.
       const by = picture ? recolour : 1;
       if (known?.of === of && known.recolour === by) return known.by;
-      const fresh = looking(of, fineOf(picture), settings, by, picture ? numbers[picture - 1] : undefined);
+      const frame = frames.get(picture);
+      const fresh = frame
+        ? playing(of, picture, by, frame.width)
+        : looking(of, fineOf(picture), settings, by, picture ? numbers[picture - 1] : undefined);
       lookers.set(key, { of, recolour: by, by: fresh });
       return fresh;
     };
@@ -202,6 +237,7 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       at(moment, seen, paths, recolour = 0, build) {
         const [one] = seen;
         if (!one) return [];
+        for (const { picture, frame } of seen) if (frame) frames.set(picture, frame);
         const by = new Map(seen.map((sight) => [sight.picture, lookerOf(sight.picture, recolour, 'front')]));
         for (const { picture, window } of seen) by.get(picture)!.see(window);
         const word = wordFor(moment, seen, paths, recolour, build);

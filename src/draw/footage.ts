@@ -3,6 +3,7 @@
  * made as small by the same means, or a video would be of other colours than the preview.
  */
 import type { Pixels } from '../core/image';
+import { frameOn } from '../core/rebuild';
 
 export interface Size {
   readonly width: number;
@@ -12,9 +13,13 @@ export interface Size {
 /** The longer side of a frame as it is read: at the most tiles across, some three pixels a side to each. */
 const LONGEST_SIDE = 640;
 
-/** How large a clip's frames are read. */
-export function readAs({ width, height }: Size): Size {
-  const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height));
+/**
+ * How large a clip's frames are read: all of each, and among pictures as finely as is wanted of the part that is left once
+ * it is cropped to the proportions of the first.
+ */
+export function readAs({ width, height }: Size, like: Size = { width, height }): Size {
+  const { pixel } = frameOn({ width, height }, like.width, like.height, 'crop');
+  const scale = Math.min(1, LONGEST_SIDE / (Math.max(like.width, like.height) * pixel));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -48,4 +53,45 @@ export interface Frames {
   /** What is on show at so many seconds into the clip. */
   at(seconds: number): Promise<Pixels>;
   close(): void;
+}
+
+/** The clips among the pictures of a video, read together. */
+export interface Reels {
+  /** What each of these shows, in their order. A clip that is not among them is out of sight, and is let go of. */
+  at(footage: readonly { readonly picture: number; readonly seconds: number }[]): Promise<readonly Pixels[]>;
+  close(): void;
+}
+
+/**
+ * Reads each clip from where it comes into sight, and again from there where that is before what was read last, as it is
+ * where a loop comes round: its frames are to be had only in order.
+ */
+export function reelsOf(open: (picture: number, seconds: number) => Promise<Frames>): Reels {
+  const all = new Map<number, { frames: Promise<Frames>; last: number }>();
+  const drop = (picture: number) => {
+    const one = all.get(picture);
+    all.delete(picture);
+    // One that would not open has nothing to close.
+    one?.frames.then(
+      (frames) => frames.close(),
+      () => {},
+    );
+  };
+  return {
+    at(footage) {
+      for (const picture of all.keys()) if (!footage.some((one) => one.picture === picture)) drop(picture);
+      return Promise.all(
+        footage.map(async ({ picture, seconds }) => {
+          if (seconds < (all.get(picture)?.last ?? 0)) drop(picture);
+          const one = all.get(picture) ?? { frames: open(picture, seconds), last: seconds };
+          all.set(picture, one);
+          one.last = seconds;
+          return (await one.frames).at(seconds);
+        }),
+      );
+    },
+    close() {
+      for (const picture of all.keys()) drop(picture);
+    },
+  };
 }

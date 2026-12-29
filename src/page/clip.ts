@@ -2,23 +2,45 @@
  * A video file that the user handed over, as the browser's own player reads it. One player is for what is looked at, and
  * another is made to step through it for a video, so that neither has to wait for the other to come back to its place.
  */
-import { readAs, shrunk, type Size } from '../draw/footage';
-import { UnreadablePicture } from './load';
+import { pixelReader, readAs, shrunk, type Size } from '../draw/footage';
+import { smallOf, STRIP, UnreadablePicture } from './load';
+import type { Picture } from './messages';
 
 export interface Clip extends Size {
   readonly file: File;
   /** How long it is, in seconds. */
   readonly lasts: number;
-  /** How large its frames are read. */
+  /** How large its frames are read, unless it is said otherwise. */
   readonly size: Size;
   /** What it shows at so many seconds, to be looked at. */
-  still(seconds: number): Promise<ImageBitmap>;
+  still(seconds: number, size?: Size): Promise<ImageBitmap>;
   /** The same, for a video, which goes through them in order. */
-  step(seconds: number): Promise<ImageBitmap>;
+  step(seconds: number, size?: Size): Promise<ImageBitmap>;
   /** Plays a part of it over and over until it is told to stop, giving each frame as it comes. */
   play(from: number, to: number, shown: (image: ImageBitmap) => void): () => void;
+  /** Has it go by a clock that is kept elsewhere, giving each frame as it comes, until it is told to end. */
+  follow(size: Size, shown: (image: ImageBitmap) => void): Follower;
   /** Lets go of the file. */
   close(): void;
+}
+
+export interface Follower {
+  /** It is to be at so many seconds just now, and to go on from there or be held. Said again and again as time goes by. */
+  at(seconds: number, goes: boolean): void;
+  end(): void;
+}
+
+const pixels = pixelReader();
+/** What a clip shows at so many seconds as a picture, for its tiles to be laid from, and a small copy of it. */
+export async function readStill(
+  clip: Clip,
+  seconds: number,
+  size = clip.size,
+): Promise<{ readonly pixels: Picture; readonly small: Blob | undefined }> {
+  const image = await clip.still(seconds, size);
+  // Drawn at once, before the image is let go of.
+  const small = smallOf(image, image, STRIP);
+  return { pixels: { ...pixels(image), clip: true }, small: await small };
 }
 
 /** A few files are given no type, going by which system they are on. */
@@ -27,6 +49,11 @@ export const isClip = ({ type, name }: File): boolean =>
 
 /** How long the player is waited for before it is taken that nothing will come of it, in milliseconds. */
 const PATIENCE = 20_000;
+/** How far a player may be from the clock before it is sent back into step, and how far a held one, in seconds. */
+const ADRIFT = 0.08;
+const HELD = 0.005;
+/** A player takes a while to come to a place, and is sent as far on as that, or it would always come too late. */
+const MOST_LEAD = 1;
 /** Farther than any clip goes. Sent there, a player finds the end of one that does not say how long it is. */
 const FAR = 1e9;
 
@@ -43,16 +70,19 @@ function heard(player: HTMLVideoElement, event: string, wrong: () => Error): Pro
       PATIENCE,
     );
     player.addEventListener(event, end(resolve), { signal: over.signal });
-    player.addEventListener(
-      'error',
-      end(() => reject(wrong())),
-      { signal: over.signal },
-    );
+    // The second is of one that has been let go of, which will never come to anything.
+    for (const type of ['error', 'emptied'])
+      player.addEventListener(
+        type,
+        end(() => reject(wrong())),
+        { signal: over.signal },
+      );
   });
 }
 
 export async function openClip(file: File): Promise<Clip> {
   const url = URL.createObjectURL(file);
+  let closed = false;
   const wrong = () => new UnreadablePicture(`${file.name} is not a video this browser can play.`);
   const open = async () => {
     const player = document.createElement('video');
@@ -71,6 +101,7 @@ export async function openClip(file: File): Promise<Clip> {
     player.load();
   };
   const goTo = async (player: HTMLVideoElement, seconds: number) => {
+    if (closed) throw wrong();
     const there = heard(player, 'seeked', wrong);
     player.currentTime = seconds;
     await there;
@@ -96,7 +127,6 @@ export async function openClip(file: File): Promise<Clip> {
   let looking: Promise<unknown> = Promise.resolve();
   let stepper: Promise<HTMLVideoElement> | undefined;
   let stepping: Promise<unknown> = Promise.resolve();
-  let closed = false;
   let stop = () => {};
   const clip: Clip = {
     file,
@@ -104,20 +134,20 @@ export async function openClip(file: File): Promise<Clip> {
     height,
     lasts,
     size,
-    still(seconds) {
+    still(seconds, as = size) {
       const next = looking.then(async () => {
         await goTo(player, seconds);
-        return shrunk(player, size);
+        return shrunk(player, as);
       });
       looking = next.catch(() => {});
       return next;
     },
-    step(seconds) {
+    step(seconds, as = size) {
       // In turn as well: the last of a video that was called off may still be on its way.
       const next = stepping.then(async () => {
         const by = await (stepper ??= open());
         await goTo(by, seconds);
-        return shrunk(by, size);
+        return shrunk(by, as);
       });
       stepping = next.catch(() => {});
       return next;
@@ -167,6 +197,66 @@ export async function openClip(file: File): Promise<Clip> {
         if (on) again();
       });
       return stop;
+    },
+    follow(as, shown) {
+      stop();
+      let on = true;
+      let asked = 0;
+      let reading = false;
+      let ready = false;
+      let sent = 0;
+      let lead = 0;
+      const next = () => {
+        if (!on) return;
+        asked = player.requestVideoFrameCallback(next);
+        if (reading) return;
+        reading = true;
+        shrunk(player, as)
+          .then(
+            (image) => (on ? shown(image) : image.close()),
+            () => {},
+          )
+          .finally(() => (reading = false));
+      };
+      const send = (to: number) => {
+        sent = performance.now();
+        player.currentTime = Math.min(lasts, Math.max(0, to));
+      };
+      const come = () => {
+        if (sent) lead = Math.min(MOST_LEAD, (performance.now() - sent) / 1000);
+      };
+      // The clock stands still while the page is hidden, and is not heard of.
+      const seen = () => {
+        if (document.hidden) player.pause();
+      };
+      const end = () => {
+        on = false;
+        player.pause();
+        player.cancelVideoFrameCallback(asked);
+        player.removeEventListener('seeked', come);
+        document.removeEventListener('visibilitychange', seen);
+        if (stop === end) stop = () => {};
+      };
+      stop = end;
+      player.addEventListener('seeked', come);
+      document.addEventListener('visibilitychange', seen);
+      asked = player.requestVideoFrameCallback(next);
+      void looking.then(() => (ready = true));
+      return {
+        at(seconds, goes) {
+          if (!on || !ready || player.seeking) return;
+          const off = Math.abs(player.currentTime - seconds);
+          if (!goes) {
+            if (!player.paused) player.pause();
+            if (off > HELD) send(seconds);
+            return;
+          }
+          if (off > ADRIFT) send(seconds + lead);
+          // One that has come to its end would begin again.
+          else if (player.paused && !player.ended) player.play().catch(() => {});
+        },
+        end,
+      };
     },
     close() {
       if (closed) return;

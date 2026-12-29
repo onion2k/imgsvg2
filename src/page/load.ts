@@ -1,4 +1,5 @@
 /** Turns a file the user handed over into pixels, or says in plain words why it could not. */
+import type { Size } from '../draw/footage';
 import type { Picture as Pixels, Plain } from './messages';
 
 /** Finer than any tile needs: at the most tiles across, each still has five pixels a side to average. */
@@ -33,7 +34,12 @@ export async function loadPicture(file: File): Promise<Picture> {
     const drawn = file.type === 'image/svg+xml';
     const finer = drawn ? FINEST_SIDE / longest : Math.min(1, FINEST_SIDE / longest);
     const pixels = { ...read(image, scale), ...(finer > scale ? { fine: read(image, finer) } : {}) };
-    return { pixels, width: image.naturalWidth, height: image.naturalHeight, small: await smallOf(image, STRIP) };
+    return {
+      pixels,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      small: await smallOf(image, sizeOf(image), STRIP),
+    };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -54,13 +60,16 @@ function read(image: HTMLImageElement, scale: number): Plain {
 /** The longer side of a small picture to know one by: enough for the finest screens. */
 const THUMB = 132;
 /** The same for the strip, where a picture that stands for long is drawn far wider. */
-const STRIP = 480;
+export const STRIP = 480;
 
-function smallOf(image: HTMLImageElement, longest: number): Promise<Blob | undefined> {
-  const scale = Math.min(1, longest / Math.max(image.naturalWidth, image.naturalHeight));
+const sizeOf = ({ naturalWidth: width, naturalHeight: height }: HTMLImageElement): Size => ({ width, height });
+
+/** It is drawn before this gives anything back, so what it is drawn from can be let go of at once. */
+export function smallOf(image: CanvasImageSource, { width, height }: Size, longest: number): Promise<Blob | undefined> {
+  const scale = Math.min(1, longest / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob ?? undefined)));
 }
@@ -72,7 +81,7 @@ export async function thumbOf(file: File): Promise<Blob | undefined> {
     const image = new Image();
     image.src = url;
     await image.decode();
-    return await smallOf(image, THUMB);
+    return await smallOf(image, sizeOf(image), THUMB);
   } catch {
     return undefined;
   } finally {

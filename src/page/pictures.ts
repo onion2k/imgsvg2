@@ -1,10 +1,11 @@
 /**
- * The pictures of the video: the one that is open, and those made from its tiles, in the order they are gone through.
+ * The pictures of the video, clips among them: the one that is open, and those made from its tiles, in the order they are gone through.
  * Each has a piece in the strip under the canvas, which `strip.ts` puts in its place, and a button that keeps it, in the
  * panel. It says which is on show, and hears of new ones, of their order and of those taken away.
  */
 import type { Path } from '../core/movement';
 import { isClip } from './clip';
+import type { Take } from './footage';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
 import type { Choices } from './shelf';
@@ -33,6 +34,8 @@ export interface Added extends Writable<Choices>, Times {
   readonly file: File;
   /** How the tiles come to it. */
   path: Path;
+  /** What of it is used, where it is a clip. That is how long it stands, whatever pause there is. */
+  readonly take?: Take | undefined;
 }
 
 export interface Pictures {
@@ -44,8 +47,13 @@ export interface Pictures {
   show(picture: number): void;
   /** Has the one of this number be in another place, the first being 0, which it cannot be. */
   move(number: number, to: number): void;
-  /** There is a first picture, read from this file, small enough to show, for which there is this chosen at any time. */
-  first(file: File, small: Blob | undefined, choices: () => Choices): void;
+  /**
+   * There is a first picture, read from this file, small enough to show, for which there is this chosen at any time. A
+   * clip has nothing chosen, as it cannot be kept.
+   */
+  first(file: File, small: Blob | undefined, choices: (() => Choices) | undefined): void;
+  /** The small copy of this one is another, the first being 0. */
+  draw(number: number, small: Blob | undefined): void;
   /** Reads another, to go last, with this chosen for it. */
   add(file: File, choices: Choices): void;
 }
@@ -57,8 +65,8 @@ interface Shown {
   /** Its number and its name, which are not both to be seen. */
   name(at: number, name: string): void;
   draw(small: Blob | undefined): void;
-  /** The button that keeps it, which takes the place of the one there was. */
-  keep(button: HTMLButtonElement): void;
+  /** The button that keeps it, which takes the place of the one there was. A clip has none, and is marked as one. */
+  keep(button: HTMLButtonElement | undefined): void;
   readonly keeper: HTMLButtonElement | undefined;
   gone(): void;
 }
@@ -86,6 +94,7 @@ export function createPictures(
   },
   {
     changed,
+    clip,
     chosen,
     say,
     path,
@@ -94,6 +103,8 @@ export function createPictures(
   }: {
     /** There are others than there were, or in another order. The pixels are those of the new ones. */
     readonly changed: (fresh: ReadonlyMap<number, Picture>) => void;
+    /** Opens a clip that is to go among them. */
+    readonly clip: (file: File) => Promise<{ take: Take; pixels: Picture; small: Blob | undefined }>;
     /** Another is to be on show. */
     readonly chosen: () => void;
     readonly say: (words: string) => void;
@@ -137,9 +148,10 @@ export function createPictures(
         else image.removeAttribute('src');
       },
       keep(made) {
-        if (button) button.replaceWith(made);
-        else keepers.append(made);
+        button?.remove();
+        if (made) keepers.append(made);
         button = made;
+        piece.classList.toggle('clip', !made);
       },
       get keeper() {
         return button;
@@ -216,7 +228,8 @@ export function createPictures(
   earlier.addEventListener('click', () => move(-1));
   later.addEventListener('click', () => move(1));
   remove.addEventListener('click', () => {
-    rows.splice(shown - 1, 1)[0]!.gone();
+    const row = rows.splice(shown - 1, 1)[0]!;
+    row.gone();
     count();
     // The one that takes its place, or the one before.
     show(shown);
@@ -224,9 +237,16 @@ export function createPictures(
     if (!rows.length) file.focus();
     say('');
     changed(new Map());
+    // Only now, as it may have been playing.
+    row.picture.take?.clip.close();
   });
 
-  const add = (from: File, small: Blob | undefined, { proportions, sharp, pause }: Choices): Added => {
+  const add = (
+    from: File,
+    small: Blob | undefined,
+    { proportions, sharp, pause }: Choices,
+    take: Take | undefined,
+  ): Added => {
     const { name } = from;
     const picture: Added = {
       number: ++numbers,
@@ -236,31 +256,34 @@ export function createPictures(
       proportions,
       sharp,
       pause,
+      take,
     };
     const row: Row = Object.assign(shownAs(), { picture });
     rows.push(row);
     row.draw(small);
-    row.keep(keeper(from, () => picture));
+    row.keep(take ? undefined : keeper(from, () => picture));
     choose(row);
     return picture;
   };
 
   const readAll = async (files: readonly File[], choices: Choices) => {
-    const [read, wrong] = [[] as { from: File; pixels: Picture; small: Blob | undefined }[], [] as string[]];
+    const [read, wrong] = [
+      [] as { from: File; pixels: Picture; small: Blob | undefined; take?: Take }[],
+      [] as string[],
+    ];
     let left = 0;
-    say(files.length > 1 ? `Reading ${files.length} pictures…` : `Reading ${files[0]!.name}…`);
+    say(files.length > 1 ? `Reading ${files.length} files…` : `Reading ${files[0]!.name}…`);
     for (const one of files) {
       if (rows.length + read.length >= MOST - 1) {
         left++;
         continue;
       }
-      if (isClip(one)) {
-        wrong.push(`${one.name} is a video, which cannot go among pictures. Open it by itself.`);
-        continue;
-      }
       try {
-        const { pixels, small } = await loadPicture(one);
-        read.push({ from: one, pixels, small });
+        if (isClip(one)) read.push({ from: one, ...(await clip(one)) });
+        else {
+          const { pixels, small } = await loadPicture(one);
+          read.push({ from: one, pixels, small });
+        }
       } catch (error) {
         const known = error instanceof UnreadablePicture;
         wrong.push(known ? error.message : `Something went wrong reading ${one.name}.`);
@@ -273,7 +296,9 @@ export function createPictures(
     if (!read.length) return;
     // All at once, with their pixels: the list can be changed while they are read, and must never hold one without.
     const first = rows.length + 1;
-    const fresh = new Map(read.map(({ from, pixels, small }) => [add(from, small, choices).number, pixels]));
+    const fresh = new Map(
+      read.map(({ from, pixels, small, take }) => [add(from, small, choices, take).number, pixels]),
+    );
     count();
     show(first);
     changed(fresh);
@@ -315,10 +340,13 @@ export function createPictures(
       openedName = from.name;
       opened.name(1, from.name);
       opened.draw(small);
-      opened.keep(keeper(from, choices));
+      opened.keep(choices && keeper(from, choices));
       ready = true;
       count();
       settle();
+    },
+    draw(number, small) {
+      (number ? rows.find(({ picture }) => picture.number === number) : opened)?.draw(small);
     },
     add: (from, choices) => readNext([from], choices),
   };

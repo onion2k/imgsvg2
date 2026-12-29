@@ -96,10 +96,20 @@ is in the link, and a downloaded SVG stands still.
 A video can be opened in place of a picture. Every setting works on its first frame, and the tiles then stay in their places while
 their colours follow it, with their sizes too if Scaling is on, and their turns if Flow is Contours. Start and Length say which part is
 used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second with no sound, and
-Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour. It cannot go among pictures.
+Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour.
 
 It opens whatever the browser plays. An MP4 or a MOV in H.264 or HEVC is saved quickly, a 10 second one in a few seconds. Anything
 else, WebM included, is gone through a frame at a time, which can take minutes. No video leaves the browser.
+
+## Clips among pictures
+
+Clips and pictures can go in one video, up to six in all, in any order and with either first. The tiles of one become the next while
+its footage still plays. A clip that is added begins a little way in and leaves off a little before its end, by as much as a crossing
+takes or a quarter of the clip, so that there is footage for its tiles to leave and arrive by. Start and Length change that, as does
+dragging the clip's edge in the strip. Where there is no more footage, its first or last frame is held.
+
+Tiles are matched by the frame at Start, and follow the clip from there. A clip is seen whole, so the camera that moves the picture is
+not for it, but the one that goes closer on the tiles is. It cannot be Sharp, or kept on the shelf. A video with a clip in it can be saved up to two minutes long.
 
 ## Several pictures
 

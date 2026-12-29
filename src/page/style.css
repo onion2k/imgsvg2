@@ -307,8 +307,8 @@ input[type='range']:disabled {
 
 /* Video */
 
-/* What is only for pictures, or only for a clip, whichever is open. */
-#rebuild:not(.plays-clip) [data-for='clip'],
+/* What is only for pictures, where a clip is all there is, and what is said only where there is a clip. */
+#rebuild:not(.has-clip) [data-for='clip'],
 #rebuild.plays-clip [data-for='pictures'] {
   display: none;
 }
@@ -764,6 +764,21 @@ input[type='range']::-moz-range-thumb {
   flex: none;
   height: 48px;
   border-block: 1px solid var(--line);
+}
+
+/* A clip has the holes of a film along its edges. */
+.picture.clip::before,
+.picture.clip::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, #ffffff 0 4px, #000000 4px 9px) 0 2px / 100% 2px no-repeat #000000;
+  pointer-events: none;
+}
+
+.picture.clip::after {
+  top: 42px;
 }
 
 /* Behind one that is clear in part, or that there is no small copy of. */

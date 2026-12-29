@@ -208,16 +208,17 @@
         <fieldset id="rebuild" data-in="rebuild">
           <legend>Video</legend>
           <p id="rebuild-about" data-for="pictures">
-            Makes a video of the tiles of one picture, or of them going on to make others that you add.
+            Makes a video of the tiles of one picture, or of them going on to make other pictures and clips that you
+            add.
           </p>
-          <div class="buttons" data-for="pictures">
+          <div class="buttons">
             <label class="button">
               <svg class="icon"><use href="#icon-open" /></svg>
-              <span>Add pictures</span>
-              <input id="more" type="file" accept="image/*" multiple disabled />
+              <span>Add pictures or clips</span>
+              <input id="more" type="file" accept="image/*,video/*" multiple disabled />
             </label>
           </div>
-          <p id="full-hint" data-for="pictures" class="hint" hidden>There can be six pictures at most.</p>
+          <p id="full-hint" data-for="pictures" class="hint" hidden>There can be six pictures and clips at most.</p>
           <div id="kept" data-for="pictures" role="group" aria-labelledby="kept-name" hidden>
             <p id="kept-name" class="part">Kept pictures</p>
             <div id="kept-list"></div>
@@ -236,13 +237,18 @@
               Nothing moves yet: choose a build, a camera, Sharp, or what tiles do while still.
             </p>
             <p id="film-length" class="hint"></p>
+            <p id="long-hint" class="hint" hidden>
+              A video with a clip in it can be two minutes long at most to be saved. It still plays.
+            </p>
             <p class="hint" data-for="clip">It has no sound.</p>
             <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
             <p id="squares-hint" class="hint" data-for="clip" hidden>
               Blocks are laid out by the frame at Start, and only change colour as the clip plays.
             </p>
-            <div id="start-place" data-for="clip" data-unit="s">Start</div>
-            <div id="length-place" data-for="clip" data-unit="s">Length</div>
+            <div id="footage" hidden>
+              <div id="start-place" data-unit="s">Start</div>
+              <div id="length-place" data-unit="s">Length</div>
+            </div>
             <div class="row" data-for="pictures">
               <span class="name" aria-hidden="true">Ending</span>
               <div class="choice" role="radiogroup" aria-label="Ending">
@@ -275,7 +281,7 @@
                 </div>
               </div>
               <p id="whole-hint" class="hint" hidden>The space round it is the average colour of its edge.</p>
-              <div class="row">
+              <div id="sharp-row" class="row">
                 <span class="name" aria-hidden="true">Sharp</span>
                 <div class="choice" role="radiogroup" aria-label="Sharp" aria-describedby="sharp-hint">
                   <label><input type="radio" name="sharp" value="off" checked />Off</label>
@@ -334,6 +340,9 @@
               </div>
               <p id="blocks-hint" class="hint" hidden>
                 Blocks are laid out by the picture, so it cannot move under them.
+              </p>
+              <p id="clip-hint" class="hint" hidden>
+                A clip is seen whole, so only the camera that goes closer on the tiles moves over it.
               </p>
               <p id="colours-hint" class="hint" hidden>
                 At 0% Recolour this picture has none of its own colours to show as it moves.

@@ -153,7 +153,7 @@ test('a clip is opened as its first frame, with a panel of its own', async ({ pa
   await expect(page.locator('#picture-size')).toHaveText('160 × 96 px');
   expect(await numbered(page)).toBe(0);
   await expect(page.locator('#film-length')).toHaveText('The video is 3 seconds long, 1080 × 648.');
-  for (const id of ['more', 'motion', 'filming', 'rebuild-about']) await expect(page.locator(`#${id}`)).toBeHidden();
+  for (const id of ['motion', 'filming', 'rebuild-about']) await expect(page.locator(`#${id}`)).toBeHidden();
   await expect(group(page).getByText('Ending')).toBeHidden();
   await expect(group(page).getByText('It has no sound.')).toBeVisible();
   for (const name of ['Play', 'Save video']) {
@@ -400,7 +400,7 @@ test('what cannot be played is refused, and the last mosaic stays', async ({ pag
   expect(await numbered(page)).toBe(30);
 });
 
-test('pictures wait while a clip is open, and come back', async ({ page, draw }) => {
+test('added pictures stay as a clip is opened first, and as another picture is', async ({ page, draw }) => {
   const svg = (name: string, fill: string) => ({
     name,
     mimeType: 'image/svg+xml',
@@ -410,13 +410,12 @@ test('pictures wait while a clip is open, and come back', async ({ page, draw })
   await page.locator('#file').setInputFiles(svg('red.svg', '#f00'));
   await drawn(page);
   const row = page.locator('#pictures').getByRole('radio', { name: '2 blue.svg' });
-  await page.locator('#more').setInputFiles([svg('blue.svg', '#00f'), clipFile('thirty.mp4')]);
+  await page.locator('#more').setInputFiles(svg('blue.svg', '#00f'));
   await expect(row).toBeChecked();
-  await expect(word(page)).toHaveText('thirty.mp4 is a video, which cannot go among pictures. Open it by itself.');
   await page.locator('#file').setInputFiles(clip('thirty.mp4'));
   await expect(page.locator('#picture-name')).toHaveText('thirty.mp4');
   await drawn(page);
-  await expect(row).toBeHidden();
+  await expect(row).toBeChecked();
   await button(page, 'Play').click();
   await expect(button(page, 'Stop')).toBeVisible();
   await page.locator('#file').setInputFiles(svg('green.svg', '#0f0'));
@@ -428,9 +427,6 @@ test('pictures wait while a clip is open, and come back', async ({ page, draw })
   await expect(page.locator('#motion')).toBeVisible();
   expect(await page.evaluate(() => window.imgsvg.svg())).toContain('#0000ff');
 });
-function clipFile(name: string) {
-  return { name, mimeType: 'video/mp4', buffer: readFileSync(clip(name)) };
-}
 
 test('a clip stays in its tiles beside a picture that is kept and sharp, which is as it was after it', async ({
   page,
@@ -452,6 +448,10 @@ test('a clip stays in its tiles beside a picture that is kept and sharp, which i
   await page.locator('#file').setInputFiles(clip('thirty.mp4'));
   await expect(page.locator('#picture-name')).toHaveText('thirty.mp4');
   await drawn(page);
+  // By itself, once what was added has gone.
+  await page.locator('#pictures').getByRole('radio', { name: '2 touch-icon.png' }).check();
+  await page.getByRole('button', { name: 'Remove touch-icon.png' }).click();
+  await drawn(page);
   for (const id of ['kept', 'kept-word', 'this-picture', 'full-hint', 'pictures'])
     await expect(page.locator(`#${id}`)).toBeHidden();
   await set(page, 'Length', '0.5');
@@ -467,7 +467,6 @@ test('a clip stays in its tiles beside a picture that is kept and sharp, which i
   await expect(page.locator('#kept-list .name')).toHaveText(['share.png']);
   await button(page, 'Open share.png first').click();
   await expect(page.locator('#picture-name')).toHaveText('share.png');
-  await page.locator('#pictures').getByRole('radio', { name: '1 share.png', exact: true }).check();
   await expect(sharp('On')).toBeChecked();
   await expect(button(page, 'Keep share.png')).toHaveAttribute('aria-pressed', 'true');
 });

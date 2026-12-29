@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { greyPicture } from '../src/core/image';
 import { makeMosaic, type Scene } from '../src/core/mosaic';
 import { DEFAULTS, settle } from '../src/core/settings';
-import { createEngine } from '../src/draw/engine';
+import { createEngine, type Look } from '../src/draw/engine';
 import type { Renderer, Surface, View } from '../src/draw/renderer';
 
 const ink = {
@@ -164,5 +164,81 @@ describe('a clip', () => {
     expect([...colours()]).toEqual(picture);
     engine.frame(flat(10, 40), view);
     expect([...colours()]).toEqual(picture);
+  });
+});
+
+describe('clips among pictures', () => {
+  const flat = (level: number, width = 48, height = 32) => ({
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4).map((_, i) => (i % 4 === 3 ? 255 : level)),
+  });
+  const setUp = () => {
+    let tiles: Scene['tiles'] = [];
+    const renderer: Renderer = {
+      show: (scene) => (tiles = scene.tiles),
+      move: (next) => (tiles = next),
+      look() {},
+      dispose() {},
+    };
+    const engine = createEngine(surface(null).surface, 'canvas', { make: () => renderer });
+    engine.picture({ ...flat(10), clip: true });
+    // The second has other proportions, and the third is a picture.
+    engine.others([{ ...flat(20, 40, 40), clip: true }, flat(30)]);
+    engine.show(settle({ ...settings, variance: 0 }), { ...view, recolour: 1 });
+    engine.finish(Infinity);
+    const at = (moment: number): Look => {
+      const pictures = [...new Set([Math.floor(moment), Math.ceil(moment)])];
+      const aim = { how: 'still', close: 1, spot: { x: 0.5, y: 0.5 }, part: 0 } as const;
+      return {
+        ...view,
+        recolour: 1,
+        moment,
+        stage: {
+          sights: pictures.map((picture) => ({ picture, aim })),
+          footage: pictures.filter((picture) => picture < 2).map((picture) => ({ picture, seconds: 0 })),
+        },
+      };
+    };
+    const levels = () => [...new Set(tiles.map(({ r }) => r))].sort((a, b) => a - b);
+    return { engine, at, levels };
+  };
+
+  it('each show the frame that is theirs, and what they were laid from until there is one', () => {
+    const { engine, at, levels } = setUp();
+    engine.look(at(0));
+    expect(levels()).toEqual([10]);
+    engine.look(at(0), new Map([[0, flat(100)], [1, flat(200, 40, 40)]])); // prettier-ignore
+    expect(levels()).toEqual([100]);
+    engine.look(at(1));
+    expect(levels()).toEqual([200]);
+    engine.look(at(1), new Map([[1, flat(210, 40, 40)]]));
+    expect(levels()).toEqual([210]);
+    engine.look(at(2));
+    expect(levels()).toEqual([30]);
+  });
+
+  it('are as they were laid once no footage is asked for, or anything is shown anew', () => {
+    const { engine, at, levels } = setUp();
+    engine.look(at(1), new Map([[1, flat(200, 40, 40)]]));
+    engine.look({ ...view, recolour: 1, moment: 1 });
+    expect(levels()).toEqual([20]);
+    engine.look(at(1));
+    expect(levels()).toEqual([20]);
+  });
+
+  it('take no frame of another size, or of what is not a clip', () => {
+    const { engine, at, levels } = setUp();
+    engine.look(at(1), new Map([[1, flat(200)]]));
+    expect(levels()).toEqual([20]);
+    engine.look(at(2), new Map([[2, flat(200)], [7, flat(200)]])); // prettier-ignore
+    expect(levels()).toEqual([30]);
+  });
+
+  it('leave the files those of what they were laid from', () => {
+    const { engine, at } = setUp();
+    const before = [0, 1, 2].map((picture) => engine.svg(picture, 1).svg);
+    engine.look(at(0.5), new Map([[0, flat(100)], [1, flat(200, 40, 40)]])); // prettier-ignore
+    expect([0, 1, 2].map((picture) => engine.svg(picture, 1).svg)).toEqual(before);
   });
 });

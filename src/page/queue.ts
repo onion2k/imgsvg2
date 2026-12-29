@@ -16,6 +16,8 @@ export interface Queue {
   look(): void;
   /** A frame of a clip to show, which is let go of if a newer one comes before it is sent, or none, for the picture itself. */
   frame(image: ImageBitmap | undefined): void;
+  /** The same of a clip among the pictures, by its number. It goes with the view, and one can wait of each. */
+  footage(number: number, image: ImageBitmap): void;
   /** Asked once every scene wanted has been drawn, so that the answer is about the newest one. */
   ask<T extends Question['type']>(question: Extract<Question, { type: T }>): Promise<Answer<T>>;
   /** Resolves once nothing is wanted and nothing is awaited, but for more frames of a clip that goes on. */
@@ -45,6 +47,7 @@ export function createQueue({
   let frame: { image: ImageBitmap | undefined } | undefined;
   /** Whether the last thing sent was one. A clip that plays has another by then, and nothing else would have its turn. */
   let framed = false;
+  let footage = new Map<number, ImageBitmap>();
   const questions: (Waiting & { question: Question })[] = [];
   const idlers: Waiting[] = [];
   let flight: (Waiting & { id: number }) | undefined;
@@ -53,6 +56,10 @@ export function createQueue({
   let broken: Error | undefined;
 
   const nothing = () => {};
+  const letGo = () => {
+    for (const image of footage.values()) image.close();
+    footage.clear();
+  };
 
   const next = () => {
     pending = false;
@@ -66,6 +73,8 @@ export function createQueue({
       const { settings, told } = scene;
       scene = undefined;
       looking = false;
+      // They were of what is gone.
+      letGo();
       request = { id, type: 'show', settings, view: view() };
       waiting = { done: (reply) => told(reply as Answer<'shown'>), refused: nothing };
     } else if (frame && !yields) {
@@ -77,7 +86,8 @@ export function createQueue({
       waiting = { done: nothing, refused: nothing };
     } else if (looking) {
       looking = false;
-      request = { id, type: 'look', view: view() };
+      request = { id, type: 'look', view: view(), ...(footage.size && { frames: footage }) };
+      footage = new Map();
       waiting = { done: nothing, refused: nothing };
     } else if (questions.length) {
       const { question, ...rest } = questions.shift()!;
@@ -115,6 +125,13 @@ export function createQueue({
       if (broken) image?.close();
       soon();
     },
+    footage(number, image) {
+      footage.get(number)?.close();
+      footage.set(number, image);
+      if (broken) letGo();
+      looking = true;
+      soon();
+    },
     ask<T extends Question['type']>(question: Extract<Question, { type: T }>) {
       return new Promise<Answer<T>>((resolve, refused) => {
         if (broken) return refused(broken);
@@ -145,6 +162,7 @@ export function createQueue({
       scene = undefined;
       frame?.image?.close();
       frame = undefined;
+      letGo();
       turnedAway.forEach(({ refused }) => refused(broken!));
     },
   };

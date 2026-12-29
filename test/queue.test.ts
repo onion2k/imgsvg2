@@ -180,4 +180,37 @@ describe('the frames of a clip', () => {
     queue.frame(late);
     expect([waits.closed, late.closed]).toEqual([true, true]);
   });
+
+  it('go with the view where they are among pictures, the newest of each', () => {
+    const { queue, sent, turn, answer } = setUp();
+    const [first, old, fresh, other] = [image(), image(), image(), image()];
+    queue.footage(0, first);
+    turn();
+    expect(sent.at(-1)).toMatchObject({ type: 'look', frames: new Map([[0, first]]) });
+    queue.footage(0, old);
+    queue.footage(3, other);
+    queue.footage(0, fresh);
+    queue.look();
+    turn();
+    answer({ type: 'looked' });
+    expect(sent.at(-1)).toMatchObject({ type: 'look', frames: new Map([[0, fresh], [3, other]]) }); // prettier-ignore
+    expect([first, old, fresh, other].map(({ closed }) => closed)).toEqual([false, true, false, false]);
+    queue.look();
+    answer({ type: 'looked' });
+    expect(sent).toHaveLength(3);
+    expect(sent.at(-1)).not.toHaveProperty('frames');
+  });
+
+  it('are let go of among pictures too, for a new scene and once nothing is drawn', () => {
+    const { queue, sent, turn } = setUp();
+    const [gone, late] = [image(), image()];
+    queue.footage(1, gone);
+    queue.show(settings(1), () => {});
+    turn();
+    expect(sent.map(({ type }) => type)).toEqual(['show']);
+    expect(gone.closed).toBe(true);
+    queue.fail('broken');
+    queue.footage(1, late);
+    expect(late.closed).toBe(true);
+  });
 });

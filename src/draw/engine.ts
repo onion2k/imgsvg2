@@ -17,9 +17,9 @@ import { croppedLike, edgeOf, middleLike, type Proportions } from '../core/rebui
 import type { Settings } from '../core/settings';
 import { through, windowOf } from './camera';
 import { canvasRenderer } from './canvas';
-import { chainOf, finishLink, linkOf, type Chain, type Link, type LookingChain, type Seen } from './chain';
+import { chainOf, finishLink, linkOf, type Chain, type Frame, type Link, type LookingChain, type Seen } from './chain';
 import { clipTimeOf, elapsedOf, FilmStopped, framesOf, makeFilm, pause } from './film';
-import type { Frames } from './footage';
+import type { Frames, Reels } from './footage';
 import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
 import { sheetFor, type Sheet } from './sheet';
@@ -50,6 +50,8 @@ export interface Opened extends Pixels {
   readonly fine?: Pixels;
   /** How it is brought to the first's, where it is not that itself. It is cropped where this is left out. */
   readonly proportions?: Proportions;
+  /** That it is a frame of a clip, whose others are as large, and which its tiles are to follow. */
+  readonly clip?: boolean;
 }
 
 /** What there is of a look besides where it is from. */
@@ -128,7 +130,11 @@ export interface Engine {
    */
   others(pictures: readonly Opened[]): void;
   show(settings: Settings, view: Look): { tiles: number };
-  look(view: Look): void;
+  /**
+   * Has it seen from elsewhere, or at another time. With it come any frames there are of clips among the pictures, by which
+   * picture each is of, which are on show until the next or until no footage is asked for.
+   */
+  look(view: Look, frames?: ReadonlyMap<number, Pixels>): void;
   /**
    * Has the tiles be those of a frame of a clip, whose picture is another of its frames and as large, or of that picture
    * again where there is none. They are that again too once anything is shown anew.
@@ -143,9 +149,10 @@ export interface Engine {
   svg(picture?: number, recolour?: number): Written;
   /**
    * A video of the tiles going from picture to picture, of the pictures and settings as they are now, whatever they become
-   * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
+   * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so. The reels
+   * are for the clips among them.
    */
-  film(how: Filming, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
+  film(how: Filming, progress: (part: number) => void, stopped: () => boolean, reels?: Reels): Promise<Film>;
   /** The same of a clip, whose tiles stay where they are while it goes by. */
   filmClip(how: FilmingClip, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
@@ -167,6 +174,44 @@ function idler() {
     // It may go over from one picture's to the next's.
     return made.at(tiles, idle.phase, idle.much, idle.spot);
   };
+}
+
+/** The frames of clips that are on show, by which picture each is of. */
+function footageOf() {
+  const all = new Map<number, Pick<Frame, 'sample' | 'count'> & { of: Pixels | undefined; totals: Float64Array }>();
+  let counted = 0;
+  const none = { sample: undefined, count: 0 };
+  return {
+    get: (picture: number): Pick<Frame, 'sample' | 'count'> => {
+      const { sample, count } = all.get(picture) ?? none;
+      return { sample, count };
+    },
+    put(picture: number, frame: Pixels, read: (totals: Float64Array) => Sampler) {
+      const last = all.get(picture);
+      // One can be on show for several of a video's.
+      if (last?.of === frame) return;
+      const long = (frame.width + 1) * 4 * (frame.height + 1);
+      // Kept, as there are thirty to a second and each is some megabytes.
+      const totals = last?.totals.length === long ? last.totals : totalsFor(frame);
+      all.set(picture, { of: frame, totals, sample: read(totals), count: ++counted });
+    },
+    clear: () => all.clear(),
+  };
+}
+type Footage = ReturnType<typeof footageOf>;
+
+const noReels: Reels = { at: () => Promise.reject(new Error('There is nothing to read the clips with.')), close() {} };
+
+/**
+ * A frame of a clip read as the first picture is, by that one's own pixels, whatever its size. What goes round it is of
+ * the frame that its tiles were laid from, or it would flicker.
+ */
+function likeFirst(frame: Pixels, still: Opened, first: Pixels, totals = totalsFor(frame)): Sampler {
+  const { width, height } = frame;
+  const round = still.proportions === 'whole' ? edgeOf(still) : undefined;
+  const like = middleLike({ sample: sampler(frame, totals), width, height }, first, round);
+  const pixel = like.width / first.width;
+  return (x, y, size) => like.sample(x * pixel, y * pixel, size * pixel);
 }
 
 function hooksWith({
@@ -209,6 +254,8 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   /** What its running totals are kept in, as there are thirty of them to a second. */
   let totals: { width: number; height: number; table: Float64Array } | undefined;
   let passes: { of: Scene; by: Passing } | undefined;
+  /** The frames on show of the clips that are among the pictures. */
+  let showing = footageOf();
   /** The newest view asked for, whether or not it could be drawn. */
   let view: Look | undefined;
   /** What the renderer has been shown: which scene, and which of its moments. */
@@ -247,8 +294,11 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     const { laid, settings, image } = present();
     let suited = cropped.get(picture);
     if (suited?.like !== image) {
-      const fitted = croppedLike(picture, image, picture.proportions);
-      suited = { like: image, image: fitted, sample: sampler(fitted) };
+      if (picture.clip) suited = { like: image, image, sample: likeFirst(picture, picture, image) };
+      else {
+        const fitted = croppedLike(picture, image, picture.proportions);
+        suited = { like: image, image: fitted, sample: sampler(fitted) };
+      }
       cropped.set(picture, suited);
     }
     const link = linkOf(laid, suited, settings);
@@ -313,13 +363,31 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     };
   };
   /** How each picture in sight is seen, within what the frame keeps. */
-  const seenBy = ({ sights = [] }: Omit<Stage, 'moment'>, laid: Scene, frame: FrameId, fit: FitId): readonly Seen[] => {
+  const seenBy = (
+    { sights = [] }: Omit<Stage, 'moment'>,
+    laid: Scene,
+    frame: FrameId,
+    fit: FitId,
+    footage: Footage,
+  ): readonly Seen[] => {
     const keeps = kept(laid, frame, fit);
+    const { image } = present();
     return sights.map(({ picture, aim, next }) => ({
       picture,
       window: windowOf(aim, keeps),
+      ...(pictureAt(picture)?.clip && { frame: { width: image.width, ...footage.get(picture) } }),
       ...(next && { next: { ...next, window: windowOf(next.aim, keeps) } }),
     }));
+  };
+  const pictureAt = (picture: number): Opened | undefined => (picture ? others[picture - 1] : present().image);
+  /** The tiles of a picture that is moving, a clip among them, can be had only by looking at each as it is. */
+  const looksAt = ({ sights, footage }: Omit<Stage, 'moment'>, { shape }: Settings) =>
+    Boolean(footage || (sights && canLook(shape)));
+  const take = (footage: Footage, picture: number, frame: Pixels) => {
+    const opened = pictureAt(picture);
+    // One that is not as large is of a clip that has gone.
+    if (opened?.clip && opened.width === frame.width && opened.height === frame.height)
+      footage.put(picture, frame, (totals) => picture ? likeFirst(frame, opened, present().image, totals) : sampler(frame, totals)); // prettier-ignore
   };
 
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
@@ -337,11 +405,11 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     const { paths = [], recolour = 0, build, stage = {}, frame = 'picture', fit = 'fill' } = look;
     const moment = others.length || build ? (look.moment ?? 0) : 0;
     const { idle: stirs, camera } = stage;
-    if (stage.sights && canLook(settings.shape)) {
+    if (looksAt(stage, settings)) {
       const of = chainNow();
       if (moves?.of !== of) moves = { of, by: of.looking(fineOf) };
       const { by } = moves;
-      const seen = seenBy(stage, laid, frame, fit);
+      const seen = seenBy(stage, laid, frame, fit, showing);
       const word = `${by.wordAt(moment, seen, paths, recolour, build)} ${JSON.stringify(stirs)}`;
       if (had?.scene !== by.scene) to.show(by.scene);
       if (had?.scene !== by.scene || had.at !== word)
@@ -365,6 +433,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   };
 
   const redraw = () => {
+    if (!view?.stage?.footage) showing.clear();
     if (renderer && scene && view) shown = drawOn(renderer, shown, view);
     else if (renderer && view) renderer.look(view);
   };
@@ -522,12 +591,14 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     },
     picture(image) {
       held = { image, sample: sampler(image) };
+      showing = footageOf();
       going = undefined;
       passes = undefined;
       letGo();
     },
     others(pictures) {
       others = pictures;
+      showing = footageOf();
       cropped = new Map([...cropped].filter(([picture]) => pictures.includes(picture)));
       links = new Map([...links].filter(([picture]) => pictures.includes(picture)));
       letGo();
@@ -553,8 +624,9 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       attempt(redraw);
       return { tiles: shows.tiles.length };
     },
-    look(next) {
+    look(next, frames) {
       view = next;
+      if (scene) for (const [picture, frame] of frames ?? []) take(showing, picture, frame);
       attempt(redraw);
     },
     frame(frame, next) {
@@ -593,7 +665,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       written.other = { of, recolour, file };
       return file;
     },
-    async film({ route, staging = UNSTAGED, recolour, frame = 'picture', fit = 'fill' }, progress, stopped) {
+    async film({ route, staging = UNSTAGED, recolour, frame = 'picture', fit = 'fill' }, progress, stopped, reels) {
       const { settings, laid } = present();
       // One of its own, or it and the preview, each at another step, would make both steps again at every frame.
       const all = makeChain();
@@ -604,13 +676,21 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         }
       const keeps = kept(laid, frame, fit);
       const idle = idler();
-      const looks = staging.shots && canLook(settings.shape) ? all.looking(fineOf) : undefined;
+      const clips = staging.clips?.some(Boolean) ?? false;
+      const looks = clips || (staging.shots && canLook(settings.shape)) ? all.looking(fineOf) : undefined;
+      const showing = footageOf();
       const shows = looks?.scene ?? all.scene;
       return filmOf(shows, frame, fit, {
         frames: framesOf(route),
-        draw(by, view, i) {
+        async draw(by, view, i) {
           const { moment, ...stage } = stageAt(elapsedOf(i, route), route, staging);
-          const seen = looks && seenBy(stage, laid, frame, fit);
+          if (stage.footage) {
+            const read = await (reels ?? noReels).at(stage.footage);
+            // Another list may have taken the place of this one meanwhile, and then this is of no more use.
+            if (stopped()) throw new FilmStopped();
+            read.forEach((pixels, n) => take(showing, stage.footage![n]!.picture, pixels));
+          }
+          const seen = looks && seenBy(stage, laid, frame, fit, showing);
           const tiles = looks
             ? looks.at(moment, seen!, route.paths, recolour, route.build)
             : all.at(moment, route.paths, recolour, route.build);
