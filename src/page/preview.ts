@@ -5,8 +5,7 @@
  * can draw no more, a new one takes its place.
  */
 import type { Settings } from '../core/settings';
-import type { Path } from '../core/movement';
-import type { Bitmap, Film, Filming, Kind, Look, Written } from '../draw/engine';
+import type { Bitmap, Film, Filming, Kind, Look, Timed, Written } from '../draw/engine';
 import type { FromWorker, Picture, ToWorker } from './messages';
 import { createQueue } from './queue';
 
@@ -36,8 +35,8 @@ export interface Preview {
    * handed over like the first, and those left out are let go.
    */
   others(numbers: readonly number[], fresh: ReadonlyMap<number, Picture>): void;
-  /** Which moment is looked at from now on, a whole number being a picture, and how the tiles come to each. */
-  at(moment: number, paths: readonly Path[]): void;
+  /** Which moment is looked at from now on, how the tiles come to each picture, and what else there is to see at it. */
+  at(time: Timed): void;
   /** How far the tiles go towards the colours of the picture they make from now on, from 0 to 1: drawn, in the file and filmed. */
   recolour(part: number): void;
   /** Works a little at which tile goes where in a picture, or in all, and says how much of that is done, from 0 to 1. */
@@ -90,7 +89,7 @@ export function createPreview({
   /** The canvas in the screen's own pixels. */
   let screen: Size = { width: 1, height: 1 };
 
-  let time: { moment: number; paths: readonly Path[] } = { moment: 0, paths: [] };
+  let time: Timed = {};
   let recolour = 0;
   let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
 
@@ -198,8 +197,8 @@ export function createPreview({
         { type: 'others', numbers, fresh },
         [...fresh.values()].map(({ data }) => data.buffer),
       ),
-    at: (moment, paths) => {
-      time = { moment, paths };
+    at: (next) => {
+      time = next;
     },
     recolour: (part) => {
       recolour = part;

@@ -14,11 +14,15 @@ export class FilmStopped extends Error {}
 export const RATE = 30;
 export const framesOf = (route: Route): number => Math.round((lengthOf(route) / 1000) * RATE);
 
-/** The moment a frame is of. One that does not loop ends on the last picture itself, though there be no pause at it. */
-export function momentOf(frame: number, route: Route): number {
+/**
+ * How long after the start a frame is of, in milliseconds. One that does not loop ends on the last picture itself, though
+ * there be no pause at it.
+ */
+export function elapsedOf(frame: number, route: Route): number {
   const ends = !route.loops && frame === framesOf(route) - 1;
-  return momentAt(ends ? lengthOf(route) : (frame * 1000) / RATE, route);
+  return ends ? lengthOf(route) : (frame * 1000) / RATE;
 }
+export const momentOf = (frame: number, route: Route): number => momentAt(elapsedOf(frame, route), route);
 
 /**
  * In bits to a second, for a square of 1080 pixels or less, and more for more. Thousands of small tiles all moving are
@@ -68,8 +72,8 @@ export async function makeFilm({
   readonly route: Route;
   /** The colour of what the mosaic leaves bare. */
   readonly around?: string | undefined;
-  /** Draws a moment, and gives what it is drawn on. */
-  readonly draw: (moment: number) => Surface;
+  /** Draws what there is so many milliseconds after the start, and gives what it is drawn on. */
+  readonly draw: (elapsed: number) => Surface;
   /** How much of it is made, from 0 to 1. */
   readonly progress: (part: number) => void;
   readonly stopped: () => boolean;
@@ -108,7 +112,7 @@ export async function makeFilm({
     for (let i = 0; i < frames; i++) {
       context.fillStyle = around;
       context.fillRect(0, 0, width, height);
-      context.drawImage(draw(momentOf(i, route)), 0, 0);
+      context.drawImage(draw(elapsedOf(i, route)), 0, 0);
       const timing = { timestamp: Math.round((i * 1e6) / RATE), duration: Math.round(1e6 / RATE) };
       const frame = new VideoFrame(canvas, timing);
       encoder.encode(frame, { keyFrame: i % STARTS === 0 });

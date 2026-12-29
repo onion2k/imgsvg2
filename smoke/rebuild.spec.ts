@@ -1,4 +1,4 @@
-/** A second picture made from the tiles of the first, worked on the built page: still, moving and as a video. */
+/** The Video panel, worked on the built page: one picture that moves, others made from its tiles, and the video of either. */
 import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
 import type { Kind } from '../src/draw/engine';
@@ -77,10 +77,12 @@ async function chooseSecond(page: Page) {
 test('a second picture is made from the tiles of the first, and taken away again', async ({ page, draw }) => {
   await page.goto(`/?draw=${draw}#across=30`);
   await expect(add(page)).toBeDisabled();
+  for (const name of ['Play', 'Save video']) await expect(button(page, name)).toBeDisabled();
   await expect(word(page)).toHaveText('Open a first picture to begin.');
   await open(page, draw);
   await expect(word(page)).toBeHidden();
   await expect(row(page, '2 second.svg')).toBeHidden();
+  await expect(recolour(page)).toBeHidden();
   const plain = await source(page);
   const address = page.url();
 
@@ -119,7 +121,8 @@ test('a second picture is made from the tiles of the first, and taken away again
   await button(page, 'Remove second.svg').click();
   await drawn(page);
   expect(await source(page)).toBe(plain);
-  await expect(button(page, 'Play')).toBeHidden();
+  await expect(recolour(page)).toBeHidden();
+  await expect(button(page, 'Play')).toBeEnabled();
   await expect(add(page)).toBeFocused();
   expect(page.url()).toBe(address);
 });
@@ -512,7 +515,7 @@ for (const width of [375, 320]) {
   test(`all of it is worked on a phone ${width} wide`, async ({ page, draw }) => {
     await page.setViewportSize({ width, height: 700 });
     await open(page, draw);
-    await page.getByRole('button', { name: 'Rebuild' }).click();
+    await page.getByRole('button', { name: 'Video', exact: true }).click();
     await add(page).setInputFiles([SECOND, { ...THIRD, name: `${'a very long name '.repeat(5)}.svg` }]);
     await expect(page.locator('#whose')).toBeVisible();
     const controls = 'button:visible, .button:visible, select:visible, .choice label:visible, .picture label:visible';
@@ -522,6 +525,9 @@ for (const width of [375, 320]) {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await menu(page, 'Camera').selectOption('Drift');
+    const spot = (await marker(page).boundingBox())!;
+    expect(Math.min(spot.width, spot.height)).toBeGreaterThanOrEqual(44);
     await button(page, 'Play').click();
     await button(page, 'Stop').click();
   });
@@ -758,8 +764,9 @@ test('the frame is shown on the preview where it cuts, at every zoom', async ({ 
   await frame.selectOption('Wide');
   await expect(cut).toBeVisible();
   await expect(page.locator('#film-length')).toContainText('1920 × 1080.');
+  // One picture has a video too.
   await button(page, 'Remove second.svg').click();
-  await expect(cut).toBeHidden();
+  await expect(cut).toBeVisible();
 });
 
 /** Plays a video elsewhere, as the page's own headers would not have one on it, and gives colours at some times. */
@@ -901,4 +908,281 @@ test('Play and Save video hold, pressed before a change has been drawn', async (
   const downloading = page.waitForEvent('download', { timeout: 20_000 });
   await press(0, '#film');
   await downloading;
+});
+
+const menu = (page: Page, name: string) => group(page).getByRole('combobox', { name, exact: true });
+const slide = (page: Page, name: string) => group(page).getByRole('slider', { name, exact: true });
+const answer = (page: Page, of: string, name: string) =>
+  group(page).getByRole('radiogroup', { name: of }).getByRole('radio', { name, exact: true });
+const marker = (page: Page) => page.getByRole('slider', { name: 'Close-up spot' });
+const lookNow = (page: Page) => page.evaluate(async () => (await window.imgsvg.pixels(0.5)).data.join());
+/** Whether there is anything to see but a black background. */
+const coloured = (seen: string) => seen.split(',').some((value, i) => i % 4 < 3 && value !== '0');
+const held = (page: Page, seconds: number) =>
+  page.evaluate(async (when) => {
+    await window.imgsvg.hold(when);
+    return (await window.imgsvg.pixels(0.5)).data.join();
+  }, seconds);
+
+test('one picture is played and saved as it is opened, building itself from nothing', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  const plain = await lookNow(page);
+  const file = await source(page);
+  await expect(answer(page, 'Build', 'In and out')).toBeChecked();
+  await expect(slide(page, 'Pause')).toHaveValue('3');
+  await expect(page.locator('#film-length')).toHaveText('The video is 10.45 seconds long, 1080 × 720.');
+  expect(await seenAt(page, 0)).toBe(plain);
+  const none = await seenAt(page, 1);
+  expect(coloured(none)).toBe(false);
+  expect(coloured(plain)).toBe(true);
+  const [going, coming] = [await seenAt(page, 0.5), await seenAt(page, 1.5)];
+  expect(new Set([plain, none, going, coming]).size).toBe(4);
+  expect(await held(page, 0)).toBe(plain);
+  expect(await held(page, 10.45)).toBe(plain);
+  await drawn(page);
+
+  await button(page, 'Play').press('Enter');
+  await expect.poll(() => lookNow(page)).not.toBe(plain);
+  await button(page, 'Stop').press('Enter');
+  await drawn(page);
+  expect(await lookNow(page)).toBe(plain);
+
+  // Once, it starts with nothing there and ends as the picture, at which it stops by itself.
+  await slide(page, 'Duration').press('Home');
+  await slide(page, 'Pause').press('Home');
+  await answer(page, 'Ending', 'Once').check();
+  await expect(page.locator('#film-length')).toHaveText('The video is 1.25 seconds long, 1080 × 720.');
+  expect(await held(page, 0)).toBe(none);
+  expect(await held(page, 1.25)).toBe(plain);
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await expect(button(page, 'Play')).toBeVisible();
+  await drawn(page);
+  expect(await lookNow(page)).toBe(plain);
+  expect(await source(page)).toBe(file);
+  expect(page.url()).toMatch(/#across=20&variance=0$/);
+});
+
+test('one picture that is not built stands, and says that nothing moves', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  const hint = page.locator('#still-hint');
+  await expect(hint).toBeHidden();
+  await answer(page, 'Build', 'None').check();
+  await expect(hint).toBeVisible();
+  for (const name of ['Movement', 'Direction']) await expect(menu(page, name)).toBeDisabled();
+  for (const name of ['Spread', 'Curve', 'Spin']) await expect(slide(page, name)).toBeDisabled();
+  await menu(page, 'Camera').selectOption('Drift');
+  await expect(hint).toBeHidden();
+  await answer(page, 'Build', 'In and out').check();
+  await expect(menu(page, 'Movement')).toBeEnabled();
+});
+
+test('what the panel starts at suits how many pictures there are, until it is touched', async ({ page, draw }) => {
+  await open(page, draw, 'across=20');
+  const [built, pause] = [answer(page, 'Build', 'In and out'), slide(page, 'Pause')];
+  await chooseSecond(page);
+  await expect(built).not.toBeChecked();
+  await expect(pause).toHaveValue('1.2');
+  await expect(page.locator('#film-length')).toHaveText('The video is 9.6 seconds long, 1080 × 720.');
+  await button(page, 'Remove second.svg').click();
+  await expect(built).toBeChecked();
+  await expect(pause).toHaveValue('3');
+  await pause.press('ArrowRight');
+  await built.click();
+  await answer(page, 'Build', 'None').check();
+  await built.check();
+  await chooseSecond(page);
+  await expect(built).toBeChecked();
+  await expect(pause).toHaveValue('3.1');
+});
+
+test('several pictures are built too, the first coming its own way', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  await add(page).setInputFiles([SECOND, THIRD]);
+  await expect(row(page, '3 third.svg')).toBeVisible();
+  await drawn(page);
+  const whose = menu(page, 'Way to');
+  await expect(whose.locator('option')).toHaveText(['All pictures', '2 second.svg', '3 third.svg']);
+  const plain = [await seenAt(page, 0), await seenAt(page, 1.4)];
+  await answer(page, 'Build', 'In and out').check();
+  await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg', '3 third.svg']);
+  await expect(page.locator('#film-length')).toHaveText('The video is 18.25 seconds long, 1080 × 720.');
+  expect([await seenAt(page, 0), await seenAt(page, 1.4)]).toEqual(plain);
+  expect(coloured(await seenAt(page, 3))).toBe(false);
+  const moments = [1.4, 2.4, 3.4];
+  const look = async () => {
+    const seen: string[] = [];
+    for (const moment of moments) seen.push(await seenAt(page, moment));
+    return seen;
+  };
+  const before = await look();
+  await whose.selectOption('1 first.svg');
+  await menu(page, 'Movement').selectOption('Flip');
+  const after = await look();
+  // How the last goes, and how the first comes, and nothing between.
+  expect(after.map((one, i) => one !== before[i])).toEqual([false, true, true]);
+  // It plays on through any change, and through nothing.
+  await slide(page, 'Pause').press('Home');
+  await slide(page, 'Duration').press('Home');
+  await button(page, 'Play').click();
+  await answer(page, 'Build', 'None').check();
+  await answer(page, 'Build', 'In and out').check();
+  await expect(button(page, 'Stop')).toBeVisible();
+  const seen = await lookNow(page);
+  await expect.poll(() => lookNow(page)).not.toBe(seen);
+});
+
+test('the tiles move as they stand, as strongly as is asked, where their shape lets them', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  const plain = await lookNow(page);
+  const [idle, strength] = [menu(page, 'While still'), slide(page, 'Strength')];
+  await expect(idle).toHaveValue('none');
+  await expect(strength).toBeDisabled();
+  await expect(strength).toHaveValue('40');
+  const seen = new Set([plain]);
+  for (const name of ['Ripple', 'Breathe', 'Shimmer']) {
+    await idle.selectOption(name);
+    seen.add(await held(page, 1));
+  }
+  await strength.press('End');
+  seen.add(await held(page, 1));
+  expect(seen.size).toBe(5);
+  // The loop closes.
+  expect(await held(page, 10.45)).toBe(await held(page, 0));
+  await drawn(page);
+  await idle.selectOption('Ripple');
+  await button(page, 'Play').click();
+  await expect.poll(() => lookNow(page)).not.toBe(plain);
+  await button(page, 'Stop').click();
+  await drawn(page);
+  expect(await lookNow(page)).toBe(plain);
+
+  await page.getByRole('radio', { name: 'Truchet' }).check();
+  await expect(idle.getByRole('option', { name: 'Ripple' })).toBeDisabled();
+  await expect(idle).toHaveValue('none');
+  await expect(page.locator('#lines-hint')).toBeVisible();
+  // It is taken up again by a shape that can.
+  await page.getByRole('radio', { name: 'Hexagon' }).check();
+  await expect(idle).toHaveValue('ripple');
+  await expect(page.locator('#lines-hint')).toBeHidden();
+});
+
+test('the camera goes to where the marker is put, by the keyboard, the mouse and a click', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  const [plain, spot, close] = [await lookNow(page), marker(page), slide(page, 'Close-up')];
+  await expect(spot).toBeHidden();
+  await expect(close).toBeDisabled();
+  await menu(page, 'Camera').selectOption('Pull back');
+  await expect(close).toBeEnabled();
+  await expect(spot).toBeVisible();
+  await expect(spot).toHaveAttribute('aria-valuetext', '50% across, 50% down');
+  // Nothing is nearer until it is played.
+  await drawn(page);
+  expect(await lookNow(page)).toBe(plain);
+  const middle = await held(page, 0);
+  expect(middle).not.toBe(plain);
+  await drawn(page);
+
+  await spot.press('ArrowRight');
+  await spot.press('Shift+ArrowUp');
+  await expect(spot).toHaveAttribute('aria-valuetext', '51% across, 40% down');
+  expect(await held(page, 0)).not.toBe(middle);
+  await drawn(page);
+  const outer = (await page.locator('#mosaic').boundingBox())!;
+  const at = (x: number, y: number) => [outer.x + outer.width * x, outer.y + outer.height * y] as const;
+  const from = (await spot.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(...at(0.3, 0.3), { steps: 3 });
+  await page.mouse.move(...at(0.2, 0.75), { steps: 3 });
+  await page.mouse.up();
+  await expect(spot).toHaveAttribute('aria-valuetext', '20% across, 75% down');
+  // It goes no further than the edge.
+  const again = (await spot.boundingBox())!;
+  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(outer.x - 20, outer.y - 20, { steps: 3 });
+  await page.mouse.up();
+  await expect(spot).toHaveAttribute('aria-valuetext', '0% across, 0% down');
+  await page.mouse.click(...at(0.6, 0.5));
+  await expect(spot).toHaveAttribute('aria-valuetext', '60% across, 50% down');
+
+  // Out of the way while it plays, and back after.
+  await button(page, 'Play').click();
+  await expect(spot).toBeHidden();
+  await expect.poll(() => lookNow(page)).not.toBe(plain);
+  await button(page, 'Stop').click();
+  await expect(spot).toBeVisible();
+  await drawn(page);
+  expect(await lookNow(page)).toBe(plain);
+
+  // Zoomed in, the canvas is still dragged from anywhere else, which does not move it.
+  await page.locator('[data-zoom="in"]:visible').click();
+  await page.locator('[data-zoom="in"]:visible').click();
+  const frame = (await page.locator('#view').boundingBox())!;
+  const scrolled = () => page.locator('#view').evaluate(({ scrollLeft }) => scrollLeft);
+  const was = await scrolled();
+  await page.mouse.move(frame.x + 40, frame.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + 10, frame.y + 30, { steps: 3 });
+  await page.mouse.up();
+  expect(await scrolled()).toBeGreaterThan(was);
+  await expect(spot).toHaveAttribute('aria-valuetext', '60% across, 50% down');
+
+  // Another picture has another middle, and with no camera there is nothing to mark.
+  await page.locator('#file').setInputFiles({ ...THIRD, name: 'other.svg' });
+  await expect(page.locator('#picture-name')).toHaveText('other.svg');
+  await expect(spot).toHaveAttribute('aria-valuetext', '50% across, 50% down');
+  await menu(page, 'Camera').selectOption('Still');
+  await expect(spot).toBeHidden();
+});
+
+test('a close-up saved as a video is what the preview showed', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=20&variance=0&shape=square&gap=0');
+  await menu(page, 'Camera').selectOption('Pull back');
+  await menu(page, 'While still').selectOption('Shimmer');
+  await marker(page).press('Shift+ArrowLeft');
+  await marker(page).press('Shift+ArrowUp');
+  await slide(page, 'Duration').press('Home');
+  await group(page).getByLabel('Pause, as a number').fill('2');
+  const downloading = page.waitForEvent('download', { timeout: 60_000 });
+  await button(page, 'Save video').click();
+  const bytes = await readFile(await (await downloading).path());
+  // The close-up at the start, and standing again at the end, almost as near.
+  const times = [0, 1, 4];
+  const places: [number, number][] = [[0.2, 0.2], [0.8, 0.3], [0.5, 0.8]]; // prettier-ignore
+  const film = await played(page, bytes, times, places);
+  expect(film.lasts).toBeCloseTo(4.25, 1);
+  for (const [i, time] of times.entries()) {
+    const wanted = await page.evaluate(
+      async ([when, where]) => {
+        await window.imgsvg.hold(when);
+        const { width, height, data } = await window.imgsvg.pixels(1080 / (20 * 12));
+        return where.map(([x, y]) => {
+          const sums = [0, 0, 0];
+          for (let dy = -30; dy < 30; dy++)
+            for (let dx = -30; dx < 30; dx++)
+              for (let c = 0; c < 3; c++)
+                sums[c]! += data[((Math.floor(y * height) + dy) * width + Math.floor(x * width) + dx) * 4 + c]! / 3600;
+          return sums;
+        });
+      },
+      [time, places] as const,
+    );
+    film.seen[i]!.forEach((seen, j) => near(seen, wanted[j]!, 8));
+  }
+});
+
+test('the first picture alone can be put away and another chosen while it plays', async ({ page, draw }) => {
+  await open(page, draw, 'across=20');
+  await menu(page, 'Camera').selectOption('Push in');
+  await button(page, 'Play').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await chooseSecond(page);
+  await expect(button(page, 'Play')).toBeVisible();
+  await button(page, 'Play').click();
+  await page.locator('#file').setInputFiles({ ...THIRD, name: 'other.svg' });
+  await expect(button(page, 'Play')).toBeVisible();
+  await drawn(page);
 });

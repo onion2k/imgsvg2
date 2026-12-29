@@ -842,8 +842,8 @@ for (const [name, width, height] of [
     await page.setViewportSize({ width, height });
     for (const shape of ['puzzle', 'words', 'hilbert', 'paint', 'blocks', 'spiral']) {
       await open(page, draw, `shape=${shape}`);
-      for (const panel of ['Shape', 'Layout', 'Colour', 'Rebuild']) {
-        const button = page.getByRole('button', { name: panel });
+      for (const panel of ['Shape', 'Layout', 'Colour', 'Video']) {
+        const button = page.getByRole('button', { name: panel, exact: true });
         if (await button.isVisible()) await button.click();
         const over = await page.evaluate(() =>
           [

@@ -69,7 +69,22 @@ Hilbert and Truchet only shrink, as their lines would come apart. A flow does st
 turned. In paint, the flow takes the place of the direction. Tiles that turn no longer fit together, so the background shows
 between them.
 
-## Rebuild
+## Video
+
+One picture is enough for a video. Play has its tiles leave and come back, by a sweep, a swirl or a scatter, or by turning edge on, and
+Save video makes that an MP4 that loops without a jump, 10.45 seconds long unless it is told otherwise. Motion says which way they go,
+how long they take and how long the picture stands, how many are on their way at once, how far their paths curve, and how often they
+spin. Set to play once, it starts from nothing and ends on the finished picture.
+
+While a picture stands its tiles can ripple in rings, breathe out of step or shimmer, as strongly as Strength says, and never leave
+their places. Hilbert and Truchet only shimmer, as their lines would come apart. A camera can pull back from a few tiles to the whole,
+push in, or drift across. A marker on the picture says what it goes close to: click, drag it or use the arrow keys.
+
+The video has the picture's own proportions, 1080 pixels on the longer side, or is square, tall or wide: filled, with an outline on the
+preview to show what is kept, or with the whole picture between bars. It is made in the browser, and no picture leaves it. None of this
+is in the link, and a downloaded SVG stands still.
+
+## Several pictures
 
 Up to five more pictures can be made from the tiles of the first. Each tile is used once in a picture, and goes where it suits that one
 best, by brightness and then by colour. A picture can be made out from about 36 tiles across. Each is cropped to the proportions of the
@@ -79,15 +94,9 @@ Every one looks like the picture that was chosen: each tile starts in the first 
 travels. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
 and greens, which suits pictures with much in common. At 50% they are as light and dark as the second picture and half way to its colours.
 
-Play sends the tiles from each picture to the next and home to the first, as a sweep, a swirl or a scatter, or flips them. A flip is the
-quietest: every tile stays where it is and turns over, like a card, to show the next picture on its back. Motion says which way they go,
-how long they take and how long each picture stands, how many are on their way at once, how far their paths curve, and how often they
-spin. With three pictures or more, the way to each can have a motion of its own.
-
-Save video makes that an MP4, 9.6 seconds long for two pictures unless it is told otherwise, that loops without a jump. Or it can go
-through them once, and end on the last. It has the picture's own proportions, 1080 pixels on the longer side, or is square, tall or wide:
-filled, with an outline on the preview to show what is kept, or with the whole picture between bars. It is made in the browser, and no
-picture leaves it. Download SVG saves whichever is on show. A link cannot hold a picture, so the others are not in it.
+The tiles then go from each picture to the next and home to the first. A flip is the quietest way: every tile stays where it is and turns
+over, like a card, to show the next picture on its back. The way to each can have a motion of its own. Build has the last go to nothing
+and the first come from it. It can go through them once, and end on the last. Download SVG saves whichever is on show.
 
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size
 of where it lands. Where the first picture has too few tiles, some are used twice, and where it has too many, some are left out.

@@ -1,5 +1,5 @@
 /**
- * The list of pictures in the Rebuild group: the one that is open, and those made from its tiles, in the order they
+ * The list of pictures in the Video group: the one that is open, and those made from its tiles, in the order they
  * are gone through. It says which is on show, and hears of new ones, of their order and of those taken away.
  */
 import type { Path } from '../core/movement';

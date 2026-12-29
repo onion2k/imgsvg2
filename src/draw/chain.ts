@@ -2,6 +2,7 @@
  * Several pictures in the tiles of the first, as the engine needs them: which tile goes where in each, worked at a
  * little at a time, and what there is to draw at any moment on the way from picture to picture.
  */
+import { building } from '../core/building';
 import type { Sampler, Pixels } from '../core/image';
 import type { DrawnTile, Scene } from '../core/mosaic';
 import { joined, moving, pathOf, stepAt, usual, type Path } from '../core/movement';
@@ -48,12 +49,13 @@ export interface Chain {
   /** The first picture's tiles with the stamps of all, to be shown before any of `at` is drawn. */
   readonly scene: Scene;
   /** What is drawn at a moment, as a word: it differs wherever the drawing may. */
-  wordAt(moment: number, paths: readonly Path[], recolour?: number): string;
+  wordAt(moment: number, paths: readonly Path[], recolour?: number, build?: Path): string;
   /**
    * The tiles at a moment, as `stepAt` has it: each picture after the first is made from the first's, recoloured so
-   * far towards its own colours. Good until it is next asked.
+   * far towards its own colours. Where there is a path to build by, the last goes to nothing by it, and the first comes
+   * from nothing. Good until it is next asked.
    */
-  at(moment: number, paths: readonly Path[], recolour?: number): readonly DrawnTile[];
+  at(moment: number, paths: readonly Path[], recolour?: number, build?: Path): readonly DrawnTile[];
   /** A picture as it is made just now, the first being 0. */
   still(picture: number, recolour?: number): Scene;
 }
@@ -91,25 +93,37 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
   /** Home, which has no path of its own, is gone to by that of the last. */
   const pathTo = (picture: number, paths: readonly Path[]): Path =>
     paths[(picture || links.length) - 1] ?? usual('sweep');
-  const wordOf = (moment: number, paths: readonly Path[], recolour: number): string => {
-    const step = stepAt(moment, pictures);
-    const versions = [step.from, step.to].map((picture) => (picture ? links[picture - 1]!.version : 0));
-    return [step.from, step.to, ...versions, pathOf(pathTo(step.to, paths)), recolour].join(' ');
+  const wordOf = (moment: number, paths: readonly Path[], recolour: number, build: Path | undefined): string => {
+    const { from: old, to } = stepAt(moment, pictures, Boolean(build));
+    // Nothing is no picture, and has no version.
+    const versions = [old, to].map((picture) => links[picture - 1]?.version ?? 0);
+    const path = [old, to].includes(pictures) ? (build ?? usual('sweep')) : pathTo(to, paths);
+    return [old, to, ...versions, pathOf(path), recolour].join(' ');
+  };
+  const goesFrom = (old: number, to: number, paths: readonly Path[], recolour: number) => {
+    const [one, other] = [made(old, recolour), made(to, recolour)];
+    const goes = { scene: other.scene, source: old ? between(one, other) : other.source };
+    const both = { stamps, numbers: to ? numbers[to - 1]! : own };
+    return moving(leaving(old, recolour), goes, both, pathTo(to, paths), settings.seed);
   };
 
   /** The step that is on show, and no other, as they are quick to make and large to keep. */
   let step: { word: string; at: (part: number) => readonly DrawnTile[] } | undefined;
   return {
     scene,
-    wordAt: (moment, paths, recolour = 0) => `${moment} ${wordOf(moment, paths, recolour)}`,
-    at(moment, paths, recolour = 0) {
-      const { from: old, to, part } = stepAt(moment, pictures);
-      const word = wordOf(moment, paths, recolour);
+    wordAt: (moment, paths, recolour = 0, build) => `${moment} ${wordOf(moment, paths, recolour, build)}`,
+    at(moment, paths, recolour = 0, build) {
+      if (!links.length && !build) return scene.tiles;
+      const { from: old, to, part } = stepAt(moment, pictures, Boolean(build));
+      const word = wordOf(moment, paths, recolour, build);
       if (step?.word !== word) {
-        const [one, other] = [made(old, recolour), made(to, recolour)];
-        const goes = { scene: other.scene, source: old ? between(one, other) : other.source };
-        const both = { stamps, numbers: to ? numbers[to - 1]! : own };
-        step = { word, at: moving(leaving(old, recolour), goes, both, pathTo(to, paths), settings.seed) };
+        // One past the last picture is nothing, which is gone to or come from.
+        const goes = to === pictures;
+        const at =
+          build && (goes || old === pictures)
+            ? building(leaving(goes ? old : to, recolour), build, goes, settings.seed)
+            : goesFrom(old, to, paths, recolour);
+        step = { word, at };
       }
       return step.at(part);
     },

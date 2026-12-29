@@ -668,3 +668,76 @@ describe('recoloured tiles', () => {
     for (let i = 0; i < 300; i++) expect(gap(dot(i / 300), dot((i + 1) / 300))).toBeLessThan(6);
   });
 });
+
+describe('built from nothing', () => {
+  const build = usual('sweep');
+  const shapes = [0, 1, 2, 5].flatMap((more) => [true, false].map((loops) => [more, loops] as const));
+
+  it('starts a loop on the first picture, and is through nothing and back to it by the end', () => {
+    const route = by(0, { build, pause: 3 });
+    expect(lengthOf(route)).toBe(3000 + 3600 + 250 + 3600);
+    const at = (elapsed: number) => momentAt(elapsed, route);
+    expect([0, 3000, 4800, 6600, 6850, 8650, 10450].map(at)).toEqual([0, 0, 0.5, 1, 1, 1.5, 0]);
+    expect(startsOf(route, 0)).toBe(3000);
+  });
+
+  it('starts from nothing and ends on the last picture where it plays once', () => {
+    const one = by(0, { build, pause: 3, loops: false });
+    expect(lengthOf(one)).toBe(250 + 3600 + 3000);
+    expect([0, 250, 2050, 3850, 6850].map((elapsed) => momentAt(elapsed, one))).toEqual([1, 1, 1.5, 0, 0]);
+    const three = by(2, { build, loops: false });
+    expect(lengthOf(three)).toBe(250 + 3 * 3600 + 3 * 1200);
+    expect(momentAt(0, three)).toBe(3);
+    expect(momentAt(lengthOf(three), three)).toBe(2);
+    expect(onwards(lengthOf(three) - 10, 20, three).over).toBe(true);
+  });
+
+  it.each(shapes)('goes on without a jump all the way round: %i more, looping %s', (more, loops) => {
+    const route = by(more, { build, loops });
+    const stops = more + 2;
+    let before = momentAt(0, route);
+    for (let elapsed = 10; elapsed <= lengthOf(route); elapsed += 10) {
+      const now = momentAt(elapsed, route);
+      const on = (now - before + stops) % stops;
+      expect(on).toBeLessThan(0.01);
+      before = now;
+    }
+    if (loops) expect(before).toBe(momentAt(0, route));
+    else expect(before).toBe(more);
+  });
+
+  it('knows the stop with nothing in it as one past the last picture', () => {
+    expect(stepAt(0.5, 1, true)).toEqual({ from: 0, to: 1, part: 0.5 });
+    expect(stepAt(1, 1, true)).toEqual({ from: 0, to: 1, part: 1 });
+    expect(stepAt(1.25, 1, true)).toEqual({ from: 1, to: 0, part: 0.25 });
+    expect(stepAt(2.5, 3, true)).toEqual({ from: 2, to: 3, part: 0.5 });
+    expect(stepAt(3.5, 3, true)).toEqual({ from: 3, to: 0, part: 0.5 });
+    expect(stepAt(4, 3, true)).toMatchObject({ part: 0 });
+    expect(stepAt(2.5, 3)).toEqual({ from: 2, to: 0, part: 0.5 });
+  });
+
+  it('keeps the moment it is at as it is told to take another time, or to end', () => {
+    const was = by(2, { build });
+    const others = [by(2, { build, loops: false }), by(2, { build, duration: 1, pause: 0 })];
+    for (const now of others)
+      for (let elapsed = 0; elapsed < lengthOf(was); elapsed += 170)
+        expect(momentAt(retimed(elapsed, was, now), now)).toBeCloseTo(momentAt(elapsed, was), 6);
+    // Without the stop there is nothing to come from, and the first picture stands instead.
+    const without = by(2);
+    expect(momentAt(retimed(startsOf(was, 3) - 100, was, without), without)).toBe(0);
+    expect(momentAt(retimed(startsOf(was, 3) + 900, was, without), without)).toBe(0);
+    expect(momentAt(retimed(startsOf(was, 1) + 1800, was, without), without)).toBeCloseTo(1.5);
+  });
+
+  it('lets one picture that is not built stand for as long as it would have stood and crossed', () => {
+    for (const loops of [true, false]) {
+      const route = by(0, { pause: 0, duration: 1, loops });
+      expect(lengthOf(route)).toBe(1000);
+      for (const elapsed of [0, 500, 999, 1000]) expect(momentAt(elapsed, route)).toBe(0);
+      expect(onwards(990, 20, route).over).toBe(!loops);
+    }
+    const now = by(0, { build });
+    expect(momentAt(retimed(400, by(0), now), now)).toBe(0);
+    expect(momentAt(retimed(startsOf(now, 0) + 900, now, by(0)), by(0))).toBe(0);
+  });
+});

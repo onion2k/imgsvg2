@@ -8,15 +8,18 @@
  * never be 2D: another is asked for, and on that the 2D canvas draws what was wanted, from then on.
  */
 import { sampler, type Pixels, type Sampler } from '../core/image';
-import { layMosaic, writeSvg, type Scene } from '../core/mosaic';
+import { layMosaic, writeSvg, type DrawnTile, type Scene } from '../core/mosaic';
+import { idleFor, idling, type Spot } from '../core/idle';
 import type { Path, Route } from '../core/movement';
 import { croppedLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
+import { through } from './camera';
 import { canvasRenderer } from './canvas';
 import { chainOf, finishLink, linkOf, type Chain, type Link } from './chain';
 import { FilmStopped, makeFilm, pause } from './film';
-import { framing, type FitId, type FrameId } from './framing';
+import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
+import { stageAt, UNSTAGED, type Stage, type Staging } from './staging';
 import { webglRenderer } from './webgl';
 
 export type Kind = 'webgl' | 'canvas';
@@ -27,9 +30,18 @@ export interface Look extends View {
   readonly moment?: number;
   /** How the tiles come to each picture after the first. */
   readonly paths?: readonly Path[];
+  /** How the first comes from nothing and the last goes to nothing, where they do. */
+  readonly build?: Path | undefined;
+  /** What the tiles do as they stand, and where the camera is, which keeps within what this frame keeps. */
+  readonly stage?: Omit<Stage, 'moment'> | undefined;
+  readonly frame?: FrameId;
+  readonly fit?: FitId;
   /** How far the tiles go towards the colours of the picture they make, from 0, where they keep their own, to 1. */
   readonly recolour?: number;
 }
+
+/** What there is of a look besides where it is from. */
+export type Timed = Omit<Look, keyof View | 'recolour'>;
 
 /** The file of a scene, and the shape it was made with, which names the download. */
 export interface Written {
@@ -40,6 +52,7 @@ export interface Written {
 /** What a video is to be of. */
 export interface Filming {
   readonly route: Route;
+  readonly staging?: Staging;
   readonly recolour?: number;
   readonly frame?: FrameId;
   readonly fit?: FitId;
@@ -113,6 +126,19 @@ export interface Engine {
 /** A renderer of each kind. Left to choose, WebGL done in software is refused, the 2D canvas being the faster then. */
 function make(kind: Kind, surface: Surface, choosing: boolean): Renderer {
   return kind === 'canvas' ? canvasRenderer(surface) : webglRenderer(surface, { failIfMajorPerformanceCaveat: choosing }); // prettier-ignore
+}
+
+/** What moves the tiles as they stand, made again only where it is another scene, another way or another spot. */
+function idler() {
+  let made: { scene: Scene; how: string; spot: Spot; at: ReturnType<typeof idling> } | undefined;
+  return (scene: Scene, shape: Settings['shape'], tiles: readonly DrawnTile[], { idle }: Omit<Stage, 'moment'>) => {
+    if (!idle) return tiles;
+    const how = idleFor(idle.how, shape);
+    const { x, y } = idle.spot;
+    if (made?.scene !== scene || made.how !== how || made.spot.x !== x || made.spot.y !== y)
+      made = { scene, how, spot: idle.spot, at: idling(scene, how, idle.spot) };
+    return made.at(tiles, idle.phase, idle.much);
+  };
 }
 
 function hooksWith({
@@ -196,20 +222,25 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     return chainOf(laid, others.map(linkTo), settings);
   };
   const chainNow = (): Chain => (chain ??= makeChain());
+  const idle = idler();
 
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
-    const { laid } = present();
-    const { paths = [], recolour = 0 } = look;
-    const moment = others.length ? (look.moment ?? 0) : 0;
+    const { laid, settings } = present();
+    const { paths = [], recolour = 0, build, stage = {}, frame = 'picture', fit = 'fill' } = look;
+    const moment = others.length || build ? (look.moment ?? 0) : 0;
     // One that has the stamps of all keeps them for the first picture too, as it comes round again and again.
     const all = moment > 0 || (chain && had?.scene === chain.scene) ? chainNow() : undefined;
     const now = all?.scene ?? laid;
-    const at = all ? all.wordAt(moment, paths, recolour) : '';
+    const { idle: moves, camera } = stage;
+    const still = all ? all.wordAt(moment, paths, recolour, build) : '';
+    const at = moves ? `${still} ${moves.how} ${moves.much} ${moves.phase} ${moves.spot.x} ${moves.spot.y}` : still;
     const fresh = had?.scene !== now;
     if (fresh) to.show(now);
-    if (all && (fresh || had.at !== at)) to.move(all.at(moment, paths, recolour));
-    to.look(look);
+    // Shown just now, the tiles of the first picture are there already.
+    if (fresh ? all || moves : had.at !== at)
+      to.move(idle(now, settings.shape, all ? all.at(moment, paths, recolour, build) : laid.tiles, stage));
+    to.look(camera ? through(look, laid, kept(laid, frame, fit), camera, camera.part) : look);
     return { scene: now, at };
   };
 
@@ -385,9 +416,8 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       written.other = { of, recolour, file };
       return file;
     },
-    async film({ route, recolour, frame, fit }, progress, stopped) {
+    async film({ route, staging = UNSTAGED, recolour, frame = 'picture', fit = 'fill' }, progress, stopped) {
       const { settings, laid } = present();
-      if (!others.length) throw new Error('There is no second picture to film.');
       // One of its own, or it and the preview, each at another step, would make both steps again at every frame.
       const all = makeChain();
       for (const link of others.map(linkTo))
@@ -402,15 +432,19 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       const by = hooks.make(state === 'drawing' ? kind : 'canvas', surface, false);
       try {
         const view = framing(laid, frame, fit);
+        const keeps = kept(laid, frame, fit);
+        const idle = idler();
         by.show(all.scene);
-        const draw = (moment: number) => {
+        const draw = (elapsed: number) => {
           if (lost) throw new LostContext();
-          by.move(all.at(moment, route.paths, recolour));
-          by.look(view);
+          const { moment, ...stage } = stageAt(elapsed, route, staging);
+          by.move(idle(all.scene, settings.shape, all.at(moment, route.paths, recolour, route.build), stage));
+          const { camera } = stage;
+          by.look(camera ? through(view, laid, keeps, camera, camera.part) : view);
           return surface;
         };
         // A frame of its own has bars where the mosaic does not reach.
-        const around = frame && frame !== 'picture' ? (laid.background ?? undefined) : undefined;
+        const around = frame !== 'picture' ? (laid.background ?? undefined) : undefined;
         return { bytes: await makeFilm({ view, route, around, draw, progress, stopped }), shape: settings.shape };
       } finally {
         discard(by);

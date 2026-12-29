@@ -94,3 +94,33 @@ it.each(EVERY)('goes the way it is told to at every crossing, home among them: %
     expect(mean(gone)).toBeLessThan(mean(waiting));
   }
 });
+
+it('is built from nothing and goes to nothing, whether it is one picture or several', () => {
+  const settings = settle({ shape: 'penrose', across: 16 });
+  const image = bright();
+  const from = layMosaic(image, settings);
+  const fitted = croppedLike(ring(), image);
+  const link = linkOf(from, { image: fitted, sample: sampler(fitted) }, settings);
+  finishLink(link, Infinity);
+  const build = usual('sweep');
+  for (const links of [[], [link]]) {
+    const chain = chainOf(from, links, settings);
+    const paths = links.map(() => usual('scatter'));
+    const [last, none] = [links.length, links.length + 1];
+    const at = (moment: number) => chain.at(moment, paths, 0, build).map((tile) => ({ ...tile }));
+    const look = (tiles: readonly DrawnTile[]) =>
+      tiles.map(({ x, y, stamp, r, g, b }) => [x, y, r, g, b, stampMarkup(chain.scene.stamps[stamp]!, '')].join(' '));
+    expect(look(at(0))).toEqual(look(from.tiles));
+    expect(at(none)).toEqual([]);
+    expect(look(at(last + 1e-9)).sort()).toEqual(look(at(last)).sort());
+    expect(look(at(none + 1 - 1e-9)).sort()).toEqual(look(from.tiles).sort());
+    for (const moment of [last + 0.5, none + 0.5]) expect(at(moment).length).toBeGreaterThan(20);
+    // A moment is another where it is built another way, but only where it is being built.
+    const word = (moment: number, by = build) => chain.wordAt(moment, paths, 0, by);
+    expect(word(none + 0.5)).not.toBe(word(none + 0.5, usual('flip')));
+    if (last) expect(word(0.5)).toBe(word(0.5, usual('flip')));
+  }
+  // With nothing to go to, it stands.
+  const alone = chainOf(from, [], settings);
+  for (const moment of [0, 0.4]) expect(alone.at(moment, [])).toEqual(from.tiles);
+});

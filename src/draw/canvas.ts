@@ -10,6 +10,12 @@ import { readyStamp, type ReadyStamp } from './stamp2d';
 /** What a tile that lies flat is put through, which is nothing. */
 const FLAT = [1, 0, 0, 1] as const;
 
+/**
+ * How far a letter is turned under a camera that moves, in radians, which is not to be seen. One that is quite upright
+ * the browser stands on whole pixels, from each of which it would step to the next.
+ */
+const ASKEW = 1e-3;
+
 export function canvasRenderer(surface: Surface): Renderer {
   // Either kind of canvas gives the same context, which the types of the two together do not say.
   const context = (surface as OffscreenCanvas).getContext('2d');
@@ -59,7 +65,8 @@ export function canvasRenderer(surface: Surface): Renderer {
         const tile = tiles[i]!;
         const stamp = stamps[tile.stamp]!;
         if (!inSight(tile, stamp.reach, view, edges)) continue;
-        const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180;
+        const askew = view.moving && stamp.baseline !== undefined ? ASKEW : 0;
+        const turn = ((Math.round((tile.turn ?? 0) * 10) / 10) * Math.PI) / 180 + askew;
         const size = Number(tidy(tile.scale)) * view.scale;
         const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size];
         // Turned first, and then narrowed the way it is turning over.

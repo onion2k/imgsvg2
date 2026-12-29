@@ -10,7 +10,9 @@ import { canvasRenderer } from '../src/draw/canvas';
 import { edgesOf, type Edges, type Renderer, type Surface, type View } from '../src/draw/renderer';
 import { croppedLike } from '../src/core/rebuild';
 import { sampler } from '../src/core/image';
+import { idling, type IdleId } from '../src/core/idle';
 import { usual, type Path } from '../src/core/movement';
+import { through, type Camera } from '../src/draw/camera';
 import { chainOf, finishLink, linkOf } from '../src/draw/chain';
 import type { Stamp } from '../src/core/stamp';
 import { readyStamp } from '../src/draw/stamp2d';
@@ -35,6 +37,12 @@ export interface Case {
   readonly moment?: number;
   /** How they go, where it is not a plain scatter. */
   readonly motion?: Partial<Path>;
+  /** Whether they go on from the third to nothing, at 3, and come from there to the first, at 4. */
+  readonly builds?: boolean;
+  /** What they do as they stand, as strongly as they can. */
+  readonly idle?: IdleId;
+  /** What the camera does, from the zoom there is, and how far it has come, from 0 to 1. */
+  readonly camera?: Camera & { readonly part: number };
   readonly width?: number;
   readonly height?: number;
 }
@@ -105,12 +113,15 @@ function viewOf(scene: Scene, zoom: Zoom, width: number, height: number, [across
 /** What the browser makes of the file, seen from the view: the file nested whole inside a canvas-sized one. */
 async function ofFile(
   scene: Scene,
-  { width, height, scale, x, y }: View,
+  { width, height, scale, x, y, within }: View,
   canvas = Object.assign(document.createElement('canvas'), { width, height }),
 ): Promise<HTMLCanvasElement> {
   const outer = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
-    `<g transform="translate(${x} ${y}) scale(${scale})">${writeSvg(scene)}</g></svg>`,
+    ...(within
+      ? [`<clipPath id="within"><path d="M${within.left} ${within.top}H${within.right}V${within.bottom}H${within.left}Z"/></clipPath>`] // prettier-ignore
+      : []),
+    `<g${within ? ' clip-path="url(#within)"' : ''}><g transform="translate(${x} ${y}) scale(${scale})">${writeSvg(scene)}</g></g></svg>`,
   ].join('');
   const url = URL.createObjectURL(new Blob([outer], { type: 'image/svg+xml' }));
   const image = new Image();
@@ -278,6 +289,7 @@ function onTheWay(
   kind: Picture,
   moment: number,
   motion?: Partial<Path>,
+  builds?: boolean,
 ): { start: Scene; scene: Scene } {
   const [image, all] = [picture(kind), settle({ ...DEFAULTS, ...settings })];
   const other = croppedLike(picture(kind === 'white' ? 'busy' : 'white'), image);
@@ -296,7 +308,7 @@ function onTheWay(
   const path = { ...usual('scatter'), ...motion };
   return {
     start: chain.scene,
-    scene: { ...chain.scene, tiles: [...chain.at(moment, [path, path], 0.5)] },
+    scene: { ...chain.scene, tiles: [...chain.at(moment, [path, path], 0.5, builds ? path : undefined)] },
   };
 }
 
@@ -309,16 +321,21 @@ async function drawBoth({
   fault,
   moment,
   motion,
+  builds,
+  idle,
+  camera,
   width = 600,
   height = 400,
 }: Case) {
-  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment, motion);
-  const scene = moved?.scene ?? lay(settings, kind);
-  const view = viewOf(scene, zoom, width, height, pan);
+  const moved = moment === undefined ? undefined : onTheWay(settings, kind, moment, motion, builds);
+  const stood = moved?.scene ?? lay(settings, kind);
+  const scene = idle ? { ...stood, tiles: idling(stood, idle, { x: 0.4, y: 0.6 })(stood.tiles, 0.2, 1) } : stood;
+  const seen = viewOf(scene, zoom, width, height, pan);
+  const view = camera ? through(seen, scene, undefined, camera, camera.part) : seen;
   const surface = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
   const drawing = make(renderer, surface);
-  drawing.show(moved?.start ?? (fault ? faulty(scene, view, fault) : scene));
-  if (moved) drawing.move(fault ? faulty(scene, view, fault).tiles : scene.tiles);
+  drawing.show(moved?.start ?? (fault ? faulty(scene, view, fault) : stood));
+  if (moved || idle) drawing.move(fault ? faulty(scene, view, fault).tiles : scene.tiles);
   // Looked at whole first, so that moving in has to cope with what that left behind.
   drawing.look(viewOf(scene, 'fit', width, height));
   if (pan) drawing.look(viewOf(scene, zoom, width, height));
@@ -356,6 +373,50 @@ function inSoftware(width: number, height: number): HTMLCanvasElement {
 }
 
 export const harness = {
+  /**
+   * Letters looked at by a moving camera, a tenth of a pixel lower each time: how low the ink of the topmost row is on
+   * average, each time, which is to be a tenth of a pixel too.
+   */
+  sinking(renderer: Kind, moving: boolean): number[] {
+    const scene = lay({ shape: 'words', text: 'EH', across: 10, gap: 6, background: 'none' }, 'white');
+    const surface = document.createElement('canvas');
+    const drawing = make(renderer, surface);
+    drawing.show(scene);
+    const [width, height] = [400, 420];
+    const scale = (width - 20) / scene.width;
+    return Array.from({ length: 21 }, (_, i) => {
+      drawing.look({ width, height, scale, x: 10, y: 10 + i / 10, moving });
+      const data = seenOn(surface, width, height);
+      let [ink, sum] = [0, 0];
+      // Down to the middle of the gap under them, as each row steps at another time.
+      const row = Math.round(12 + (scene.width / scene.across) * scale);
+      for (let at = 3; at < row * width * 4; at += 4) {
+        ink += data[at]!;
+        sum += data[at]! * Math.floor((at >> 2) / width);
+      }
+      return sum / ink;
+    });
+  },
+
+  /**
+   * A camera pulling back over small tiles, looked at in so many steps: how bright each frame is, on average.
+   */
+  pulling(settings: Partial<Settings>, close: number, steps: number): number[] {
+    const scene = lay(settings, 'white');
+    const [width, height] = [800, Math.round((800 * scene.height) / scene.width)];
+    const surface = document.createElement('canvas');
+    const drawing = make('webgl', surface);
+    drawing.show(scene);
+    const base: View = { width, height, scale: width / scene.width, x: 0, y: 0 };
+    const reds: number[] = [];
+    for (let i = 0; i <= steps; i++) {
+      drawing.look(through(base, scene, undefined, { how: 'back', close, spot: { x: 0.5, y: 0.5 } }, i / steps));
+      reds.push(redOf(seenOn(surface, width, height), width, height));
+    }
+    drawing.dispose();
+    return reds;
+  },
+
   /**
    * The average red of a flat picture as a mosaic fitted in windows of these widths. The file is made into a picture
    * once, and drawn at each width.

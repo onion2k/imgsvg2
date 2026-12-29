@@ -64,10 +64,15 @@ export interface Path {
   readonly spin: number;
 }
 
-/** The way through several pictures: from the first to each of the others, and home again. */
+/** The way through the pictures: from the first to each of the others, and home again. */
 export interface Route {
   /** How the tiles come to each picture after the first. They go home from the last with the motion they came to it with. */
   readonly paths: readonly Path[];
+  /**
+   * How the first picture comes from nothing, and the last goes to nothing, where they do: there is then a stop with
+   * nothing in it after the last.
+   */
+  readonly build?: Path | undefined;
   /** How long they take to cross, and how long each picture stands, in seconds. */
   readonly duration: number;
   readonly pause: number;
@@ -75,7 +80,7 @@ export interface Route {
   readonly loops: boolean;
 }
 
-export const TIMES: Omit<Route, 'paths'> = { duration: 3.6, pause: 1.2, loops: true };
+export const TIMES: Omit<Route, 'paths' | 'build'> = { duration: 3.6, pause: 1.2, loops: true };
 
 export const MOTION_LIMITS = {
   duration: { min: 1, max: 10, step: 0.1 },
@@ -117,7 +122,7 @@ const WAVES: Partial<Record<WayId, readonly [x: number, y: number]>> = {
 };
 
 /** When a tile sets off, from 0 for the first to 1 for the last, by where it is, from 0 to 1 each way, and its luck. */
-function orderOf(way: WayId): (x: number, y: number, luck: number) => number {
+export function orderOf(way: WayId): (x: number, y: number, luck: number) => number {
   const wave = WAVES[way];
   if (wave) {
     const [across, down] = wave;
@@ -133,7 +138,7 @@ function orderOf(way: WayId): (x: number, y: number, luck: number) => number {
 }
 
 /** Which way a tile tips over, as a length of 1: the way the wave goes, so that it seems to be what turns it. */
-function tipOf(way: WayId): (x: number, y: number) => { x: number; y: number } {
+export function tipOf(way: WayId): (x: number, y: number) => { x: number; y: number } {
   const wave = WAVES[way];
   if (wave) {
     const [x, y] = wave.map((part) => (Math.abs(part) < 0.5 ? 0 : Math.sign(part)));
@@ -148,54 +153,82 @@ function tipOf(way: WayId): (x: number, y: number) => { x: number; y: number } {
 }
 
 /** How much larger a tile is halfway, where it has a third of the picture or more to cross. */
-const LIFTS = 0.35;
+export const LIFTS = 0.35;
 
 /** So that the paths are not drawn from the chances the mosaic is. */
-const PATHS = 0x1b873593;
+export const PATHS = 0x1b873593;
 
-/**
- * How long the pictures stand, the tiles take to cross, and the two are together, in milliseconds: whole ones, for any
- * tenth of a second.
- */
-function timesOf({ duration, pause }: Route) {
-  const [stands, crosses] = [pause * 1000, duration * 1000];
-  return { stands, crosses, step: stands + crosses };
+/** How long there is nothing to see between going and coming, in milliseconds: a breath, however long the pictures stand. */
+const EMPTY = 250;
+
+/** A stop on the way round and the crossing from it, in milliseconds. */
+interface Lap {
+  /** Which picture it is or, one past the last of them, that it is the stop with nothing in it. */
+  readonly stop: number;
+  readonly at: number;
+  readonly stands: number;
+  readonly crosses: number;
 }
 
+/** All the stops, in the order they are come to. Whole milliseconds, for any tenth of a second. */
+function lapsOf({ paths, build, duration, pause, loops }: Route): Lap[] {
+  const [stands, crosses] = [pause * 1000, duration * 1000];
+  const none = paths.length + 1;
+  // One by itself has nowhere to go, and stands for all the time there is.
+  if (!build && !paths.length) return [{ stop: 0, at: 0, stands: stands + crosses, crosses: 0 }];
+  const pictures = Array.from({ length: none }, (_, stop) => stop);
+  // Round and round starts on a picture, for a video to be known by. One that ends there starts from nothing.
+  const stops = !build ? pictures : loops ? [...pictures, none] : [none, ...pictures];
+  let at = 0;
+  return stops.map((stop) => {
+    const lap = { stop, at, stands: stop === none ? EMPTY : stands, crosses };
+    at += lap.stands + crosses;
+    return lap;
+  });
+}
+
+const endOf = ({ at, stands, crosses }: Lap): number => at + stands + crosses;
+
 /** All the way round, in milliseconds. */
-const roundOf = (route: Route): number => (route.paths.length + 1) * timesOf(route).step;
+const roundOf = (route: Route): number => endOf(lapsOf(route).at(-1)!);
+
+/** Which lap it is, so long after the start, and how far into it. */
+function lapAt(elapsed: number, laps: readonly Lap[]): { readonly lap: Lap; readonly since: number } {
+  const now = elapsed % endOf(laps.at(-1)!);
+  const lap = laps.findLast(({ at }) => at <= now)!;
+  return { lap, since: now - lap.at };
+}
 
 /** How long it is, in milliseconds: all the way round or, where it is to end at the last picture, only so far. */
-export const lengthOf = (route: Route): number => roundOf(route) - (route.loops ? 0 : timesOf(route).crosses);
+export const lengthOf = (route: Route): number => roundOf(route) - (route.loops ? 0 : lapsOf(route).at(-1)!.crosses);
 
-/** When the tiles set off from a picture, counted from 0, in milliseconds. */
-export function startsOf(route: Route, picture: number): number {
-  const { stands, step } = timesOf(route);
-  return picture * step + stands;
+/** When the tiles set off from a picture, or from nothing, counted from 0, in milliseconds. */
+export function startsOf(route: Route, stop: number): number {
+  const { at, stands } = lapsOf(route).find((lap) => lap.stop === stop)!;
+  return at + stands;
 }
 
 /**
  * Which moment it is, so long after the start. A whole number is a picture standing, 0 being the first, and what lies
- * between two is the way from the one to the other. After the last comes the way home.
+ * between two is the way from the one to the other. After the last comes the way home, by way of nothing where they are
+ * built: that is then a whole number too, one past the last.
  */
 export function momentAt(elapsed: number, route: Route): number {
-  const { stands, crosses, step } = timesOf(route);
-  const now = elapsed % roundOf(route);
-  const picture = Math.floor(now / step);
-  return picture + Math.max(0, (now - picture * step - stands) / crosses);
+  const { lap, since } = lapAt(elapsed, lapsOf(route));
+  return lap.stop + Math.max(0, (since - lap.stands) / lap.crosses);
 }
 
-/** How long after the start it is under other times, for the tiles to be where they are and going the same way. */
+/** How long after the start it is by another route, for the tiles to be where they are and going the same way. */
 export function retimed(elapsed: number, was: Route, now: Route): number {
-  const [old, fresh] = [timesOf(was), timesOf(now)];
-  const round = elapsed % roundOf(was);
-  const picture = Math.floor(round / old.step);
-  const since = round - picture * old.step;
+  const { lap: old, since } = lapAt(elapsed, lapsOf(was));
+  const fresh = lapsOf(now).find(({ stop }) => stop === old.stop);
+  // Nothing is no longer come to, and the first picture is what came of it.
+  if (!fresh) return 0;
   const within =
     since < old.stands
       ? (since / old.stands) * fresh.stands
       : fresh.stands + ((since - old.stands) / old.crosses) * fresh.crosses;
-  return picture * fresh.step + within;
+  return fresh.at + within;
 }
 
 /**
@@ -212,13 +245,17 @@ export function onwards(
   return { elapsed: later % roundOf(route), over: !route.loops && elapsed < end && later >= end };
 }
 
-/** Between which two of so many pictures a moment is, and how far from the one to the other, from 0 to 1. */
+/**
+ * Between which two of so many pictures a moment is, and how far from the one to the other, from 0 to 1. Where they are
+ * built, one past the last is the stop with nothing in it.
+ */
 export function stepAt(
   moment: number,
   pictures: number,
+  builds = false,
 ): { readonly from: number; readonly to: number; readonly part: number } {
-  if (moment <= 0 || moment >= pictures) return { from: 0, to: 1, part: 0 };
-  const last = pictures - 1;
+  const last = pictures - 1 + (builds ? 1 : 0);
+  if (moment <= 0 || moment >= last + 1) return { from: 0, to: 1, part: 0 };
   // Home is a crossing like any other. Were it the way there run backwards, its wave would go against its direction.
   if (moment > last) return { from: last, to: 0, part: moment - last };
   const to = Math.ceil(moment);
@@ -253,9 +290,9 @@ export function joined(from: Scene, to: Scene): Joined {
 const sizeOf = (stamp: Stamp): number =>
   (stamp.kind === 'text' ? stamp.size : Math.max(stamp.box.width, stamp.box.height)) || 1;
 
-const eased = (part: number): number => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2);
+export const eased = (part: number): number => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2);
 /** One that starts outside the picture would otherwise set off too late to be there by the end. */
-const inside = (part: number): number => Math.min(1, Math.max(0, part));
+export const inside = (part: number): number => Math.min(1, Math.max(0, part));
 const between = (from: number, to: number, part: number): number => from + (to - from) * part;
 
 /** A colour that changes does so as evenly as the tile moves. */
@@ -266,7 +303,7 @@ function tint(now: Live, from: DrawnTile, to: DrawnTile, part: number): void {
   now.a = between(from.a, to.a, part);
 }
 
-type Live = { -readonly [K in keyof DrawnTile]: DrawnTile[K] };
+export type Live = { -readonly [K in keyof DrawnTile]: DrawnTile[K] };
 
 interface Mover {
   /** For one that comes from nowhere, what it will be, of no size. */
@@ -278,16 +315,22 @@ interface Mover {
   readonly lifts: number;
   /** How far it turns: the short way round, and then as often as it is to spin. */
   readonly turns: number;
+  readonly lucks: readonly [from: number, to: number];
   /** Rewritten at every moment, as there can be 60,000 of them to a frame. */
   readonly now: Live;
 }
 
 /** Chance for a place, the same in both pictures however many tiles each has. */
-function luckAt({ x, y }: DrawnTile, seed: number): number {
+export function luckAt({ x, y }: DrawnTile, seed: number): number {
   let mixed = Math.imul(Math.round(x * 16) ^ seed, 0x9e3779b1) ^ Math.imul(Math.round(y * 16), 0x85ebca6b);
   mixed = Math.imul(mixed ^ (mixed >>> 15), 0x2c1b3c6d);
   return ((mixed ^ (mixed >>> 13)) >>> 0) / 2 ** 32;
 }
+
+/** So that what tiles do as they stand is drawn from no other chance. */
+const RESTS = 0x52dce729;
+/** The chance of a tile that is in its place, from 0 to 1, by which it is out of step with those beside it. */
+export const restingLuck = (tile: DrawnTile): number => luckAt(tile, RESTS);
 
 interface Flipper {
   readonly tile: DrawnTile;
@@ -398,6 +441,7 @@ export function moving(
       bends: bends(luck),
       lifts: LIFTS * Math.min(1, far * 3),
       turns: 360 * spin + (to ? ((((to.turn ?? 0) - (tile.turn ?? 0)) % 360) + 540) % 360 - 180 : 0), // prettier-ignore
+      lucks: [restingLuck(tile), restingLuck(to ?? tile)],
       now: { ...tile },
     };
   };
@@ -410,8 +454,9 @@ export function moving(
   const left = standing.map((one, i) => one ?? mover(i, undefined));
   const all = [...movers, ...left.filter(({ to }) => !to)];
 
-  const put = ({ from: old, to, bends: bend, lifts, turns, now }: Mover, part: number): Live => {
+  const put = ({ from: old, to, bends: bend, lifts, turns, lucks: [luck, next], now }: Mover, part: number): Live => {
     const e = eased(part);
+    now.luck = between(luck, next, e);
     if (spin || old.turn !== undefined || to?.turn !== undefined) now.turn = (old.turn ?? 0) + turns * e;
     if (!to) {
       now.scale = old.scale * (1 - e);

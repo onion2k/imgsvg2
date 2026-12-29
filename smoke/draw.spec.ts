@@ -486,6 +486,44 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
     moment: 0.49,
     motion: { ...usual('flip'), spread: 100 },
   },
+  'going to nothing': { settings: { shape: 'hex', across: 24 }, moment: 2.5, builds: true, motion: usual('sweep') },
+  'come to nothing': { settings: { shape: 'hex', across: 24, gap: 3 }, moment: 3, builds: true },
+  'coming from nothing': { settings: { shape: 'creatures', across: 20 }, moment: 3.5, builds: true },
+  'winding out from nothing': {
+    settings: { shape: 'blocks', across: 24 },
+    moment: 3.6,
+    builds: true,
+    motion: usual('swirl'),
+  },
+  'flipping up from nothing': {
+    settings: { shape: 'square', across: 20 },
+    moment: 3.5,
+    builds: true,
+    motion: { ...usual('flip'), spread: 80 },
+  },
+  rippling: { settings: { shape: 'hex', across: 24 }, idle: 'ripple' },
+  breathing: { settings: { shape: 'penrose', across: 20 }, idle: 'breathe' },
+  shimmering: { settings: { shape: 'truchet', across: 20 }, idle: 'shimmer' },
+  'a close-up': {
+    settings: { shape: 'creatures', across: 40 },
+    camera: { how: 'back', close: 8, spot: { x: 0.3, y: 0.7 }, part: 0 },
+  },
+  'a close-up with bars beside it': {
+    settings: { shape: 'hex', across: 24 },
+    camera: { how: 'drift', close: 2.3, spot: { x: 0.9, y: 0.2 }, part: 0.4 },
+    height: 600,
+  },
+  'a close-up of small tiles with bars beside it': {
+    settings: { shape: 'hex', across: 120 },
+    camera: { how: 'in', close: 1.5, spot: { x: 0.1, y: 0.2 }, part: 0.6 },
+    height: 600,
+  },
+  'a close-up of a crossing, shimmering': {
+    settings: { shape: 'puzzle', across: 40 },
+    moment: 0.5,
+    idle: 'shimmer',
+    camera: { how: 'back', close: 6, spot: { x: 0.5, y: 0.5 }, part: 0.2 },
+  },
   'moving, near': { settings: { shape: 'hex', across: 40, scaling: 'soft' }, zoom: 3, pan: [0.4, 0.6], moment: 0.7 },
 })) {
   for (const renderer of RENDERERS) {
@@ -493,6 +531,36 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
       close(await compare(page, { ...wanted, renderer }), renderer, name);
     });
   }
+}
+
+for (const renderer of RENDERERS) {
+  test(`${renderer} has letters go smoothly under a camera that moves, and stand as in the file under one that does not`, async ({
+    page,
+  }) => {
+    const sinking = (moving: boolean) =>
+      page.evaluate(([kind, how]) => window.harness.sinking(kind, how), [renderer, moving] as const);
+    const off = (found: number[]) => Math.max(...found.map((at, i) => Math.abs(at - found[0]! - i / 10)));
+    const [moving, standing] = [await sinking(true), await sinking(false)];
+    console.log(`${renderer} letters: ${off(moving).toFixed(3)} moving, ${off(standing).toFixed(3)} standing`);
+    // The browser's own letters go by quarters of a pixel, which is as fine as it has them.
+    expect(off(moving)).toBeLessThan(renderer === 'webgl' ? 0.15 : 0.3);
+    expect(off(standing)).toBeGreaterThan(0.5);
+  });
+}
+
+// The 2D canvas draws every size of tile the same way, so it has no such step to take.
+for (const settings of [
+  { shape: 'hex', across: 120, gap: 1 },
+  { shape: 'square', across: 100, gap: 0, size: 14 },
+] as const) {
+  test(`webgl pulls back over small tiles without a step in how bright they are: ${settings.shape}`, async ({
+    page,
+  }) => {
+    const reds = await page.evaluate((some) => window.harness.pulling(some, 4, 60), settings);
+    const steps = reds.slice(1).map((red, i) => Math.abs(red - reds[i]!));
+    console.log(`webgl ${settings.shape} pulling back: ${Math.max(...steps).toFixed(2)} at most, ${reds.map((red) => red.toFixed(1)).join(' ')}`); // prettier-ignore
+    expect(Math.max(...steps)).toBeLessThan(1);
+  });
 }
 
 test('small tiles are still drawn where there is no room to draw them large', async ({ page }) => {

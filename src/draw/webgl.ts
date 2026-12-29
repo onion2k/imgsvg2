@@ -21,7 +21,7 @@ import {
 } from './renderer';
 import { build } from './shader';
 import { readyStamp, type ReadyStamp } from './stamp2d';
-import { chooseTimes, enlarged, timesFor, MOST_TIMES, type Region } from './supersample';
+import { chooseTimes, enlarged, timesFor, MOST_TIMES, SMALL_MOVING, type Region } from './supersample';
 
 export interface WebglOptions {
   /** Refuse a WebGL that is done in software, where the 2D canvas would be the faster. */
@@ -49,6 +49,7 @@ layout(location=5) in vec2 tip;
 uniform vec3 view;
 uniform vec2 size;
 uniform float times;
+uniform bool moving;
 uniform highp sampler2D stamps;
 out vec2 uv;
 flat out vec4 tint;
@@ -68,8 +69,9 @@ void main() {
   vec2 q = (r - tip * dot(tip, r) + at) * view.x + view.yz;
   // The file's letters stand on whole pixels of the canvas, of which "times" of these make one, so they are moved to
   // stand on the same ones. A turned letter stands where it falls. One turned by less than the file writes, which is a
-  // tenth of a degree, is upright there, and so is one that is turning over straight up or across.
-  if (what.z > 0.5 && abs(turnScale.x) < radians(0.05) && abs(tip.x * tip.y) < 1e-4) {
+  // tenth of a degree, is upright there, and so is one that is turning over straight up or across. Under a camera that
+  // moves none do, or they would step from pixel to pixel.
+  if (!moving && what.z > 0.5 && abs(turnScale.x) < radians(0.05) && abs(tip.x * tip.y) < 1e-4) {
     float base = at.y * view.x + view.z + ceil(what.w * turnScale.y * (1.0 - tip.y * tip.y) * view.x / times * 64.0) / 64.0 * times;
     q.y += floor(base / times + 0.5) * times - base;
   }
@@ -139,6 +141,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
   const program = build(gl, VERTEX, FRAGMENT);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const [uView, uSize, uEdges, uTimes] = [uniform('view'), uniform('size'), uniform('edges'), uniform('times')];
+  const uMoving = uniform('moving');
   const larger = enlarged(gl);
   const vertices = gl.createVertexArray();
   const corners = gl.createBuffer();
@@ -248,13 +251,16 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     const pitch = (scene.width / scene.across) * scene.finest * view.scale;
     // Where only some are that small, no larger than they need, as the stamps of the rest are large to draw as it is.
     const uneven = scene.finest < 1;
-    const enough = uneven ? Math.min(mostTimes, timesFor(pitch)) : mostTimes;
-    let times = chooseTimes(pitch, region.width, region.height, largest, enough);
+    // Under a camera that moves it comes down a step at a time, each too small to be seen.
+    const small = view.moving ? SMALL_MOVING : undefined;
+    const enough = uneven || small ? Math.min(mostTimes, timesFor(pitch, small)) : mostTimes;
+    let times = chooseTimes(pitch, region.width, region.height, largest, enough, small);
     if (times > 1 && !larger.begin(region.width * times, region.height * times)) times = 1;
     // Zoomed in, or with no room, the frame is not wanted and is given back.
     if (times === 1) larger.free();
     // What is drawn into: the canvas itself, or the region of it, `times` as large.
-    const onto =
+    const { within } = view;
+    const onto: View =
       times === 1
         ? view
         : {
@@ -263,6 +269,14 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
             scale: view.scale * times,
             x: (view.x - region.x) * times,
             y: (view.y - region.y) * times,
+            ...(within && {
+              within: {
+                left: (within.left - region.x) * times,
+                top: (within.top - region.y) * times,
+                right: (within.right - region.x) * times,
+                bottom: (within.bottom - region.y) * times,
+              },
+            }),
           };
     // A power of two, two to four times as fine as what is drawn into, so that it is drawn again only now and then.
     // Those drawn large and averaged down are fine enough at half that.
@@ -277,6 +291,7 @@ function rendererOn(gl: WebGL2RenderingContext, surface: Surface, options: Webgl
     gl.uniform3f(uView, onto.scale, onto.x, onto.y);
     gl.uniform2f(uSize, onto.width, onto.height);
     gl.uniform1f(uTimes, times);
+    gl.uniform1i(uMoving, view.moving ? 1 : 0);
     gl.uniform4f(uEdges, edges.left, edges.top, edges.right, edges.bottom);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, held.instances);
     if (times > 1) larger.resolve(region, times, view.height);

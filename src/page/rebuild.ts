@@ -1,10 +1,9 @@
 /**
- * The Rebuild group: the pictures made from the tiles of the first, which of them is on show, and the tiles going from
- * one to the next and into a video. None of it is in the settings, since a link cannot hold a picture.
+ * The Video group: the pictures made from the tiles of the first, which of them is on show, and the tiles going from
+ * nothing and from one to the next, and into a video. None of it is in the settings, since a link cannot hold a picture.
  */
 import {
   lengthOf,
-  momentAt,
   MOTION_LIMITS,
   MOVEMENTS,
   onwards,
@@ -18,11 +17,14 @@ import {
   type Route,
   type WayId,
 } from '../core/movement';
+import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
+import { stageAt, type Stage } from '../draw/staging';
 import { numberControl } from './controls';
 import { createPictures } from './pictures';
 import { NoFilm, type Preview } from './preview';
+import { createStaging } from './staging';
 
 interface Size {
   readonly width: number;
@@ -35,14 +37,16 @@ export interface Rebuild {
   /** There is a first picture, of this name, whose tiles there are to use. */
   ready(name: string): void;
   /**
-   * Something is drawn otherwise now, so large and on a background that is clear or is not: what moves is stopped, and
-   * what is being worked out is let go.
+   * Something is drawn otherwise now, so large, in this shape and on a background that is clear or is not: what moves is
+   * stopped, and what is being worked out is let go.
    */
-  changed(clear: boolean, size: Size): void;
+  changed(clear: boolean, size: Size, shape: ShapeId): void;
   /** Works out which tile goes where in a picture, or in all of them, unless something changes first. */
   matched(picture?: number): Promise<boolean>;
   /** Puts it at a moment, for a test. */
   hold(moment: number): void;
+  /** The same, but at so many seconds into the video, with all there is to see. */
+  holdAt(seconds: number): void;
   film(): Promise<Film>;
 }
 
@@ -53,6 +57,8 @@ const RECOLOUR = { min: 0, max: 100, usual: 100 } as const;
 const LONGEST_FRAME = 100;
 /** How long the tiles may be worked at before it is said how far that has got, in milliseconds. */
 const SOON = 300;
+/** How long one picture by itself stands until it is told otherwise, in seconds. */
+const ALONE = 3;
 
 /** Calls something with each tenth that is reached, and no more often, or whoever hears the page would hear nothing else. */
 function tenths(told: (hundredths: number) => void): (part: number) => void {
@@ -107,18 +113,22 @@ export function createRebuild(
   mosaic.append(cutting);
 
   let times = TIMES;
+  /** How long a picture stands, once that has been asked for. */
+  let pause: number | undefined;
+  let shape: ShapeId = 'square';
   let frame: FrameId = 'picture';
   let fit: FitId = 'fill';
   let size: Size = { width: 1, height: 1 };
-  /** How the tiles came to the last picture there was, for the next to begin with. */
-  let last: Path = usual('sweep');
+  /** The first picture, and how it comes from nothing and the last goes to it. One that is added begins with the same. */
+  const first = { number: 0, name: '', path: usual('sweep') };
   /** Goes up with each change, so that what was begun before it can tell. */
   let turn = 0;
   let ticking = 0;
   let playing = false;
-  /** While it plays: which moment it is, and how long after the start, in milliseconds. */
-  let moment = 0;
+  /** While it plays: what there was to see last, how long after the start, and since it was begun, in milliseconds. */
+  let seen: Stage = { moment: 0 };
   let elapsed = 0;
+  let since = 0;
   /** Goes up with each time it is played, as one may be stopped and begun again while the first is still waiting. */
   let plays = 0;
   let filming = false;
@@ -136,11 +146,22 @@ export function createRebuild(
   };
   const pictures = createPictures(
     { list: find('pictures'), file: find<HTMLInputElement>('more'), full: find('full-hint') },
-    { changed: (fresh) => listed(fresh), chosen: () => redraw(), say, path: () => last },
+    { changed: (fresh) => listed(fresh), chosen: () => redraw(), say, path: () => first.path },
   );
   const paths = (): readonly Path[] => pictures.added.map(({ path }) => path);
-  const route = (): Route => ({ paths: paths(), ...times });
-  const stand = () => preview.at(pictures.shown, paths());
+  const rows = createStaging(group, mosaic, {
+    changed: () => moved(),
+    built: (change) => reroute(change),
+  });
+  const several = () => pictures.added.length > 0;
+  const build = () => (rows.builds ? first.path : undefined);
+  const route = (): Route => ({ paths: paths(), build: build(), ...times });
+  const see = ({ moment, ...stage }: Stage) => {
+    preview.at({ moment, paths: paths(), build: build(), stage, frame, fit });
+  };
+  const stand = () => see({ moment: pictures.shown });
+  /** Whether there is anything to see in a picture that stands. */
+  const stirs = () => rows.staging.idle !== 'none' || rows.staging.camera !== 'still';
   const cannotFilm = () => {
     canFilm = false;
     film.disabled = true;
@@ -152,6 +173,7 @@ export function createRebuild(
     if (!playing) return;
     playing = false;
     label(play, 'Play');
+    rows.mark(opened);
     if (!filming) say('');
     stand();
     preview.look();
@@ -167,7 +189,8 @@ export function createRebuild(
 
   const matched = async (picture?: number, told?: (part: number) => void): Promise<boolean> => {
     const mine = turn;
-    while (pictures.added.length && mine === turn) {
+    if (!several()) return true;
+    while (several() && mine === turn) {
       const part = await preview.finish(picture);
       if (part >= 1) return mine === turn;
       told?.(part);
@@ -194,8 +217,13 @@ export function createRebuild(
     // Said before the match is waited for, as the motion may be changed meanwhile.
     const { shown, added } = pictures;
     // One that has come to its end begins again.
-    moment = !times.loops && shown === added.length ? 0 : shown;
-    elapsed = startsOf(route(), moment);
+    const from = !times.loops && shown === added.length ? 0 : shown;
+    // From the first picture, all there is to see before the tiles set off is seen too.
+    const whole = from === 0 && (stirs() || (rows.builds && !times.loops));
+    elapsed = whole ? 0 : startsOf(route(), from);
+    since = 0;
+    seen = { moment: shown };
+    rows.mark(false);
     const mine = ++plays;
     label(play, 'Stop');
     // Refused only where the drawing has failed, which is said already.
@@ -203,8 +231,10 @@ export function createRebuild(
     if (!done || !playing || mine !== plays) return;
     let before = performance.now();
     const step = (now: number) => {
-      const next = onwards(elapsed, Math.min(LONGEST_FRAME, Math.max(0, now - before)), route());
+      const by = Math.min(LONGEST_FRAME, Math.max(0, now - before));
+      const next = onwards(elapsed, by, route());
       before = now;
+      since += by;
       elapsed = next.elapsed;
       if (next.over) {
         pictures.show(pictures.added.length);
@@ -213,10 +243,10 @@ export function createRebuild(
         redraw();
         return;
       }
-      const at = momentAt(elapsed, route());
-      if (at !== moment) {
-        moment = at;
-        preview.at(moment, paths());
+      const { moment } = seen;
+      seen = stageAt(elapsed, route(), rows.staging, since);
+      if (seen.moment !== moment || stirs()) {
+        see(seen);
         preview.look();
       }
       ticking = requestAnimationFrame(step);
@@ -232,13 +262,16 @@ export function createRebuild(
     const tell = tenths((hundredths) => {
       if (filming) say(`Making the video: ${hundredths}%`);
     });
-    return preview.film({ route: route(), frame, fit }, tell);
+    return preview.film({ route: route(), staging: rows.staging, frame, fit }, tell);
   };
 
-  /** What the controls are for: one picture after the first, or all of them. */
+  /** The pictures that are come to by a way of their own: the first is only where it comes from nothing. */
+  const comeTo = () => [...(rows.builds ? [first] : []), ...pictures.added];
+  /** What the controls are for: one of those, or all of them. */
   const meant = () => {
-    const one = pictures.added.find(({ number }) => String(number) === whose.value);
-    return one ? [one] : pictures.added;
+    const all = comeTo();
+    const one = all.find(({ number }) => String(number) === whose.value);
+    return one ? [one] : all;
   };
 
   /** The sliders, each shown what the motion says. */
@@ -249,6 +282,7 @@ export function createRebuild(
       const held = Math.min(max, Math.max(min, Number(value) || 0));
       // Tenths as they are written: a third of a tenth more would show in the box.
       const to = Number((Math.round(held / step) * step).toFixed(1));
+      if (key === 'pause') pause = to;
       if (key === 'duration' || key === 'pause') move({ ...times, [key]: to });
       else go((path) => ({ ...path, [key]: to }));
     });
@@ -256,17 +290,24 @@ export function createRebuild(
   });
   const showMotion = () => {
     // Where they are for all, what is shown is the first of them, which may be unlike the rest.
-    const path = meant()[0]?.path ?? last;
+    const path = meant()[0]?.path ?? first.path;
     showers.forEach((show) => show(path));
     movement.value = path.movement;
     const ways = Object.entries(WAYS[path.movement]);
     way.replaceChildren(...ways.map(([id, label]) => new Option(label, id)));
     way.value = path.way;
-    way.disabled = ways.length < 2;
+    // One picture that is not built goes nowhere.
+    const stays = !comeTo().length;
+    const nowhere = ways.length < 2;
+    movement.disabled = stays;
+    way.disabled = stays || nowhere;
     const flips = path.movement === 'flip';
-    for (const input of find('curve-place').querySelectorAll('input')) input.disabled = flips;
-    find('flip-hint').hidden = !flips;
-    find('scatter-hint').hidden = !way.disabled;
+    for (const key of ['spread', 'curve', 'spin'])
+      for (const input of find(`${key}-place`).querySelectorAll('input'))
+        input.disabled = stays || (key === 'curve' && flips);
+    find('flip-hint').hidden = stays || !flips;
+    find('scatter-hint').hidden = stays || !nowhere;
+    find('still-hint').hidden = !stays || stirs();
     showFilm();
   };
   /** How long and how large the video is, and what it keeps of the mosaic. */
@@ -274,21 +315,25 @@ export function createRebuild(
     const { width, height } = framing(size, frame, fit);
     find('film-length').textContent = `The video is ${lengthOf(route()) / 1000} seconds long, ${width} × ${height}.`;
     for (const input of fits) input.disabled = frame === 'picture';
-    const keeps = pictures.added.length ? kept(size, frame, fit) : undefined;
+    const keeps = opened ? kept(size, frame, fit) : undefined;
     cutting.hidden = !keeps;
     if (keeps) for (const side of ['left', 'top', 'width', 'height'] as const) cutting.style[side] = `${keeps[side]}%`;
   };
   /** The tiles go another way, or in another time, from now on. What plays goes on from the moment it is at. */
   const go = (change: (path: Path) => Path) => {
-    for (const one of meant()) one.path = change(one.path);
+    // Told of all, the first follows though it is not built, or it would come another way once it was.
+    for (const one of whose.value === 'all' ? new Set([first, ...meant()]) : meant()) one.path = change(one.path);
     moved();
   };
-  const move = (to: typeof times) => {
-    if (playing && (to.duration !== times.duration || to.pause !== times.pause))
-      elapsed = retimed(elapsed, route(), { ...route(), ...to });
-    times = to;
+  /** The way round is another, and what plays is to be at the same moment of it. */
+  const reroute = (change: () => void) => {
+    const was = route();
+    change();
+    if (playing) elapsed = retimed(elapsed, was, route());
+    showWhose();
     moved();
   };
+  const move = (to: typeof times) => reroute(() => (times = to));
   const moved = () => {
     showMotion();
     // What is being filmed is no longer what is asked for.
@@ -297,7 +342,8 @@ export function createRebuild(
       stand();
       return;
     }
-    preview.at(moment, paths());
+    seen = stageAt(elapsed, route(), rows.staging, since);
+    see(seen);
     preview.look();
   };
   movement.addEventListener('input', () => {
@@ -345,20 +391,30 @@ export function createRebuild(
       added.map(({ number }) => number),
       fresh,
     );
-    last = added.at(-1)?.path ?? last;
-    const was = whose.value;
-    whose.replaceChildren(
-      new Option('All pictures', 'all'),
-      ...added.map(({ number, name }, i) => new Option(`${i + 2} ${name}`, String(number))),
-    );
-    whose.value = was;
-    if (whose.selectedIndex < 0 || added.length < 2) whose.value = 'all';
-    find('whose-row').hidden = added.length < 2;
-    options.hidden = !added.length;
+    suit();
+    showWhose();
+    find('recolour-place').hidden = !added.length;
     find('rebuild-about').hidden = added.length > 0;
     if (added.length && !canFilm) cannotFilm();
     showMotion();
     redraw();
+  };
+  /** What nobody has chosen is as suits the pictures there are: one by itself is looked at for longer. */
+  const suit = () => {
+    rows.suit(shape, several());
+    times = { ...times, pause: pause ?? (several() ? TIMES.pause : ALONE) };
+  };
+  const showWhose = () => {
+    const was = whose.value;
+    const all = comeTo();
+    const placed = (number: number) => pictures.added.findIndex((one) => one.number === number) + 2;
+    whose.replaceChildren(
+      new Option('All pictures', 'all'),
+      ...all.map(({ number, name }) => new Option(`${number ? placed(number) : 1} ${name}`, String(number))),
+    );
+    whose.value = was;
+    if (whose.selectedIndex < 0 || all.length < 2) whose.value = 'all';
+    find('whose-row').hidden = all.length < 2;
   };
 
   // These are not settings, which is what the form takes every other control for.
@@ -404,6 +460,8 @@ export function createRebuild(
     );
   });
 
+  suit();
+  showWhose();
   showMotion();
   say('Open a first picture to begin.');
 
@@ -415,10 +473,20 @@ export function createRebuild(
       if (!opened) say('');
       opened = true;
       pictures.first(name);
+      first.name = name;
+      showWhose();
+      options.hidden = false;
+      play.disabled = false;
+      film.disabled = !canFilm;
+      if (!canFilm) cannotFilm();
+      rows.fresh();
+      rows.mark(!playing);
     },
-    changed(clear, measured) {
+    changed(clear, measured, now) {
       size = measured;
-      showFilm();
+      shape = now;
+      suit();
+      showMotion();
       find('clear-hint').hidden = !clear || !canFilm;
       turn++;
       stop();
@@ -426,8 +494,12 @@ export function createRebuild(
       stand();
     },
     matched: (picture) => matched(picture),
-    hold(at) {
-      preview.at(at, paths());
+    hold(moment) {
+      see({ moment });
+      preview.look();
+    },
+    holdAt(seconds) {
+      see(stageAt(seconds * 1000, route(), rows.staging));
       preview.look();
     },
     film: makeFilm,

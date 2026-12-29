@@ -11,8 +11,10 @@ export interface TestApi {
   svg(): Promise<string>;
   /** The scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Promise<Bitmap>;
-  /** Holds the tiles at a moment, a whole number being a picture, counted from 0, and what follows the last the way home. */
+  /** Holds the tiles at a moment, a whole number being a picture, counted from 0, and what follows the last the way home: or, where it is built, 1 past the last is nothing. */
   rebuild(moment: number): Promise<void>;
+  /** Holds all there is to see at so many seconds into the video, the camera and what tiles do as they stand included. */
+  hold(seconds: number): Promise<void>;
   /** The video, without saving it. */
   film(): Promise<Uint8Array>;
   /** Which kind is drawing, once one is. */

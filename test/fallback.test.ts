@@ -392,6 +392,73 @@ describe('the worker’s messages', () => {
   });
 });
 
+describe('one picture by itself', () => {
+  const build = usual('sweep');
+  const spot = { x: 0.5, y: 0.5 };
+  const kept = (r: ReturnType<typeof rig>) => JSON.stringify(drawing(r).tiles);
+
+  it('comes from nothing and goes to it, and stands again as it stood', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    const { tiles } = engine.show(settings(1), view(1));
+    const before = kept(r);
+    const at = (moment: number) => engine.look({ ...view(1), moment, paths: [], build });
+    at(0.5);
+    expect(kept(r)).not.toBe(before);
+    at(1);
+    expect(drawing(r).tiles).toEqual([]);
+    // Though it is nothing that is on show, the mosaic is as many tiles as it is.
+    expect(engine.show(settings(1), { ...view(1), moment: 1, paths: [], build })).toEqual({ tiles });
+    at(1.5);
+    expect(drawing(r).tiles.length).toBeGreaterThan(0);
+    at(0);
+    expect(kept(r)).toBe(before);
+    expect(engine.finish(5)).toBe(1);
+  });
+
+  it('moves as it stands, is seen by the camera, and is itself again once neither is wanted', () => {
+    const r = rig();
+    const { engine } = engineOn(r);
+    engine.show(settings(1), view(1));
+    const before = kept(r);
+    const idle = (phase: number) => ({ how: 'ripple' as const, much: 1, phase, spot });
+    const seen = [0.1, 0.2].map((phase) => {
+      engine.look({ ...view(1), stage: { idle: idle(phase) } });
+      return kept(r);
+    });
+    expect(new Set([before, ...seen]).size).toBe(3);
+    engine.look({ ...view(1), stage: { camera: { how: 'in', close: 4, spot, part: 1 } } });
+    expect(kept(r)).toBe(before);
+    expect(drawing(r).view).toMatchObject({ scale: 4, moving: true });
+    engine.look(view(1));
+    expect(drawing(r).view!.scale).toBe(1);
+    expect(drawing(r).view!.moving).toBeUndefined();
+    // Its lines are joined, so it keeps their size.
+    engine.show({ ...settings(1), shape: 'truchet' }, view(1));
+    const lines = kept(r);
+    engine.look({ ...view(1), stage: { idle: idle(0.1) } });
+    expect(kept(r)).toBe(lines);
+  });
+
+  it('is in a close-up still on a context given back, and on the canvas that takes over', () => {
+    const r = rig();
+    const { engine, give } = engineOn(r);
+    const close = { ...view(1), moment: 0.5, paths: [], build, stage: { idle: { how: 'shimmer' as const, much: 1, phase: 0.3, spot }, camera: { how: 'back' as const, close: 4, spot, part: 0 } } }; // prettier-ignore
+    engine.show(settings(1), close);
+    const before = kept(r);
+    r.first.fire('webglcontextlost');
+    r.first.fire('webglcontextrestored');
+    expect(kept(r)).toBe(before);
+    expect(drawing(r).view!.scale).toBe(4);
+    r.first.fire('webglcontextlost');
+    r.elapse();
+    give();
+    expect(drawing(r).kind).toBe('canvas');
+    expect(kept(r)).toBe(before);
+    expect(drawing(r).view!.scale).toBe(4);
+  });
+});
+
 describe('a second picture', () => {
   const second = { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => (i % 4 === 3 ? 255 : i)) }; // prettier-ignore
   const at = (moment: number, scale = 1) => ({ ...view(scale), moment, paths: [usual('scatter')] });

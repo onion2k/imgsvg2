@@ -13,6 +13,10 @@ export interface View {
   readonly scale: number;
   readonly x: number;
   readonly y: number;
+  /** Canvas pixels to stay within, where that is less than all the mosaic is on. */
+  readonly within?: Edges;
+  /** Whether it is a moving camera's, under which a letter must not step from one whole pixel to the next. */
+  readonly moving?: boolean;
 }
 
 export interface Renderer {
@@ -46,8 +50,15 @@ export interface Edges {
 }
 
 /** The mosaic's own rectangle in canvas pixels. The SVG shows nothing outside it, so neither may a renderer. */
-export function edgesOf(scene: Scene, { scale, x, y }: View): Edges {
-  return { left: x, top: y, right: x + scene.width * scale, bottom: y + scene.height * scale };
+export function edgesOf(scene: Pick<Scene, 'width' | 'height'>, { scale, x, y, within }: View): Edges {
+  const whole = { left: x, top: y, right: x + scene.width * scale, bottom: y + scene.height * scale };
+  if (!within) return whole;
+  return {
+    left: Math.max(whole.left, within.left),
+    top: Math.max(whole.top, within.top),
+    right: Math.min(whole.right, within.right),
+    bottom: Math.min(whole.bottom, within.bottom),
+  };
 }
 
 /**

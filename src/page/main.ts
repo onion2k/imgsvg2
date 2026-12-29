@@ -110,7 +110,7 @@ function draw(): void {
   waiting = 0;
   const measured = measureMosaic(size, settings);
   const { name } = SHAPES[settings.shape];
-  rebuild?.changed(settings.background === 'none', measured);
+  rebuild?.changed(settings.background === 'none', measured, settings.shape);
   const shown = rebuild?.shown ?? 0;
   mosaic.ariaLabel = loaded
     ? `The ${shown ? `${ORDINALS[shown - 1]} picture, made from the first one's tiles` : 'picture as a mosaic'}: ${name}, ${measured.across} tiles across.`
@@ -365,6 +365,12 @@ window.imgsvg = {
     flush();
     await rebuild!.matched();
     rebuild!.hold(moment);
+    await reach().drawn();
+  },
+  async hold(seconds) {
+    flush();
+    await rebuild!.matched();
+    rebuild!.holdAt(seconds);
     await reach().drawn();
   },
   async film() {

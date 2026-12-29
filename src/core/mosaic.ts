@@ -53,6 +53,8 @@ export interface DrawnTile {
    * length, so that nought is flat and 1 is edge on. No file that is given out has one.
    */
   readonly tip?: { readonly x: number; readonly y: number } | undefined;
+  /** For one on its way: the chance of its place, from 0 to 1, as that goes over from the place it left to the next. */
+  readonly luck?: number | undefined;
 }
 
 /** A mosaic laid out, in pixels, and not yet drawn or written. */
@@ -194,7 +196,7 @@ export function stackedBy(stacked: Scene['stacked']): (tile: DrawnTile) => numbe
 }
 
 /** How far a stamp goes from its centre, in pixels. A letter's reach is not known without its font, so it has no end. */
-function reachOf(stamp: Stamp): number {
+export function reachOf(stamp: Stamp): number {
   if (stamp.kind === 'text') return Infinity;
   const { x, y, width, height } = stamp.box;
   return Math.hypot(Math.max(-x, x + width), Math.max(-y, y + height));

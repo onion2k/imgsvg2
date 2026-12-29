@@ -102,7 +102,7 @@
           <button type="button" data-show="shape" aria-pressed="true">Shape</button>
           <button type="button" data-show="layout" aria-pressed="false">Layout</button>
           <button type="button" data-show="colour" aria-pressed="false">Colour</button>
-          <button type="button" data-show="rebuild" aria-pressed="false">Rebuild</button>
+          <button type="button" data-show="rebuild" aria-pressed="false">Video</button>
         </div>
       </main>
 
@@ -188,9 +188,9 @@
           </div>
         </fieldset>
         <fieldset id="rebuild" data-in="rebuild">
-          <legend>Rebuild</legend>
+          <legend>Video</legend>
           <p id="rebuild-about">
-            Makes other pictures from the tiles of the first, and a video of the tiles on their way.
+            Makes a video of the tiles of one picture, or of them going on to make others that you add.
           </p>
           <div id="pictures" role="radiogroup" aria-label="Pictures" hidden></div>
           <div class="buttons">
@@ -201,15 +201,17 @@
             </label>
           </div>
           <p id="full-hint" class="hint" hidden>There can be six pictures at most.</p>
+          <div class="buttons">
+            <button id="play" type="button" disabled><span>Play</span></button>
+            <button id="film" type="button" disabled>
+              <svg class="icon"><use href="#icon-down" /></svg>
+              <span>Save video</span>
+            </button>
+          </div>
           <div id="rebuild-options" hidden>
-            <div id="recolour-place" data-unit="%">Recolour</div>
-            <div class="buttons">
-              <button id="play" type="button"><span>Play</span></button>
-              <button id="film" type="button">
-                <svg class="icon"><use href="#icon-down" /></svg>
-                <span>Save video</span>
-              </button>
-            </div>
+            <p id="still-hint" class="hint" hidden>
+              Nothing moves yet: choose a build, a camera, or what tiles do while still.
+            </p>
             <p id="film-length" class="hint"></p>
             <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
             <div class="row">
@@ -230,8 +232,16 @@
                 <label><input type="radio" name="fit" value="whole" />Whole</label>
               </div>
             </div>
+            <div id="recolour-place" data-unit="%" hidden>Recolour</div>
             <div id="motion" role="group" aria-labelledby="motion-name">
               <p id="motion-name" class="part">Motion</p>
+              <div class="row">
+                <span class="name" aria-hidden="true">Build</span>
+                <div class="choice" role="radiogroup" aria-label="Build">
+                  <label><input type="radio" name="build" value="none" />None</label>
+                  <label><input type="radio" name="build" value="both" checked />In and out</label>
+                </div>
+              </div>
               <div id="whose-row" class="row" hidden>
                 <label for="whose">Way to</label>
                 <select id="whose"></select>
@@ -253,6 +263,23 @@
                 Tiles that flip stay where they are, so their paths have no curve.
               </p>
               <div id="spin-place" data-unit="turns">Spin</div>
+              <div class="row">
+                <label for="idle">While still</label>
+                <select id="idle"></select>
+              </div>
+              <p id="lines-hint" class="hint" hidden>Only Shimmer suits lines that are joined.</p>
+              <div id="strength-place" data-unit="%">Strength</div>
+            </div>
+            <div id="filming" role="group" aria-labelledby="filming-name">
+              <p id="filming-name" class="part">Camera</p>
+              <div class="row">
+                <label for="camera">Camera</label>
+                <select id="camera"></select>
+              </div>
+              <div id="close-place" data-unit="×">Close-up</div>
+              <p id="spot-hint" class="hint" hidden>
+                Click the picture, or drag the marker on it, to say what to go close to.
+              </p>
             </div>
           </div>
           <p id="rebuild-word" class="hint" aria-live="polite"></p>

@@ -9,6 +9,8 @@ import { build } from './shader';
 
 /** A tile whose pitch on screen is under this many device pixels is drawn large. */
 const SMALL = 12;
+/** The same under a camera that moves, where the change from the one to the other must not be seen as it goes by. */
+export const SMALL_MOVING = 24;
 /** The most times larger each way. */
 export const MOST_TIMES = 4;
 /** The most pixels drawn into, about 80 MB of them. */
@@ -19,14 +21,21 @@ export const MOST_PIXELS = 20_000_000;
  * large enough not to need it, and never so many that the region passes the pixel budget or a side passes the largest
  * texture there is.
  */
-export function chooseTimes(pitch: number, width: number, height: number, largest: number, most = MOST_TIMES): number {
-  if (pitch >= SMALL || width < 1 || height < 1) return 1;
+export function chooseTimes(
+  pitch: number,
+  width: number,
+  height: number,
+  largest: number,
+  most = MOST_TIMES,
+  small = SMALL,
+): number {
+  if (pitch >= small || width < 1 || height < 1) return 1;
   const within = Math.floor(Math.sqrt(MOST_PIXELS / (width * height)));
   return Math.max(1, Math.min(most, within, Math.floor(largest / Math.max(width, height))));
 }
 
 /** How many times larger makes tiles this many pixels apart large enough. */
-export const timesFor = (pitch: number): number => Math.max(1, Math.ceil(SMALL / pitch));
+export const timesFor = (pitch: number, small = SMALL): number => Math.max(1, Math.ceil(small / pitch));
 
 /** Whole canvas pixels, from the top left. */
 export interface Region {
