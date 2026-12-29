@@ -20,13 +20,19 @@ export interface Colour {
 export type Sampler = (x: number, y: number, size: number) => Colour;
 
 /**
+ * Room for the running totals of a picture so large. One can be handed to `sampler` again for another of the same size,
+ * as the frames of a clip are, and what was read through it before is then no longer to be asked.
+ */
+export const totalsFor = ({ width, height }: { readonly width: number; readonly height: number }): Float64Array =>
+  new Float64Array((width + 1) * 4 * (height + 1));
+
+/**
  * Averages through a table of running totals, so a tile costs the same however many pixels are under it. Colours are
  * weighted by how opaque they are: otherwise the hidden black behind a transparent pixel darkens the edge of a cut-out.
  */
-export function sampler(image: Pixels): Sampler {
+export function sampler(image: Pixels, totals = totalsFor(image)): Sampler {
   const { width, height, data } = image;
   const stride = (width + 1) * 4;
-  const totals = new Float64Array(stride * (height + 1));
   for (let y = 0; y < height; y++) {
     const row = [0, 0, 0, 0];
     for (let x = 0; x < width; x++) {

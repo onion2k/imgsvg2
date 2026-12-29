@@ -7,17 +7,19 @@
  * little. One that has failed, or has not come back, leaves its canvas spent, since a canvas that has been WebGL can
  * never be 2D: another is asked for, and on that the 2D canvas draws what was wanted, from then on.
  */
-import { sampler, smoothSampler, type Fine, type Pixels, type Sampler } from '../core/image';
+import { sampler, smoothSampler, totalsFor, type Fine, type Pixels, type Sampler } from '../core/image';
 import { canLook } from '../core/looking';
 import { layMosaic, writeSvg, type DrawnTile, type Scene } from '../core/mosaic';
 import { idleFor, idling } from '../core/idle';
 import type { Path, Route } from '../core/movement';
+import { passing, type Passing } from '../core/passing';
 import { croppedLike, middleLike } from '../core/rebuild';
 import type { Settings } from '../core/settings';
 import { through, windowOf } from './camera';
 import { canvasRenderer } from './canvas';
 import { chainOf, finishLink, linkOf, type Chain, type Link, type LookingChain, type Seen } from './chain';
-import { FilmStopped, makeFilm, pause } from './film';
+import { clipTimeOf, elapsedOf, FilmStopped, framesOf, makeFilm, pause } from './film';
+import type { Frames } from './footage';
 import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
 import { stageAt, UNSTAGED, type Stage, type Staging } from './staging';
@@ -61,6 +63,16 @@ export interface Filming {
   readonly route: Route;
   readonly staging?: Staging;
   readonly recolour?: number;
+  readonly frame?: FrameId;
+  readonly fit?: FitId;
+}
+
+/** What a video of a clip is to be of. */
+export interface FilmingClip {
+  readonly frames: Frames;
+  /** Where in the clip it begins, in seconds, and how many frames there are to be. */
+  readonly start: number;
+  readonly count: number;
   readonly frame?: FrameId;
   readonly fit?: FitId;
 }
@@ -115,6 +127,11 @@ export interface Engine {
   show(settings: Settings, view: Look): { tiles: number };
   look(view: Look): void;
   /**
+   * Has the tiles be those of a frame of a clip, whose picture is another of its frames and as large, or of that picture
+   * again where there is none. They are that again too once anything is shown anew.
+   */
+  frame(frame: Pixels | undefined, view: Look): void;
+  /**
    * Works at which tile goes where in a picture, or in all of them, for so many milliseconds, and says how much of that
    * is done, from 0 to 1. It begins from a quick guess, and what is on show is brought up to date only once it is done.
    */
@@ -126,6 +143,8 @@ export interface Engine {
    * while it is made. It throws a CannotFilm where this browser cannot, and a FilmStopped once `stopped` says so.
    */
   film(how: Filming, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
+  /** The same of a clip, whose tiles stay where they are while it goes by. */
+  filmClip(how: FilmingClip, progress: (part: number) => void, stopped: () => boolean): Promise<Film>;
   /** The present scene drawn apart, by the same kind of renderer, at this many pixels to each of its own. */
   pixels(scale: number): Bitmap;
 }
@@ -181,6 +200,12 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
   let chain: Chain | undefined;
   /** And together as they move under their tiles, once they have. */
   let moves: { of: Chain; by: LookingChain } | undefined;
+  /** The frame of a clip that is on show, where one is, and how many there have been. */
+  let going: { sample: Sampler; count: number } | undefined;
+  let counted = 0;
+  /** What its running totals are kept in, as there are thirty of them to a second. */
+  let totals: { width: number; height: number; table: Float64Array } | undefined;
+  let passes: { of: Scene; by: Passing } | undefined;
   /** The newest view asked for, whether or not it could be drawn. */
   let view: Look | undefined;
   /** What the renderer has been shown: which scene, and which of its moments. */
@@ -262,7 +287,16 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
 
   /** Draws the scene at this moment, sending only what the renderer has not got, and says what it then has. */
   const drawOn = (to: Renderer, had: typeof shown, look: Look): typeof shown => {
-    const { laid, settings } = present();
+    const { laid, settings, image } = present();
+    if (going) {
+      if (passes?.of !== laid) passes = { of: laid, by: passing(laid, settings, image.width) };
+      const { scene: all, see } = passes.by;
+      const at = `frame ${going.count}`;
+      if (had?.scene !== all) to.show(all);
+      if (had?.scene !== all || had.at !== at) to.move(see(going.sample));
+      to.look(look);
+      return { scene: all, at };
+    }
     const { paths = [], recolour = 0, build, stage = {}, frame = 'picture', fit = 'fill' } = look;
     const moment = others.length || build ? (look.moment ?? 0) : 0;
     const { idle: stirs, camera } = stage;
@@ -357,6 +391,47 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     }
   }
 
+  /** A video drawn by a renderer of its own, which is told what to draw for each frame. */
+  const filmOf = async (
+    shows: Scene,
+    frame: FrameId,
+    fit: FitId,
+    {
+      frames,
+      draw,
+      progress,
+      stopped,
+    }: {
+      frames: number;
+      draw: (by: Renderer, view: View, frame: number) => void | Promise<void>;
+      progress: (part: number) => void;
+      stopped: () => boolean;
+    },
+  ): Promise<Film> => {
+    const { shape } = present().settings;
+    const surface = new OffscreenCanvas(1, 1);
+    // Heard of here, or the rest of the film would be black.
+    let lost = false;
+    surface.addEventListener('webglcontextlost', () => (lost = true));
+    const by = hooks.make(state === 'drawing' ? kind : 'canvas', surface, false);
+    try {
+      const view = framing(shows, frame, fit);
+      by.show(shows);
+      const drawn = async (i: number) => {
+        if (lost) throw new LostContext();
+        await draw(by, view, i);
+        return surface;
+      };
+      // A frame of its own has bars where the mosaic does not reach.
+      const around = frame !== 'picture' ? (shows.background ?? undefined) : undefined;
+      return { bytes: await makeFilm({ view, frames, around, draw: drawn, progress, stopped }), shape };
+    } finally {
+      discard(by);
+      // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.
+      by.lose?.();
+    }
+  };
+
   const start = () => {
     if (kind === 'canvas') {
       renderer = hooks.make('canvas', surface, false);
@@ -409,6 +484,8 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     },
     picture(image) {
       held = { image, sample: sampler(image) };
+      going = undefined;
+      passes = undefined;
       letGo();
     },
     others(pictures) {
@@ -422,6 +499,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       if (!held) throw new Error('There is no picture to draw from.');
       // Outside the attempt, since a fault here is not WebGL's and another canvas would not mend it.
       const { image } = held;
+      going = undefined;
       // With the same settings it would be laid the same, and what goes where would have to be found again.
       const same = scene?.image === image && JSON.stringify(scene.settings) === JSON.stringify(settings);
       if (!same) {
@@ -439,6 +517,17 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
     },
     look(next) {
       view = next;
+      attempt(redraw);
+    },
+    frame(frame, next) {
+      view = next;
+      // One that is not as large is of a clip that has gone.
+      const fits = frame && scene?.image.width === frame.width && scene.image.height === frame.height;
+      if (fits) {
+        const { width, height } = frame;
+        if (totals?.width !== width || totals.height !== height) totals = { width, height, table: totalsFor(frame) };
+        going = { sample: sampler(frame, totals.table), count: ++counted };
+      } else going = undefined;
       attempt(redraw);
     },
     finish(ms, picture) {
@@ -475,37 +564,38 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
           await pause();
           if (stopped()) throw new FilmStopped();
         }
-      const surface = new OffscreenCanvas(1, 1);
-      // Heard of here, or the rest of the film would be black.
-      let lost = false;
-      surface.addEventListener('webglcontextlost', () => (lost = true));
-      const by = hooks.make(state === 'drawing' ? kind : 'canvas', surface, false);
-      try {
-        const view = framing(laid, frame, fit);
-        const keeps = kept(laid, frame, fit);
-        const idle = idler();
-        const looks = staging.shots && canLook(settings.shape) ? all.looking(fineOf) : undefined;
-        const shows = looks?.scene ?? all.scene;
-        by.show(shows);
-        const draw = (elapsed: number) => {
-          if (lost) throw new LostContext();
-          const { moment, ...stage } = stageAt(elapsed, route, staging);
+      const keeps = kept(laid, frame, fit);
+      const idle = idler();
+      const looks = staging.shots && canLook(settings.shape) ? all.looking(fineOf) : undefined;
+      const shows = looks?.scene ?? all.scene;
+      return filmOf(shows, frame, fit, {
+        frames: framesOf(route),
+        draw(by, view, i) {
+          const { moment, ...stage } = stageAt(elapsedOf(i, route), route, staging);
           const tiles = looks
             ? looks.at(moment, seenBy(stage, laid, frame, fit), route.paths, recolour, route.build)
             : all.at(moment, route.paths, recolour, route.build);
           by.move(idle(shows, settings.shape, tiles, stage));
           const { camera } = stage;
           by.look(camera ? through(view, laid, keeps, camera, camera.part) : view);
-          return surface;
-        };
-        // A frame of its own has bars where the mosaic does not reach.
-        const around = frame !== 'picture' ? (laid.background ?? undefined) : undefined;
-        return { bytes: await makeFilm({ view, route, around, draw, progress, stopped }), shape: settings.shape };
-      } finally {
-        discard(by);
-        // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.
-        by.lose?.();
-      }
+        },
+        progress,
+        stopped,
+      });
+    },
+    filmClip({ frames, start, count, frame = 'picture', fit = 'fill' }, progress, stopped) {
+      const { settings, laid, image } = present();
+      const { scene: shows, see } = passing(laid, settings, image.width);
+      const table = totalsFor(image);
+      return filmOf(shows, frame, fit, {
+        frames: count,
+        async draw(by, view, i) {
+          by.move(see(sampler(await frames.at(clipTimeOf(i, start)), table)));
+          by.look(view);
+        },
+        progress,
+        stopped,
+      });
     },
     pixels(scale) {
       const { laid } = present();

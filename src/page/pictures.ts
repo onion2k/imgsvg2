@@ -3,6 +3,7 @@
  * are gone through. It says which is on show, and hears of new ones, of their order and of those taken away.
  */
 import type { Path } from '../core/movement';
+import { isClip } from './clip';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
 
@@ -162,6 +163,10 @@ export function createPictures(
     for (const one of files) {
       if (rows.length + read.length >= MOST - 1) {
         left++;
+        continue;
+      }
+      if (isClip(one)) {
+        wrong.push(`${one.name} is a video, which cannot go among pictures. Open it by itself.`);
         continue;
       }
       try {

@@ -27,6 +27,9 @@ export interface Mosaic {
 
 /** What a tile was laid by, for it to be laid again with another part of the picture under it. */
 export interface Laid {
+  /** Where its centre is, in tiles: worked back from pixels it would now and then be read from a pixel to one side. */
+  readonly x: number;
+  readonly y: number;
   /** What the picture is there, before any shade. */
   readonly colour: Colour;
   /** The side of what it takes its colour from, in tiles. */
@@ -117,7 +120,7 @@ const OVERLAP = 0.5;
 const HIGHEST = 2;
 
 /** Tiles smaller than this are not worth a line in the file. */
-const TOO_SMALL = 0.02;
+export const TOO_SMALL = 0.02;
 
 /** The average tile has an area of 1, so a picture so many across holds that many squared, times its height over width. */
 export function acrossWithin(across: number, aspect: number, most = MOST_TILES): number {
@@ -197,6 +200,8 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
       set: own === undefined ? undefined : set,
       fixed,
       laid: {
+        x,
+        y,
         colour,
         size,
         chance: by?.scale ?? 1,

@@ -1,6 +1,6 @@
 # imgsvg2: working on it
 
-Turns a picture into an SVG of tiles, in the browser. TypeScript and Vite, with nothing taken in at run time. The README
+Turns a picture into an SVG of tiles, or a clip into a video of them, in the browser. TypeScript and Vite, with nothing taken in at run time. The README
 says what it is; this file says how it is changed.
 
 ## Commands
@@ -54,6 +54,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     thicknesses and turns in place, so `moving`, `flipping` and `building` read a tile at each moment and keep no copy. It is read by
     `smoothSampler`, from a finer copy, and is come to from the still's own colours without a jump. A tile's `laid` says what it was
     laid by, and `spare` holds those the still leaves out, which another part of the picture may bring in.
+  - `passing.ts`: a clip going by under tiles that stay where they are. The scene is laid from one frame, and `see` makes its tiles what
+    `layMosaic` would have made them for another, but for their order, Blocks' squares and a steered Truchet's lines.
+  - `mp4read.ts`: where the frames of an MP4 or a MOV are, for the browser's decoder. It says nothing of a file it is not sure of.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
@@ -67,7 +70,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     `sights`, how each picture in sight is seen, or one `camera` that goes closer on the tiles. `staged` makes a picture stand for as long
     as its framings take. `camera.ts`: `windowOf` is what either kind of camera sees. `through` is a view closer in on the tiles, which stays
     `within` where the mosaic was, and is `moving`, so that letters and small tiles do not step.
-  - `film.ts`: the movement, frame by frame, through the browser's `VideoEncoder`.
+  - `film.ts`: the movement, or a clip, frame by frame, through the browser's `VideoEncoder`. `clipTimeOf` is what of a clip each frame shows.
+  - `footage.ts`: how large a clip's frames are read, 640 at most, and their pixels. `decode.ts`: those of a file by `VideoDecoder`, each
+    once and in order. Where it cannot, `handle.ts` asks the page for each with a `step`, which is right but slow.
   - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
     large and averages them down, or the whole mosaic comes out too dark or too light.
@@ -83,6 +88,9 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     late views are. The matches are worked at in slices once changes rest, by asking `finish` until it says 1.
   - `staging.ts`: the rows in it for Build, While still and Camera. `cameras.ts`: the camera of each picture, and that of the tiles, with
     how many framings there can be; it knows nothing of the page. `spot.ts`: the markers, and the box for what a framing takes in.
+  - `clip.ts`: a video file as the browser's player reads it: one player to look at, another to step through for a video. `footage.ts`: the
+    rows for it. The frame at Start is handed over as a picture is, so all but what moves is as it is for one. What moves goes by
+    `frame` in the queue, of which only the newest waits. In the group `data-for` says what is only for pictures or only for a clip.
   - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
   - `pictures.ts`: the list in it: which there are, in what order, and which is on show.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
@@ -93,7 +101,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 - `netlify.toml` is how it is built and served at https://imgsvg.ooer.com: every push to `main` goes live. It holds the
   security headers, and `vite.config.ts` reads them from it, so the browser tests run under the live ones. They refuse
-  inline scripts and styles, `data:` pictures and every connection; what needs one is changed before they are loosened.
+  inline scripts and styles, `data:` pictures and every connection, and allow a video only from a file the user chose; what needs one is changed before they are loosened.
 - `404.html` is the page for an address with nothing at it. `public/share.png` is the picture a shared link shows.
 
 ## Model features
@@ -136,11 +144,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 
 ## Test API
 
-`window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles at a moment, 1.5 being halfway from the second picture to the third, `hold(seconds)` holds all there is to see at a time in the video, the camera included, `film()` is the video,
+`window.imgsvg` (`src/page/api.ts`): `rebuild(moment)` holds the tiles at a moment, 1.5 being halfway from the second picture to the third, `hold(seconds)` holds all there is to see at a time in the video, the camera or the clip included, `film()` is the video,
 `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
 renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts` and
-`rebuild.spec.ts` once with each.
+`rebuild.spec.ts` once with each, and `clip.spec.ts`. `SMOKE_PORT` moves them to another port, where another worktree is at work.
 `DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
 
 The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
@@ -198,6 +206,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
+- **Clips:** one frame; under half a second; hours long; one that does not say how long it is; frames of uneven length; one cut without being
+  written anew, whose file has frames it does not show; turned, or with pixels that are not square; clear in part; a sliver, which the
+  decoder refuses; sound alone; cut short. Start near the end; a setting, a picture or another clip while it plays or is saved.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
 - **The preview against the file:** they are drawn by different code from one scene. A new kind of stamp needs both
   renderers and the file, and `smoke/draw.spec.ts` holds them together.
@@ -213,7 +224,7 @@ or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL
 
 ## Done, here
 
-A unit test in `test/`, a step in `smoke/page.spec.ts` or `smoke/rebuild.spec.ts` that works the control, `npm run check` green, and the shape or
+A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts` or `smoke/clip.spec.ts` that works the control, `npm run check` green, and the shape or
 page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
@@ -225,6 +236,8 @@ page looked at in a headless browser at a desk's width and a phone's.
   preview are blank. That is not Safari's doing, nor the page's.
 - Safari before 16.4, and any browser without `OffscreenCanvas` in a worker, is told it cannot draw the preview.
 - The video is played back in Chromium by a test, and its frames held to the preview's. No player, phone or social site has been tried.
+- A clip is tried in Chromium alone, and none from a phone has been. The tests' own browser plays no HEVC, which was tried by hand on
+  2026-12-29 in the one with the graphics card. The clips in `smoke/clips/` were made by `ffmpeg`, and each frame says its number.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
 - With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.

@@ -4,10 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { greyPicture } from '../src/core/image';
-import { makeMosaic } from '../src/core/mosaic';
+import { makeMosaic, type Scene } from '../src/core/mosaic';
 import { DEFAULTS, settle } from '../src/core/settings';
 import { createEngine } from '../src/draw/engine';
-import type { Surface, View } from '../src/draw/renderer';
+import type { Renderer, Surface, View } from '../src/draw/renderer';
 
 const ink = {
   actualBoundingBoxLeft: 0,
@@ -113,5 +113,56 @@ describe('the scene', () => {
 
   it('has no file before there is a scene', () => {
     expect(() => engine().svg()).toThrow('nothing');
+  });
+});
+
+describe('a clip', () => {
+  /** What the renderer was last given to draw. */
+  const setUp = () => {
+    let tiles: Scene['tiles'] = [];
+    const renderer: Renderer = {
+      show: (scene) => (tiles = scene.tiles),
+      move: (next) => (tiles = next),
+      look() {},
+      dispose() {},
+    };
+    const engine = createEngine(surface(null).surface, 'canvas', { make: () => renderer });
+    engine.picture(greyPicture(48, 32));
+    const words = settle({ ...settings, shape: 'words', variance: 0 });
+    engine.show(words, view);
+    const colours = () => new Set(tiles.map(({ r, g, b }) => `${r} ${g} ${b}`));
+    return { engine, colours, words, picture: [...colours()] };
+  };
+  const flat = (level: number, width = 48) => ({
+    width,
+    height: 32,
+    data: new Uint8ClampedArray(width * 32 * 4).map((_, i) => (i % 4 === 3 ? 255 : level)),
+  });
+
+  it('has the tiles take the colours of each frame, and then the picture’s again', () => {
+    const { engine, colours, picture } = setUp();
+    engine.frame(flat(10), view);
+    expect([...colours()]).toEqual(['10 10 10']);
+    engine.frame(flat(200), view);
+    expect([...colours()]).toEqual(['200 200 200']);
+    engine.look({ ...view, scale: 2 });
+    expect([...colours()]).toEqual(['200 200 200']);
+    engine.frame(undefined, view);
+    expect([...colours()]).toEqual(picture);
+  });
+
+  it('leaves the file that of the picture', () => {
+    const { engine, words } = setUp();
+    engine.frame(flat(10), view);
+    expect(engine.svg().svg).toBe(makeMosaic(greyPicture(48, 32), words).svg);
+  });
+
+  it('is gone once anything is shown anew, and a frame of another clip is not drawn', () => {
+    const { engine, colours, words, picture } = setUp();
+    engine.frame(flat(10), view);
+    engine.show(words, view);
+    expect([...colours()]).toEqual(picture);
+    engine.frame(flat(10, 40), view);
+    expect([...colours()]).toEqual(picture);
   });
 });

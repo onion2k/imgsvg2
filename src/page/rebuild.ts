@@ -21,9 +21,14 @@ import {
 } from '../core/movement';
 import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
+import { RATE } from '../draw/film';
+import { pixelReader } from '../draw/footage';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
 import { staged, stageAt, type Stage, type Staging } from '../draw/staging';
+import type { Clip } from './clip';
 import { numberControl } from './controls';
+import { createFootage } from './footage';
+import type { Plain } from './messages';
 import { createPictures } from './pictures';
 import { NoFilm, type Preview } from './preview';
 import { createStaging } from './staging';
@@ -36,8 +41,8 @@ interface Size {
 export interface Rebuild {
   /** Which picture is on show, the first being 0 and the others made from its tiles. */
   readonly shown: number;
-  /** There is a first picture, of this name, whose tiles there are to use. */
-  ready(name: string): void;
+  /** There is a first picture, of this name, whose tiles there are to use, or the first frame of a clip. */
+  ready(name: string, clip?: Clip): void;
   /**
    * Something is drawn otherwise now, so large, in this shape and on a background that is clear or is not: what moves is
    * stopped, and what is being worked out is let go.
@@ -48,7 +53,9 @@ export interface Rebuild {
   /** Puts it at a moment, for a test. */
   hold(moment: number): void;
   /** The same, but at so many seconds into the video, with all there is to see. */
-  holdAt(seconds: number): void;
+  holdAt(seconds: number): Promise<void>;
+  /** Resolves once the frame at Start is what is on show. */
+  settled(): Promise<void>;
   film(): Promise<Film>;
 }
 
@@ -81,6 +88,7 @@ export function createRebuild(
     redraw,
     flush,
     recoloured,
+    still,
     save,
   }: {
     readonly preview: Preview;
@@ -92,6 +100,8 @@ export function createRebuild(
     readonly flush: () => void;
     /** What is on show has other colours, and is drawn already: its file is another. */
     readonly recoloured: () => void;
+    /** Another frame of the clip is to be laid, as large as the last. */
+    readonly still: (pixels: Plain) => void;
     readonly save: (parts: BlobPart, type: string, name: string) => void;
   },
 ): Rebuild {
@@ -166,6 +176,34 @@ export function createRebuild(
   });
   /** The rows for the camera are for the picture on show. */
   const showCamera = () => rows.list([first, ...pictures.added], pictures.shown);
+  const footage = createFootage(group, (what) => {
+    stop();
+    cut();
+    showFilm();
+    if (what === 'start') void settle();
+  });
+  /** Which picture is on show, a clip being the only one. */
+  const shownNow = () => (footage.clip ? 0 : pictures.shown);
+  const pixels = pixelReader();
+  let settling: Promise<void> | undefined;
+  let unsettled = false;
+  /** Shows the frame at Start. While one is being found only the newest that is wanted waits, or a slider would drag them all. */
+  const settle = (): Promise<void> => {
+    unsettled = true;
+    settling ??= (async () => {
+      while (unsettled && footage.clip) {
+        unsettled = false;
+        const { clip, start } = footage;
+        const image = await clip.still(start);
+        if (clip !== footage.clip || unsettled) image.close();
+        else still(pixels(image));
+      }
+    })()
+      .catch(() => say('That part of the video could not be read.'))
+      .finally(() => (settling = undefined));
+    return settling;
+  };
+  let stopClip = () => {};
   const chosen = () => {
     showCamera();
     redraw();
@@ -183,9 +221,13 @@ export function createRebuild(
   };
   const route = (): Route => staged({ paths: paths(), build: build(), ...times }, staging());
   const see = ({ moment, ...stage }: Stage) => {
+    if (footage.clip) {
+      preview.at({});
+      return;
+    }
     preview.at({ moment, paths: paths(), build: build(), stage, frame, fit });
   };
-  const stand = () => see({ moment: pictures.shown });
+  const stand = () => see({ moment: shownNow() });
   const cannotFilm = () => {
     canFilm = false;
     film.disabled = true;
@@ -197,7 +239,8 @@ export function createRebuild(
     if (!playing) return;
     playing = false;
     label(play, 'Play');
-    rows.mark(opened);
+    stopClip();
+    rows.mark(opened && !footage.clip);
     if (!filming) say('');
     stand();
     preview.look();
@@ -213,7 +256,7 @@ export function createRebuild(
 
   const matched = async (picture?: number, told?: (part: number) => void): Promise<boolean> => {
     const mine = turn;
-    if (!several()) return true;
+    if (footage.clip || !several()) return true;
     while (several() && mine === turn) {
       const part = await preview.finish(picture);
       if (part >= 1) return mine === turn;
@@ -236,8 +279,22 @@ export function createRebuild(
     return done;
   };
 
+  const playClip = (clip: Clip) => {
+    const { start, length } = footage;
+    const end = clip.play(start, start + length, (image) => preview.frame(image));
+    stopClip = () => {
+      end();
+      preview.frame(undefined);
+      stopClip = () => {};
+    };
+  };
   const start = async () => {
     playing = true;
+    if (footage.clip) {
+      label(play, 'Stop');
+      playClip(footage.clip);
+      return;
+    }
     // Said before the match is waited for, as the motion may be changed meanwhile.
     const { shown, added } = pictures;
     // One that has come to its end begins again.
@@ -279,14 +336,25 @@ export function createRebuild(
     ticking = requestAnimationFrame(step);
   };
 
+  const filmClip = async (clip: Clip, told: (part: number) => void) => {
+    const mine = films;
+    // The scene is to be that of the frame at Start, under the newest settings.
+    await settling;
+    await preview.drawn();
+    if (mine !== films) throw new NoFilm('cut', 'It was called off.');
+    const { start, frames: count } = footage;
+    const { file, size: read } = clip;
+    return preview.filmClip({ file, size: read, start, count, frame, fit }, (at) => clip.step(at), told);
+  };
   const makeFilm = async () => {
     const mine = films;
-    // Refused where something has changed, which has called it off already, or the drawing has failed.
-    const done = await matchedAll(() => filming && mine === films);
-    if (!done || mine !== films) throw new NoFilm('cut', 'It was called off.');
     const tell = tenths((hundredths) => {
       if (filming) say(`Making the video: ${hundredths}%`);
     });
+    if (footage.clip) return filmClip(footage.clip, tell);
+    // Refused where something has changed, which has called it off already, or the drawing has failed.
+    const done = await matchedAll(() => filming && mine === films);
+    if (!done || mine !== films) throw new NoFilm('cut', 'It was called off.');
     return preview.film({ route: route(), staging: staging(), frame, fit }, tell);
   };
 
@@ -353,7 +421,9 @@ export function createRebuild(
   /** How long and how large the video is, and what it keeps of the mosaic. */
   const showFilm = () => {
     const { width, height } = framing(size, frame, fit);
-    find('film-length').textContent = `The video is ${lengthOf(route()) / 1000} seconds long, ${width} × ${height}.`;
+    const lasts = footage.clip ? Number((footage.frames / RATE).toFixed(2)) : lengthOf(route()) / 1000;
+    find('film-length').textContent =
+      `The video is ${lasts} ${lasts === 1 ? 'second' : 'seconds'} long, ${width} × ${height}.`;
     for (const input of fits) input.disabled = frame === 'picture';
     const keeps = opened ? kept(size, frame, fit) : undefined;
     rows.frame(keeps);
@@ -513,13 +583,19 @@ export function createRebuild(
 
   return {
     get shown() {
-      return pictures.shown;
+      return shownNow();
     },
-    ready(name) {
-      if (!opened) say('');
+    ready(name, clip) {
+      if (!opened || clip || footage.clip) say('');
       opened = true;
-      pictures.first(name);
-      first.name = name;
+      stop();
+      cut();
+      footage.open(clip);
+      // What was there of pictures waits for the next one.
+      if (!clip) {
+        pictures.first(name);
+        first.name = name;
+      }
       showCamera();
       showWhose();
       options.hidden = false;
@@ -527,7 +603,7 @@ export function createRebuild(
       film.disabled = !canFilm;
       if (!canFilm) cannotFilm();
       rows.fresh();
-      rows.mark(!playing);
+      rows.mark(!playing && !clip);
     },
     changed(clear, measured, now) {
       size = measured;
@@ -535,6 +611,7 @@ export function createRebuild(
       suit();
       showMotion();
       find('clear-hint').hidden = !clear || !canFilm;
+      find('squares-hint').hidden = now !== 'blocks';
       turn++;
       stop();
       cut();
@@ -545,10 +622,15 @@ export function createRebuild(
       see({ moment });
       preview.look();
     },
-    holdAt(seconds) {
+    async holdAt(seconds) {
+      if (footage.clip) {
+        preview.frame(await footage.clip.still(footage.start + seconds));
+        return;
+      }
       see(stageAt(seconds * 1000, route(), staging()));
       preview.look();
     },
+    settled: async () => settling,
     film: makeFilm,
   };
 }

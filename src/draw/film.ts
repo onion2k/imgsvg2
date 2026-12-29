@@ -25,6 +25,12 @@ export function elapsedOf(frame: number, route: Route): number {
 export const momentOf = (frame: number, route: Route): number => momentAt(elapsedOf(frame, route), route);
 
 /**
+ * How far into a clip a frame of its video is of, in seconds. Halfway through the frame's own time, so that a clip of as
+ * many to a second has each once; and a little more, or one of twice as many would change just as it is looked at.
+ */
+export const clipTimeOf = (frame: number, start: number): number => start + (frame + 0.5) / RATE + 0.001;
+
+/**
  * In bits to a second, for a square of 1080 pixels or less, and more for more. Thousands of small tiles all moving are
  * hard on it: at half of this they smear.
  */
@@ -62,24 +68,24 @@ async function chooseCodec(size: { width: number; height: number }): Promise<Vid
 
 export async function makeFilm({
   view,
-  route,
+  frames,
   around = '#000000',
   draw,
   progress,
   stopped,
 }: {
   readonly view: View;
-  readonly route: Route;
+  /** How many frames there are. */
+  readonly frames: number;
   /** The colour of what the mosaic leaves bare. */
   readonly around?: string | undefined;
-  /** Draws what there is so many milliseconds after the start, and gives what it is drawn on. */
-  readonly draw: (elapsed: number) => Surface;
+  /** Draws a frame, counted from 0, and gives what it is drawn on. */
+  readonly draw: (frame: number) => Surface | Promise<Surface>;
   /** How much of it is made, from 0 to 1. */
   readonly progress: (part: number) => void;
   readonly stopped: () => boolean;
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { width, height } = view;
-  const frames = framesOf(route);
   const config = await chooseCodec({ width, height });
   // A video has nothing clear in it, so whatever is clear is laid on a colour.
   const canvas = new OffscreenCanvas(width, height);
@@ -110,9 +116,11 @@ export async function makeFilm({
   try {
     encoder.configure(config);
     for (let i = 0; i < frames; i++) {
+      const drawn = await draw(i);
+      check();
       context.fillStyle = around;
       context.fillRect(0, 0, width, height);
-      context.drawImage(draw(elapsedOf(i, route)), 0, 0);
+      context.drawImage(drawn, 0, 0);
       const timing = { timestamp: Math.round((i * 1e6) / RATE), duration: Math.round(1e6 / RATE) };
       const frame = new VideoFrame(canvas, timing);
       encoder.encode(frame, { keyFrame: i % STARTS === 0 });

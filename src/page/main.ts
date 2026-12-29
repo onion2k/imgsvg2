@@ -1,8 +1,10 @@
 /** The page round the core: it passes the settings and the picture to the worker that draws, and shows the controls. */
 import { greyPicture } from '../core/image';
+import { pixelReader } from '../draw/footage';
 import { measureMosaic } from '../core/mosaic';
 import { fromLink, LIMITS, settle, toLink, type Settings } from '../core/settings';
 import { SHAPES } from '../core/shapes';
+import { isClip, openClip, type Clip } from './clip';
 import { fillControls, type Changes } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
@@ -179,6 +181,12 @@ function flush(): void {
   draw();
 }
 
+/** The same, whether or not anything waits. */
+function flushNow(): void {
+  cancelAnimationFrame(waiting);
+  draw();
+}
+
 let linking = 0;
 function change(wanted: Changes): void {
   const next = settle({ ...settings, ...wanted });
@@ -212,20 +220,33 @@ function give(picture: Picture): void {
   preview?.picture(picture);
 }
 
+const pixels = pixelReader();
+/** A clip as the picture that is its first frame. */
+async function firstOf(clip: Clip): Promise<Awaited<ReturnType<typeof loadPicture>>> {
+  const { width, height } = clip;
+  return { pixels: pixels(await clip.still(0)), width, height };
+}
+
 let chosenLast = 0;
 async function use(chosen: File | undefined): Promise<void> {
   if (!chosen) return;
   const ask = ++chosenLast;
   if (!broken) interrupt(`Reading ${chosen.name}…`);
+  let clip: Clip | undefined;
   try {
-    const read = await loadPicture(chosen);
+    clip = isClip(chosen) ? await openClip(chosen) : undefined;
+    const read = clip ? await firstOf(clip) : await loadPicture(chosen);
     // A bigger picture chosen first can finish last; only the latest one counts.
-    if (ask !== chosenLast) return;
+    if (ask !== chosenLast) {
+      clip?.close();
+      return;
+    }
     // Drawn from before this is done, so that nothing waiting draws the new picture as if it were the old.
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
-    rebuild?.ready(chosen.name);
+    if (rebuild) rebuild.ready(chosen.name, clip);
+    else clip?.close();
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
     download.disabled = broken !== undefined;
@@ -236,8 +257,9 @@ async function use(chosen: File | undefined): Promise<void> {
     draw();
     if (broken) say([broken], true);
   } catch (error) {
+    clip?.close();
     if (ask !== chosenLast) return;
-    interrupt(error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that picture.', true);
+    interrupt(error instanceof UnreadablePicture ? error.message : 'Something went wrong reading that file.', true);
     if (!(error instanceof UnreadablePicture)) console.error(error);
   }
 }
@@ -329,6 +351,10 @@ if (canPreview()) {
     redraw: drawSoon,
     flush,
     recoloured,
+    still(pixels) {
+      give(pixels);
+      flushNow();
+    },
     save,
   });
 } else fail(CANNOT);
@@ -344,6 +370,7 @@ window.imgsvg = {
       // Sizes that have changed are heard of as a frame is made.
       await nextFrame();
       await nextFrame();
+      await rebuild?.settled();
       flush();
       await reach().drawn();
       // Sooner than it would be, which waits for changes to rest.
@@ -370,7 +397,7 @@ window.imgsvg = {
   async hold(seconds) {
     flush();
     await rebuild!.matched();
-    rebuild!.holdAt(seconds);
+    await rebuild!.holdAt(seconds);
     await reach().drawn();
   },
   async film() {

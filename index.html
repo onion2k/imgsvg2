@@ -59,8 +59,8 @@
         </div>
         <label class="button open">
           <svg class="icon"><use href="#icon-open" /></svg>
-          <span>Open<span class="wide"> picture</span></span>
-          <input id="file" type="file" accept="image/*" />
+          <span>Open<span class="wide"> file</span></span>
+          <input id="file" type="file" accept="image/*,video/*" />
         </label>
         <button id="download" type="button" class="primary" disabled>
           <svg class="icon"><use href="#icon-down" /></svg>
@@ -76,12 +76,12 @@
             <div id="mosaic" role="img" aria-label=""></div>
           </div>
           <div id="empty" class="empty">
-            <h2>Drop a picture here</h2>
+            <h2>Drop a picture or video here</h2>
             <p>Your settings are ready for it. It stays on your computer.</p>
             <label class="button primary">
               <svg class="icon"><use href="#icon-open" /></svg>
-              Choose a picture
-              <input id="first-file" type="file" accept="image/*" />
+              Choose a picture or video
+              <input id="first-file" type="file" accept="image/*,video/*" />
             </label>
           </div>
         </div>
@@ -189,18 +189,18 @@
         </fieldset>
         <fieldset id="rebuild" data-in="rebuild">
           <legend>Video</legend>
-          <p id="rebuild-about">
+          <p id="rebuild-about" data-for="pictures">
             Makes a video of the tiles of one picture, or of them going on to make others that you add.
           </p>
-          <div id="pictures" role="radiogroup" aria-label="Pictures" hidden></div>
-          <div class="buttons">
+          <div id="pictures" data-for="pictures" role="radiogroup" aria-label="Pictures" hidden></div>
+          <div class="buttons" data-for="pictures">
             <label class="button">
               <svg class="icon"><use href="#icon-open" /></svg>
               <span>Add pictures</span>
               <input id="more" type="file" accept="image/*" multiple disabled />
             </label>
           </div>
-          <p id="full-hint" class="hint" hidden>There can be six pictures at most.</p>
+          <p id="full-hint" data-for="pictures" class="hint" hidden>There can be six pictures at most.</p>
           <div class="buttons">
             <button id="play" type="button" disabled><span>Play</span></button>
             <button id="film" type="button" disabled>
@@ -209,12 +209,18 @@
             </button>
           </div>
           <div id="rebuild-options" hidden>
-            <p id="still-hint" class="hint" hidden>
+            <p id="still-hint" data-for="pictures" class="hint" hidden>
               Nothing moves yet: choose a build, a camera, or what tiles do while still.
             </p>
             <p id="film-length" class="hint"></p>
+            <p class="hint" data-for="clip">It has no sound.</p>
             <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
-            <div class="row">
+            <p id="squares-hint" class="hint" data-for="clip" hidden>
+              Blocks are laid out by the frame at Start, and only change colour as the clip plays.
+            </p>
+            <div id="start-place" data-for="clip" data-unit="s">Start</div>
+            <div id="length-place" data-for="clip" data-unit="s">Length</div>
+            <div class="row" data-for="pictures">
               <span class="name" aria-hidden="true">Ending</span>
               <div class="choice" role="radiogroup" aria-label="Ending">
                 <label><input type="radio" name="ending" value="loop" checked />Loop</label>
@@ -232,8 +238,8 @@
                 <label><input type="radio" name="fit" value="whole" />Whole</label>
               </div>
             </div>
-            <div id="recolour-place" data-unit="%" hidden>Recolour</div>
-            <div id="motion" role="group" aria-labelledby="motion-name">
+            <div id="recolour-place" data-for="pictures" data-unit="%" hidden>Recolour</div>
+            <div id="motion" data-for="pictures" role="group" aria-labelledby="motion-name">
               <p id="motion-name" class="part">Motion</p>
               <div class="row">
                 <span class="name" aria-hidden="true">Build</span>
@@ -268,7 +274,7 @@
               <p id="lines-hint" class="hint" hidden>Only Shimmer suits lines that are joined.</p>
               <div id="strength-place" data-unit="%">Strength</div>
             </div>
-            <div id="filming" role="group" aria-labelledby="filming-name">
+            <div id="filming" data-for="pictures" role="group" aria-labelledby="filming-name">
               <p id="filming-name" class="part">Camera</p>
               <div class="row">
                 <label for="camera">Camera</label>
@@ -309,7 +315,7 @@
       </div>
     </form>
 
-    <div id="drop" class="drop" hidden>Drop the picture to use it</div>
+    <div id="drop" class="drop" hidden>Drop the file to use it</div>
     <script type="module" src="/src/page/main.ts"></script>
   </body>
 </html>

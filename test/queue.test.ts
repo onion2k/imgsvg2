@@ -121,3 +121,63 @@ describe('the queue', () => {
     expect(sent).toHaveLength(1);
   });
 });
+
+describe('the frames of a clip', () => {
+  const image = () => {
+    const made = { closed: false, close: () => (made.closed = true) };
+    return made as typeof made & ImageBitmap;
+  };
+
+  it('are sent one at a time, only the newest waiting and the rest let go of', () => {
+    const { queue, sent, turn, answer } = setUp();
+    const [first, second, third] = [image(), image(), image()];
+    queue.frame(first);
+    turn();
+    queue.frame(second);
+    queue.frame(third);
+    turn();
+    expect(sent).toEqual([expect.objectContaining({ type: 'frame', image: first })]);
+    answer({ type: 'looked' });
+    expect(sent.at(-1)).toMatchObject({ type: 'frame', image: third });
+    expect([first, second, third].map(({ closed }) => closed)).toEqual([false, true, false]);
+  });
+
+  it('give way to none, and come after a scene that waits with them', () => {
+    const { queue, sent, turn, answer } = setUp();
+    const late = image();
+    queue.frame(late);
+    queue.show(settings(1), () => {});
+    queue.frame(undefined);
+    turn();
+    expect(late.closed).toBe(true);
+    answer({ type: 'shown', tiles: 1 });
+    expect(sent.map(({ type }) => type)).toEqual(['show', 'frame']);
+    expect(sent[1]).toMatchObject({ image: undefined });
+  });
+
+  it('leave a turn for whatever else is asked, however fast they come', async () => {
+    const { queue, sent, turn, answer } = setUp();
+    let idle = false;
+    queue.frame(image());
+    void queue.ask({ type: 'pixels', scale: 1 });
+    void queue.idle().then(() => (idle = true));
+    turn();
+    for (let i = 0; i < 6; i++) {
+      queue.frame(image());
+      answer({ type: 'looked' });
+    }
+    await Promise.resolve();
+    expect(sent.slice(0, 3).map(({ type }) => type)).toEqual(['frame', 'pixels', 'frame']);
+    expect(idle).toBe(true);
+    expect(sent.length).toBeGreaterThan(4);
+  });
+
+  it('are let go of where nothing more will be drawn', () => {
+    const { queue } = setUp();
+    const [waits, late] = [image(), image()];
+    queue.frame(waits);
+    queue.fail('Broken.');
+    queue.frame(late);
+    expect([waits.closed, late.closed]).toEqual([true, true]);
+  });
+});

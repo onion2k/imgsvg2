@@ -1,13 +1,13 @@
 import { defineConfig } from '@playwright/test';
 import type { Kind } from './src/draw/engine';
 
-/** The built site, headless, in a real browser. See smoke/. */
-const PORT = 5247;
+/** The built site, headless, in a real browser. See smoke/. Another worktree at the same work needs another port. */
+const PORT = Number(process.env.SMOKE_PORT ?? 5247);
 
 /** The browser here has no graphics card, so WebGL is done in software. */
 const launchOptions = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 
-const PAGE = ['page.spec.ts', 'rebuild.spec.ts'];
+const PAGE = ['page.spec.ts', 'rebuild.spec.ts', 'clip.spec.ts'];
 
 export default defineConfig<{ draw: Kind }>({
   testDir: 'smoke',

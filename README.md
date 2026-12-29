@@ -1,6 +1,6 @@
 # imgsvg2
 
-Turns a picture into an SVG of tiled, coloured shapes, in the browser. A new version of
+Turns a picture into an SVG of tiled, coloured shapes, or a video into a moving mosaic of them, in the browser. A new version of
 [patterns](https://github.com/onion2k/patterns), the code behind imgsvg.ooer.com.
 
     npm install
@@ -90,6 +90,16 @@ out by the picture, so there the camera can only go closer on the tiles.
 The video has the picture's own proportions, 1080 pixels on the longer side, or is square, tall or wide: filled, with an outline on the
 preview to show what is kept, or with the whole picture between bars. It is made in the browser, and no picture leaves it. None of this
 is in the link, and a downloaded SVG stands still.
+
+## A video of your own
+
+A video can be opened in place of a picture. Every setting works on its first frame, and the tiles then stay in their places while
+their colours follow it, with their sizes too if Scaling is on, and their turns if Flow is Contours. Start and Length say which part is
+used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second with no sound, and
+Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour. It cannot go among pictures.
+
+It opens whatever the browser plays. An MP4 or a MOV in H.264 or HEVC is saved quickly, a 10 second one in a few seconds. Anything
+else, WebM included, is gone through a frame at a time, which can take minutes. No video leaves the browser.
 
 ## Several pictures
 

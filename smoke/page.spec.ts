@@ -61,7 +61,7 @@ const slider = (page: Page, name: string) => page.getByRole('slider', { name, ex
 const box = (page: Page, name: string) => page.getByRole('spinbutton', { name });
 
 async function choosePicture(page: Page): Promise<void> {
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'halves.png',
     mimeType: 'image/png',
     buffer: await pictureFile(page),
@@ -93,14 +93,14 @@ test('before a picture the settings are shown in grey, and the picture then take
     'aria-label',
     'The picture as a mosaic: Heart, 20 tiles across.',
   );
-  await expect(page.getByText('Drop a picture here')).toBeHidden();
+  await expect(page.getByText('Drop a picture or video here')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Download SVG' })).toBeEnabled();
   await expect(page.locator('#picture-size')).toHaveText('200 × 100 px');
 });
 
 test('a chosen picture is tiled, in its own colours and proportions, and downloads', async ({ page, draw }) => {
   await open(page, draw, 'across=20&size=10&gap=0&variance=0&shape=pentagon');
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'halves.png',
     mimeType: 'image/png',
     buffer: await pictureFile(page),
@@ -183,7 +183,7 @@ test('no background shows between tiles that touch', async ({ page, draw }) => {
   ]) {
     await page.goto('about:blank');
     await open(page, draw, `across=12&size=11&gap=0&variance=0&shape=${shape}`);
-    await page.getByLabel('Choose a picture').setInputFiles({
+    await page.getByLabel('Choose a picture or video').setInputFiles({
       name: 'white.svg',
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(
@@ -289,7 +289,7 @@ test('Truchet shares its line with Hilbert, and is steered by a flow but not mov
 test('Blocks suit the picture, square or round, and are never more than the squares', async ({ page, draw }) => {
   await open(page, draw, 'shape=square&across=40&size=10&gap=0&variance=0');
   await expect(page.getByRole('radiogroup', { name: 'Block' })).toBeHidden();
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'halves.png',
     mimeType: 'image/png',
     buffer: await pictureFile(page),
@@ -601,9 +601,9 @@ test('a picture can be dropped on the page', async ({ page, draw }) => {
     return dropped;
   }, base64);
   await page.dispatchEvent('body', 'dragover', { dataTransfer: transfer });
-  await expect(page.getByText('Drop the picture to use it')).toBeVisible();
+  await expect(page.getByText('Drop the file to use it')).toBeVisible();
   await page.dispatchEvent('body', 'drop', { dataTransfer: transfer });
-  await expect(page.getByText('Drop the picture to use it')).toBeHidden();
+  await expect(page.getByText('Drop the file to use it')).toBeHidden();
   await expect(page.getByRole('status')).toContainText('200 × 100 px');
 });
 
@@ -611,7 +611,7 @@ test('a file that is not a picture is refused, and the last mosaic stays', async
   await open(page, draw);
   const shown = async () => [await source(page), await page.locator('#mosaic').getAttribute('aria-label')];
   const before = await shown();
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'notes.png',
     mimeType: 'image/png',
     buffer: Buffer.from('not a picture'),
@@ -689,9 +689,9 @@ test('the canvas fits, zooms by button, key and wheel, and is dragged about', as
 
 test('the keyboard is not left nowhere when the first picture arrives', async ({ page, draw }) => {
   await open(page, draw);
-  await page.getByLabel('Choose a picture').focus();
+  await page.getByLabel('Choose a picture or video').focus();
   await choosePicture(page);
-  await expect(page.getByLabel('Open picture')).toBeFocused();
+  await expect(page.getByLabel('Open file')).toBeFocused();
 });
 
 test('the page follows the system theme', async ({ page, draw }) => {
@@ -874,7 +874,7 @@ async function chooseBusy(page: Page): Promise<void> {
     }
     return canvas.toDataURL('image/png');
   });
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'busy.png',
     mimeType: 'image/png',
     buffer: Buffer.from(url.split(',')[1]!, 'base64'),
@@ -1181,7 +1181,7 @@ test('the size of the file is never that of another, and comes once changes rest
 
 test('a tall picture is said to be held to fewer across', async ({ page, draw }) => {
   await open(page, draw, 'across=200');
-  await page.getByLabel('Choose a picture').setInputFiles({
+  await page.getByLabel('Choose a picture or video').setInputFiles({
     name: 'tall.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from(
@@ -1314,7 +1314,7 @@ for (const [name, width, height] of [
   test(`a very ${name} mosaic is drawn from one end of its place to the other`, async ({ page, draw }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, draw, 'across=40&gap=0');
-    await page.getByLabel('Choose a picture').setInputFiles({
+    await page.getByLabel('Choose a picture or video').setInputFiles({
       name: 'sliver.svg',
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(
@@ -1661,13 +1661,13 @@ test('an SVG with styles and a picture inside it is read whole, for all that the
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><style>rect{fill:#0000ff}</style>
     <rect width="200" height="100"/><image href="${inner}" width="100" height="100" preserveAspectRatio="none"/></svg>`;
   await page
-    .getByLabel('Choose a picture')
+    .getByLabel('Choose a picture or video')
     .setInputFiles({ name: 'whole.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
   await expect(page.getByText('whole.svg', { exact: true })).toBeVisible();
   await expect.poll(() => painted(page, [[0.25, 0.5], [0.75, 0.5]])).toEqual([[255, 0, 0, 255], [0, 0, 255, 255]]); // prettier-ignore
 });
 
-for (const label of ['Choose a picture', 'Open picture']) {
+for (const label of ['Choose a picture or video', 'Open file']) {
   test(`a picture chosen with "${label}" before the page's script has come is used once it has`, async ({ page }) => {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -1684,6 +1684,6 @@ for (const label of ['Choose a picture', 'Open picture']) {
     await expect(page.locator('#picture-name')).toHaveText('halves.png');
     await expect(page.getByRole('button', { name: 'Download SVG' })).toBeEnabled();
     // Let go of, as any other is, so that choosing the same file again is still a change.
-    expect(await page.getByLabel('Open picture').inputValue()).toBe('');
+    expect(await page.getByLabel('Open file').inputValue()).toBe('');
   });
 }

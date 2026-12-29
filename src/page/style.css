@@ -307,6 +307,12 @@ input[type='range']:disabled {
 
 /* Video */
 
+/* What is only for pictures, or only for a clip, whichever is open. */
+#rebuild:not(.plays-clip) [data-for='clip'],
+#rebuild.plays-clip [data-for='pictures'] {
+  display: none;
+}
+
 #rebuild-about {
   margin-bottom: 8px;
   color: var(--soft);
@@ -354,6 +360,8 @@ input[type='range']:disabled {
 .buttons {
   display: flex;
   gap: 8px;
+  /* With a clip open they come straight after the name of the group. */
+  clear: both;
 }
 
 /* As wide as each other, so that neither moves as the words on them change. */

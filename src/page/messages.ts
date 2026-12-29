@@ -3,7 +3,8 @@
  * answered once, under its number.
  */
 import type { Settings } from '../core/settings';
-import type { Bitmap, Film, Filming, Kind, Look, Written } from '../draw/engine';
+import type { Bitmap, Film, Filming, FilmingClip, Kind, Look, Written } from '../draw/engine';
+import type { Size } from '../draw/footage';
 
 /** A picture's pixels, whose buffer is handed over rather than copied. */
 export interface Plain {
@@ -19,6 +20,9 @@ export interface Picture extends Plain {
 
 export const buffersOf = ({ data, fine }: Picture): ArrayBuffer[] => [data.buffer, ...(fine ? [fine.data.buffer] : [])];
 
+/** What a video of a clip is to be of: the file itself, for the worker to decode, and how large its frames are read. */
+export type ClipToFilm = Omit<FilmingClip, 'frames'> & { readonly file: Blob; readonly size: Size };
+
 /** What is asked about the scene as it is, once it is the newest one. */
 export type Question =
   | { type: 'svg'; picture: number; recolour?: number }
@@ -30,7 +34,10 @@ export type Question =
   | { type: 'lose'; restoreAfter?: number };
 
 export type Request = { id: number } & (
-  { type: 'show'; settings: Settings; view: Look } | { type: 'look'; view: Look } | Question
+  | { type: 'show'; settings: Settings; view: Look }
+  | { type: 'look'; view: Look }
+  | { type: 'frame'; image: ImageBitmap | undefined; view: Look }
+  | Question
 );
 
 export type ToWorker =
@@ -41,7 +48,11 @@ export type ToWorker =
   /** The pictures to make from the first one's tiles, in order, by number, with the pixels of those that are new. */
   | { type: 'others'; numbers: readonly number[]; fresh: ReadonlyMap<number, Picture> }
   /** Asked apart from the rest, as it takes seconds, and answered with `filmed` or `unfilmed`. */
-  | ({ type: 'film' } & Filming)
+  | ({ type: 'film'; film: number } & Filming)
+  /** The same of a clip. Where the worker cannot decode it, it asks for each frame with a `step`. */
+  | ({ type: 'filmClip'; film: number } & ClipToFilm)
+  /** The frame that was asked for, or why there is none. */
+  | { type: 'stepped'; step: number; image: ImageBitmap | undefined; reason?: string }
   /** Calls the film off. */
   | { type: 'cut' }
   | Request;
@@ -61,8 +72,11 @@ export type FromWorker =
   /** The canvas can draw no more, and another is wanted. */
   | { type: 'spent'; reason: string }
   | { type: 'failed'; message: string }
-  | { type: 'filming'; part: number }
-  | ({ type: 'filmed' } & Film)
+  /** What is said of a video is under its number, as the last of one called off can come once another is begun. */
+  | { type: 'filming'; film: number; part: number }
+  /** Asks for what the clip shows at so many seconds, to be answered by its number. */
+  | { type: 'step'; step: number; time: number }
+  | ({ type: 'filmed'; film: number } & Film)
   /** Why there is no film: this browser cannot, it was called off, or something went wrong. */
-  | { type: 'unfilmed'; why: 'cannot' | 'cut' | 'failed'; message: string }
+  | { type: 'unfilmed'; film: number; why: 'cannot' | 'cut' | 'failed'; message: string }
   | Reply;

@@ -6,7 +6,7 @@
  */
 import type { Settings } from '../core/settings';
 import type { Bitmap, Film, Filming, Kind, Look, Timed, Written } from '../draw/engine';
-import { buffersOf, type FromWorker, type Picture, type ToWorker } from './messages';
+import { buffersOf, type ClipToFilm, type FromWorker, type Picture, type ToWorker } from './messages';
 import { createQueue } from './queue';
 
 interface Size {
@@ -47,6 +47,14 @@ export interface Preview {
   bytes(picture: number): Promise<number>;
   /** A video of the tiles going from picture to picture. It is turned away with a NoFilm, which says why. */
   film(how: Omit<Filming, 'recolour'>, progress: (part: number) => void): Promise<Film>;
+  /** A frame of a clip to draw in place of the picture, until there is none. */
+  frame(image: ImageBitmap | undefined): void;
+  /** The same of a clip. `step` gives what the clip shows at so many seconds, for one that the worker cannot decode. */
+  filmClip(
+    how: ClipToFilm,
+    step: (seconds: number) => Promise<ImageBitmap>,
+    progress: (part: number) => void,
+  ): Promise<Film>;
   /** Calls the film off. */
   cut(): void;
   pixels(scale: number): Promise<Bitmap>;
@@ -91,7 +99,16 @@ export function createPreview({
 
   let time: Timed = {};
   let recolour = 0;
-  let filming: { progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
+  let filming: { number: number; step?: (seconds: number) => Promise<ImageBitmap>; progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
+
+  let films = 0;
+  const begin = (one: Omit<NonNullable<typeof filming>, 'number'>): number => {
+    filming?.refused(new NoFilm('cut', 'Another was begun.'));
+    filming = { number: ++films, ...one };
+    return films;
+  };
+  /** The video that is being made, where what was heard is of that one. */
+  const madeNow = ({ film }: { film: number }) => (filming?.number === film ? filming : undefined);
 
   const view = (): Look => {
     const at = mosaic.getBoundingClientRect();
@@ -107,7 +124,10 @@ export function createPreview({
     return { ...screen, ...time, recolour, scale: (Math.round(to) - from) / length, x, y };
   };
 
-  const queue = createQueue({ send: post, view });
+  const queue = createQueue({
+    send: (request) => post(request, request.type === 'frame' && request.image ? [request.image] : []),
+    view,
+  });
 
   const fail = (message: string) => {
     stopped = true;
@@ -123,9 +143,16 @@ export function createPreview({
       console.warn(`The preview is now drawn in 2D: ${data.reason}`);
       swap();
     } else if (data.type === 'failed') fail(data.message);
-    else if (data.type === 'filming') filming?.progress(data.part);
-    else if (data.type === 'filmed') filming?.done(data);
-    else if (data.type === 'unfilmed') filming?.refused(new NoFilm(data.why, data.message));
+    else if (data.type === 'filming') madeNow(data)?.progress(data.part);
+    else if (data.type === 'step') {
+      const { step, time } = data;
+      const asked = filming?.step?.(time) ?? Promise.reject(new Error('There is no clip.'));
+      asked.then(
+        (image) => post({ type: 'stepped', step, image }, [image]),
+        (error: unknown) => post({ type: 'stepped', step, image: undefined, reason: String(error) }),
+      );
+    } else if (data.type === 'filmed') madeNow(data)?.done(data);
+    else if (data.type === 'unfilmed') madeNow(data)?.refused(new NoFilm(data.why, data.message));
     else queue.reply(data);
   };
   worker.onerror = (event) => fail(event.message || 'The worker stopped.');
@@ -201,10 +228,20 @@ export function createPreview({
     },
     film: (how, progress) =>
       new Promise((done, refused) => {
-        filming = { progress, done, refused };
-        post({ type: 'film', ...how, recolour });
+        const film = begin({ progress, done, refused });
+        post({ type: 'film', film, ...how, recolour });
       }),
-    cut: () => post({ type: 'cut' }),
+    frame: (image) => queue.frame(image),
+    filmClip: (how, step, progress) =>
+      new Promise((done, refused) => {
+        const film = begin({ step, progress, done, refused });
+        post({ type: 'filmClip', film, ...how });
+      }),
+    cut() {
+      filming?.refused(new NoFilm('cut', 'It was called off.'));
+      filming = undefined;
+      post({ type: 'cut' });
+    },
     show(settings, next, told) {
       // With the scene waiting, the view is read only as the two are sent, so this cannot be read with the old scene.
       size = next;
