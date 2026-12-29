@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { lengthOf, momentAt, TIMES, usual, type Route } from '../src/core/movement';
 import { framesOf, RATE, elapsedOf } from '../src/draw/film';
-import { staged, stageAt, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
+import { CHANGES, staged, stageAt, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
 
 const build = usual('sweep');
 const route = (loops: boolean, some: Partial<Route> = {}): Route => ({ ...TIMES, paths: [], build, loops, ...some });
@@ -173,5 +173,25 @@ describe('pictures that move under their tiles', () => {
     // With no pause they turn one after another.
     const none = staged(route(true, { build: undefined, pause: 0 }), stagingOf(shots));
     expect(lengthOf(none)).toBe(3 * TURNS);
+  });
+
+  it('changes to the next framing by how its tiles come to it, slower where they stay in place', () => {
+    const [calm, busy] = [usual('wash'), usual('swirl')];
+    for (const [path, takes] of [
+      [calm, CHANGES],
+      [busy, TURNS],
+    ] as const) {
+      // prettier-ignore
+      const shots = [{ ...framed(3), path } as Shot];
+      const round = staged(route(false, { build: undefined, pause: 2 }), stagingOf(shots));
+      expect(lengthOf(round)).toBe(3 * 2000 + 2 * takes);
+      const at = (elapsed: number) => stageAt(elapsed, round, stagingOf(shots)).sights![0]!;
+      expect(at(2000 + takes + 2000 + takes / 4).next).toMatchObject({ part: 0.25, turn: 1, path });
+      expect(at(2000 + takes + 1000).next).toBeUndefined();
+    }
+    // Each picture has its own.
+    const shots = [{ ...framed(2), path: calm }, { ...framed(2), path: busy }] as Shot[]; // prettier-ignore
+    const both = staged(route(true, { build: undefined, paths: [build] }), stagingOf(shots));
+    expect(lengthOf(both)).toBe(4 * 1200 + CHANGES + TURNS + 2 * 3600);
   });
 });

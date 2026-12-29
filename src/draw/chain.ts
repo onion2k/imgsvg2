@@ -6,9 +6,10 @@ import { building } from '../core/building';
 import type { Fine, Sampler, Pixels } from '../core/image';
 import { looking, type Looking, type Window } from '../core/looking';
 import { isLight, MOST_GROWN, type DrawnTile, type Scene } from '../core/mosaic';
-import { flipping, joined, moving, pathOf, stepAt, usual, WAYS, type Path } from '../core/movement';
+import { flipping, joined, moving, pathOf, stays, stepAt, usual, WAYS, type Path } from '../core/movement';
 import { between, laySecond, matcher, rebuilt, type Matcher, type Rebuilt } from '../core/rebuild';
 import type { Settings } from '../core/settings';
+import { staying } from '../core/staying';
 
 /** Swaps between looks at the clock: well under a millisecond. */
 const TURN = 2000;
@@ -50,7 +51,12 @@ export function finishLink(link: Link, ms: number): boolean {
 export interface Seen {
   readonly picture: number;
   readonly window: Window;
-  readonly next?: { readonly window: Window; readonly part: number; readonly turn: number };
+  readonly next?: {
+    readonly window: Window;
+    readonly part: number;
+    readonly turn: number;
+    readonly path?: Path | undefined;
+  };
 }
 
 /** A chain whose pictures move under their tiles. What is laid of them is not laid again. */
@@ -100,9 +106,11 @@ function stampsOf(from: Scene, others: readonly Scene[]): { scene: Scene; number
 
 export function chainOf(from: Scene, links: readonly Link[], settings: Settings): Chain {
   const pictures = links.length + 1;
+  // With every thickness a line can come to have, as it goes through those between where it stays in its place.
+  const wide = (one: Scene): Scene => (one.thickens ? { ...one, stamps: one.thickens.stamps() } : one);
   const { scene, numbers } = stampsOf(
-    from,
-    links.map(({ to }) => to),
+    wide(from),
+    links.map(({ to }) => wide(to)),
   );
   const { stamps } = scene;
   /** The first's stamps are numbered as they were, before those that only the others have. */
@@ -119,11 +127,11 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
   /** One to set off from, whose tiles are to have the numbers that the stamps have among those of all. */
   const leaving = (picture: number, recolour: number): Scene => {
     if (!picture) return scene;
-    const { tiles } = made(picture, recolour).scene;
+    const { tiles, spare } = made(picture, recolour).scene;
     const mine = numbers[picture - 1]!;
     // Mostly they are the same, and there can be 60,000 tiles to go through.
-    if (mine.every((number, i) => number === i)) return { ...scene, tiles };
-    return { ...scene, tiles: tiles.map((tile) => ({ ...tile, stamp: mine[tile.stamp]! })) };
+    if (mine.every((number, i) => number === i)) return { ...scene, tiles, spare };
+    return { ...scene, spare, tiles: tiles.map((tile) => ({ ...tile, stamp: mine[tile.stamp]! })) };
   };
 
   /** Home, which has no path of its own, is gone to by that of the last. */
@@ -145,10 +153,8 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
 
   const lookingBy = (fineOf: (picture: number) => Fine): LookingChain => {
     const { scaling } = settings;
-    const wide = (one: Scene): Scene => (one.thickens ? { ...one, stamps: one.thickens.stamps() } : one);
-    const all = from.thickens ? stampsOf(wide(from), links.map(({ to }) => wide(to))) : { scene, numbers }; // prettier-ignore
     const grows = isLight(scaling) ? MOST_GROWN : 0;
-    const shown: Scene = grows && !from.thickens ? { ...all.scene, grows: Math.max(...from.tiles.map(({ laid }) => laid?.own ?? 1), 1) * grows } : all.scene; // prettier-ignore
+    const shown: Scene = grows && !from.thickens ? { ...scene, grows: Math.max(...from.tiles.map(({ laid }) => laid?.own ?? 1), 1) * grows } : scene; // prettier-ignore
     const same = shown.stamps.map((_, i) => i);
 
     /** Two of each picture, one for each side of its tiles. */
@@ -160,11 +166,12 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       // The first is never recoloured, being where the tiles are from.
       const by = picture ? recolour : 1;
       if (known?.of === of && known.recolour === by) return known.by;
-      const fresh = looking(of, fineOf(picture), settings, by, picture ? all.numbers[picture - 1] : undefined);
+      const fresh = looking(of, fineOf(picture), settings, by, picture ? numbers[picture - 1] : undefined);
       lookers.set(key, { of, recolour: by, by: fresh });
       return fresh;
     };
-    const sceneOf = ({ tiles }: Looking): Scene => ({ ...shown, tiles });
+    // Those the still leaves out are among its tiles.
+    const sceneOf = ({ tiles }: Looking): Scene => ({ ...shown, tiles, spare: [] });
     /** Which tile of the first each is, those that the still leaves out being none of them. */
     const rebuiltOf = (picture: number, recolour: number, by: Looking): Rebuilt => {
       const { source } = made(picture, recolour);
@@ -172,9 +179,10 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       longer.set(source);
       return { scene: sceneOf(by), source: longer };
     };
-    /** Over to the next framing, the way its tiles come to a picture where a flip can go that way. */
-    const turning = (picture: number, paths: readonly Path[], build: Path | undefined): Path => {
-      const { way } = picture ? pathTo(picture, paths) : (build ?? pathTo(0, paths));
+    /** Over to the next framing: as its tiles come to a picture where they stay in place, and otherwise by turning over. */
+    const turning = (path: Path = usual('flip')): Path => {
+      if (stays(path.movement)) return path;
+      const { way } = path;
       const usually = usual('flip');
       return { ...usually, way: way in WAYS.flip ? way : usually.way, spread: TURNING };
     };
@@ -184,7 +192,7 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
       const turn = seen.length === 1 ? seen[0]!.next : undefined;
       if (!turn) return wordOf(moment, paths, recolour, build);
       const { picture, window } = seen[0]!;
-      const path = pathOf(turning(picture, paths, build));
+      const path = pathOf(turning(turn.path));
       return JSON.stringify([picture, links[picture - 1]?.version, turn.turn, window, turn.window, recolour, path]);
     };
     return {
@@ -202,8 +210,11 @@ export function chainOf(from: Scene, links: readonly Link[], settings: Settings)
           const front = by.get(picture)!;
           const back = lookerOf(picture, recolour, 'back');
           back.see(next.window);
-          if (step?.word !== word)
-            step = { word, at: flipping(sceneOf(front), sceneOf(back), same, turning(picture, paths, build), settings.seed) }; // prettier-ignore
+          if (step?.word !== word) {
+            const path = turning(next.path);
+            const over = stays(path.movement) ? staying : flipping;
+            step = { word, at: over(sceneOf(front), sceneOf(back), same, path, settings.seed) };
+          }
           return step.at(next.part);
         }
         if (Number.isInteger(moment)) return by.get(one.picture)!.tiles;

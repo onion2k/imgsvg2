@@ -10,6 +10,7 @@ import {
   onwards,
   retimed,
   startsOf,
+  stays,
   TIMES,
   usual,
   WAYS,
@@ -21,7 +22,7 @@ import {
 import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
-import { staged, stageAt, type Stage } from '../draw/staging';
+import { staged, stageAt, type Stage, type Staging } from '../draw/staging';
 import { numberControl } from './controls';
 import { createPictures } from './pictures';
 import { NoFilm, type Preview } from './preview';
@@ -101,7 +102,16 @@ export function createRebuild(
   const film = find<HTMLButtonElement>('film');
   const word = find('rebuild-word');
 
-  movement.append(...Object.entries(MOVEMENTS).map(([id, label]) => new Option(label, id)));
+  for (const [label, still] of [
+    ['Tiles stay', true],
+    ['Tiles move', false],
+  ] as const) {
+    // prettier-ignore
+    const these = Object.assign(document.createElement('optgroup'), { label });
+    const all = Object.entries(MOVEMENTS) as [MovementId, string][];
+    these.append(...all.filter(([id]) => stays(id) === still).map(([id, name]) => new Option(name, id)));
+    movement.append(these);
+  }
   const way = find<HTMLSelectElement>('way');
   /** Which picture the controls are for, by its number, or all of them. */
   const whose = find<HTMLSelectElement>('whose');
@@ -121,7 +131,7 @@ export function createRebuild(
   let fit: FitId = 'fill';
   let size: Size = { width: 1, height: 1 };
   /** The first picture, and how it comes from nothing and the last goes to it. One that is added begins with the same. */
-  const first = { number: 0, name: '', path: usual('sweep') };
+  const first = { number: 0, name: '', path: usual('fade') };
   /** Goes up with each change, so that what was begun before it can tell. */
   let turn = 0;
   let ticking = 0;
@@ -162,7 +172,16 @@ export function createRebuild(
   };
   const several = () => pictures.added.length > 0;
   const build = () => (rows.builds ? first.path : undefined);
-  const route = (): Route => staged({ paths: paths(), build: build(), ...times }, rows.staging);
+  /** What there is to see, with each picture going from one framing to the next as its tiles come to it. */
+  const staging = (): Staging => {
+    const { shots, ...rest } = rows.staging;
+    const all = [first, ...pictures.added];
+    return {
+      ...rest,
+      shots: shots?.map((shot, i) => (shot.how === 'framings' ? { ...shot, path: all[i]?.path } : shot)),
+    };
+  };
+  const route = (): Route => staged({ paths: paths(), build: build(), ...times }, staging());
   const see = ({ moment, ...stage }: Stage) => {
     preview.at({ moment, paths: paths(), build: build(), stage, frame, fit });
   };
@@ -250,7 +269,7 @@ export function createRebuild(
         return;
       }
       const { moment } = seen;
-      seen = stageAt(elapsed, route(), rows.staging, since);
+      seen = stageAt(elapsed, route(), staging(), since);
       if (seen.moment !== moment || rows.stirs) {
         see(seen);
         preview.look();
@@ -268,11 +287,17 @@ export function createRebuild(
     const tell = tenths((hundredths) => {
       if (filming) say(`Making the video: ${hundredths}%`);
     });
-    return preview.film({ route: route(), staging: rows.staging, frame, fit }, tell);
+    return preview.film({ route: route(), staging: staging(), frame, fit }, tell);
   };
 
-  /** The pictures that are come to by a way of their own: the first is only where it comes from nothing. */
-  const comeTo = () => [...(rows.builds ? [first] : []), ...pictures.added];
+  /**
+   * The pictures that have a movement of their own to choose: the first has only where it comes from nothing, or goes from
+   * one framing to another.
+   */
+  const comeTo = () => {
+    const goes = rows.builds || rows.staging.shots?.[0]?.how === 'framings';
+    return [...(goes ? [first] : []), ...pictures.added];
+  };
   /** What the controls are for: one of those, or all of them. */
   const meant = () => {
     const all = comeTo();
@@ -303,17 +328,26 @@ export function createRebuild(
     way.replaceChildren(...ways.map(([id, label]) => new Option(label, id)));
     way.value = path.way;
     // One picture that is not built goes nowhere.
-    const stays = !comeTo().length;
-    const nowhere = ways.length < 2;
-    movement.disabled = stays;
-    way.disabled = stays || nowhere;
-    const flips = path.movement === 'flip';
-    for (const key of ['spread', 'curve', 'spin'])
-      for (const input of find(`${key}-place`).querySelectorAll('input'))
-        input.disabled = stays || (key === 'curve' && flips);
-    find('flip-hint').hidden = stays || !flips;
-    find('scatter-hint').hidden = stays || !nowhere;
-    find('still-hint').hidden = !stays || rows.stirs;
+    const none = !comeTo().length;
+    const [name, flips, still] = [MOVEMENTS[path.movement], path.movement === 'flip', stays(path.movement)];
+    const together = path.movement === 'fade';
+    const oneWay = ways.length < 2;
+    movement.disabled = none;
+    way.disabled = none || oneWay;
+    for (const [key, idle] of [
+      ['spread', together],
+      ['curve', flips || still],
+      ['spin', still],
+    ] as const)
+      // prettier-ignore
+      for (const input of find(`${key}-place`).querySelectorAll('input')) input.disabled = none || idle;
+    const hint = (id: string, words: string | false) => {
+      find(id).textContent = words || '';
+      find(id).hidden = none || !words;
+    };
+    hint('way-hint', oneWay && (together ? `${name} is all at once, so it has no direction.` : `${name} goes all over, so it has no direction.`)); // prettier-ignore
+    hint('place-hint', flips ? 'Tiles that flip stay where they are, so their paths have no curve.' : together ? 'Tiles stay where they are and change together, so there is no spread, curve or spin.' : still && 'Tiles stay where they are, so there is no curve or spin.'); // prettier-ignore
+    find('still-hint').hidden = !none || rows.stirs;
     showFilm();
   };
   /** How long and how large the video is, and what it keeps of the mosaic. */
@@ -329,8 +363,11 @@ export function createRebuild(
   /** The tiles go another way, or in another time, from now on. What plays goes on from the moment it is at. */
   const go = (change: (path: Path) => Path) => {
     // Told of all, the first follows though it is not built, or it would come another way once it was.
-    for (const one of whose.value === 'all' ? new Set([first, ...meant()]) : meant()) one.path = change(one.path);
-    moved();
+    const these = whose.value === 'all' ? new Set([first, ...meant()]) : meant();
+    // It takes longer to change to another framing in place than to turn over to it.
+    reroute(() => {
+      for (const one of these) one.path = change(one.path);
+    });
   };
   /** The way round is another, and what plays is to be at the same moment of it. */
   const reroute = (change: () => void) => {
@@ -349,7 +386,7 @@ export function createRebuild(
       stand();
       return;
     }
-    seen = stageAt(elapsed, route(), rows.staging, since);
+    seen = stageAt(elapsed, route(), staging(), since);
     see(seen);
     preview.look();
   };
@@ -509,7 +546,7 @@ export function createRebuild(
       preview.look();
     },
     holdAt(seconds) {
-      see(stageAt(seconds * 1000, route(), rows.staging));
+      see(stageAt(seconds * 1000, route(), staging()));
       preview.look();
     },
     film: makeFilm,

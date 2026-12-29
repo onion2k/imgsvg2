@@ -217,7 +217,8 @@ test('the motion is told how to go, by the keyboard too', async ({ page, draw })
       return (await window.imgsvg.pixels(0.5)).data.join();
     }, moment);
   const values = () => Promise.all(['Duration', 'Pause', 'Spread', 'Curve', 'Spin'].map((name) => slider(name).inputValue())); // prettier-ignore
-  await expect(menu('Movement')).toHaveValue('sweep');
+  await expect(menu('Movement')).toHaveValue('fade');
+  await menu('Movement').selectOption('Sweep');
   await expect(menu('Direction')).toHaveValue('left');
   expect(await values()).toEqual(['3.6', '1.2', '32', '8', '0']);
   const [first, plain, last] = [await at(0), await at(0.4), await at(1)];
@@ -242,11 +243,11 @@ test('the motion is told how to go, by the keyboard too', async ({ page, draw })
   expect(await values()).toEqual(['2.5', '1.2', '43', '45', '1']);
   await menu('Movement').selectOption('Scatter');
   await expect(menu('Direction')).toBeDisabled();
-  await expect(page.locator('#scatter-hint')).toBeVisible();
+  await expect(page.locator('#way-hint')).toHaveText('Scatter goes all over, so it has no direction.');
   await menu('Movement').selectOption('Flip');
   await expect(menu('Direction')).toBeEnabled();
   await expect(slider('Curve')).toBeDisabled();
-  await expect(page.locator('#flip-hint')).toBeVisible();
+  await expect(page.locator('#place-hint')).toHaveText(/^Tiles that flip/);
   seen.add(await at(0.4));
   expect(seen.size).toBe(6);
   expect([await at(0), await at(1)]).toEqual([first, last]);
@@ -262,6 +263,123 @@ test('the motion is told how to go, by the keyboard too', async ({ page, draw })
   await expect(pause).toHaveValue('5');
   await expect(slider('Pause')).toHaveValue('5');
   await expect(page.locator('#film-length')).toHaveText('The video is 15 seconds long, 1080 × 720.');
+});
+
+test('a video starts with a fade, and the calm movements are chosen as any other, by the keyboard too', async ({
+  page,
+  draw,
+}) => {
+  await open(page, draw);
+  await chooseSecond(page);
+  const movement = menu(page, 'Movement');
+  await expect(movement.locator('optgroup')).toHaveCount(2);
+  const names = (label: string) => movement.locator(`optgroup[label="${label}"] option`).allTextContents();
+  expect(await names('Tiles stay')).toEqual(['Fade', 'Wash', 'Speckle', 'Shrink', 'By light']);
+  expect(await names('Tiles move')).toEqual(['Sweep', 'Swirl', 'Scatter', 'Flip']);
+  await expect(movement).toHaveValue('fade');
+  const [wayHint, placeHint] = [page.locator('#way-hint'), page.locator('#place-hint')];
+  await expect(wayHint).toHaveText('Fade is all at once, so it has no direction.');
+  await expect(placeHint).toHaveText(/no spread, curve or spin/);
+  for (const name of ['Spread', 'Curve', 'Spin']) await expect(slide(page, name)).toBeDisabled();
+  await expect(slide(page, 'Duration')).toBeEnabled();
+
+  const ends = [await seenAt(page, 0), await seenAt(page, 1)];
+  const seen = new Set([await seenAt(page, 0.4)]);
+  const usually: [string, string, boolean][] = [
+    ['Wash', '45', true],
+    ['Speckle', '22', false],
+    ['Shrink', '30', true],
+    ['By light', '40', true],
+    ['Wash', '45', true],
+  ];
+  for (const [name, spread, goes] of usually) {
+    await movement.selectOption(name);
+    await expect(slide(page, 'Spread')).toHaveValue(spread);
+    await expect(slide(page, 'Spread')).toBeEnabled();
+    for (const other of ['Curve', 'Spin']) await expect(slide(page, other)).toBeDisabled();
+    await expect(placeHint).toHaveText('Tiles stay where they are, so there is no curve or spin.');
+    if (goes) await expect(wayHint).toBeHidden();
+    else await expect(wayHint).toHaveText('Speckle goes all over, so it has no direction.');
+    await expect(menu(page, 'Direction')).toBeEnabled({ enabled: goes });
+    seen.add(await seenAt(page, 0.4));
+    expect([await seenAt(page, 0), await seenAt(page, 1)]).toEqual(ends);
+  }
+  expect(seen.size).toBe(5);
+  await movement.focus();
+  await page.keyboard.type('By');
+  await expect(movement).toHaveValue('light');
+  await expect(menu(page, 'Direction').locator('option')).toHaveText(['Dark first', 'Bright first']);
+  await menu(page, 'Direction').selectOption('Bright first');
+  seen.add(await seenAt(page, 0.4));
+  expect(seen.size).toBe(6);
+  await movement.selectOption('Sweep');
+  await expect(placeHint).toBeHidden();
+  for (const name of ['Spread', 'Curve', 'Spin']) await expect(slide(page, name)).toBeEnabled();
+});
+
+test('framings change as the picture is come to, in place or by turning over', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0&shape=square');
+  await answer(page, 'Build', 'None').check();
+  const [movement, whose] = [menu(page, 'Movement'), menu(page, 'Way to')];
+  const length = page.locator('#film-length');
+  await expect(movement).toBeDisabled();
+  await camera(page).selectOption('Framings');
+  // What nothing else would use is there for the framings.
+  await expect(movement).toBeEnabled();
+  await expect(length).toContainText('10 seconds');
+  const seen = [await held(page, 4)];
+  await movement.selectOption('Wash');
+  await expect(length).toContainText('10 seconds');
+  seen.push(await held(page, 4));
+  await movement.selectOption('Sweep');
+  await expect(length).toContainText('8.6 seconds');
+  seen.push(await held(page, 3.65));
+  expect(new Set(seen).size).toBe(3);
+  // The camera of the first is not that of the second, and so nor is the way.
+  await chooseSecond(page);
+  await expect(whose.locator('option')).toHaveText(['All pictures', '1 first.svg', '2 second.svg']);
+  await row(page, '1 first.svg').check();
+  await camera(page).selectOption('Still');
+  await expect(whose).toBeHidden();
+  await camera(page).selectOption('Framings');
+  await whose.selectOption('1 first.svg');
+  await movement.selectOption('By light');
+  await whose.selectOption('2 second.svg');
+  await expect(movement).toHaveValue('sweep');
+});
+
+test('what plays keeps its place as its movement is changed', async ({ page, draw }) => {
+  await open(page, draw, 'across=20&variance=0');
+  await camera(page).selectOption('Framings');
+  await chooseSecond(page);
+  await button(page, 'Play').click();
+  for (const name of ['Sweep', 'By light', 'Flip', 'Shrink', 'Fade']) {
+    await menu(page, 'Movement').selectOption(name);
+    await expect(button(page, 'Stop')).toBeVisible();
+  }
+  const seen = await lookNow(page);
+  await expect.poll(() => lookNow(page)).not.toBe(seen);
+});
+
+test('a fade saved as a video is what the preview showed', async ({ page, draw }) => {
+  test.setTimeout(90_000);
+  await open(page, draw, 'across=20&variance=0&shape=square&gap=0');
+  await chooseSecond(page);
+  await group(page).getByLabel('Pause, as a number').fill('0.5');
+  await group(page).getByLabel('Duration, as a number').fill('2');
+  const downloading = page.waitForEvent('download', { timeout: 60_000 });
+  await button(page, 'Save video').click();
+  const bytes = await readFile(await (await downloading).path());
+  const places: [number, number][] = [[0.2, 0.2], [0.5, 0.5], [0.8, 0.8]]; // prettier-ignore
+  const times = [0.2, 1.3, 1.6, 2.7, 4];
+  const film = await played(page, bytes, times, places);
+  for (const [i, time] of times.entries()) {
+    await page.evaluate((when) => window.imgsvg.hold(when), time);
+    const seen = await lights(page, places);
+    film.seen[i]!.forEach((colour, j) => {
+      expect(Math.abs((colour[0]! + colour[1]! + colour[2]!) / 3 - seen[j]!)).toBeLessThan(9);
+    });
+  }
 });
 
 test('a change to the motion while it plays lets it go on from where it is', async ({ page, draw }) => {
@@ -409,6 +527,8 @@ test('a video is saved that a browser plays, with the frames of the preview', as
   test.setTimeout(90_000);
   await open(page, draw, 'across=20&variance=0&shape=square');
   await chooseSecond(page);
+  // One in which tiles go from place to place.
+  await group(page).getByRole('combobox', { name: 'Movement', exact: true }).selectOption('Sweep');
   const downloading = page.waitForEvent('download', { timeout: 60_000 });
   await button(page, 'Save video').click();
   await expect(button(page, 'Cancel')).toBeVisible();
@@ -947,7 +1067,8 @@ test('one picture is played and saved as it is opened, building itself from noth
   const none = await seenAt(page, 1);
   expect(coloured(none)).toBe(false);
   expect(coloured(plain)).toBe(true);
-  const [going, coming] = [await seenAt(page, 0.5), await seenAt(page, 1.5)];
+  // Not halfway, where a fade is as far gone as it is come.
+  const [going, coming] = [await seenAt(page, 0.4), await seenAt(page, 1.4)];
   expect(new Set([plain, none, going, coming]).size).toBe(4);
   expect(await held(page, 0)).toBe(plain);
   expect(await held(page, 10.45)).toBe(plain);
@@ -1298,6 +1419,8 @@ test('each picture has a camera of its own, and one that is added begins with th
 
 test('framings are added, marked and taken away, by the keyboard too', async ({ page, draw }) => {
   await open(page, draw, 'across=20&variance=0&shape=square');
+  // By a movement whose framings turn over.
+  await menu(page, 'Movement').selectOption('Sweep');
   await answer(page, 'Build', 'None').check();
   const length = page.locator('#film-length');
   await expect(length).toContainText('6.6 seconds');
@@ -1382,6 +1505,7 @@ test('no more framings are to be had than a video can hold', async ({ page, draw
 test('framings saved as a video are what the preview showed', async ({ page, draw }) => {
   test.setTimeout(90_000);
   await open(page, draw, 'across=20&variance=0&shape=square&gap=0');
+  await menu(page, 'Movement').selectOption('Sweep');
   await answer(page, 'Build', 'None').check();
   await camera(page).selectOption('Framings');
   await page.mouse.click(...(await placeIn(page, 0.85, 0.15)));

@@ -561,6 +561,51 @@ for (const [name, wanted] of Object.entries<Omit<Case, 'renderer'>>({
     windows: CLOSER,
     turning: { window: { x: 0.9, y: 0.8, nearer: 6 }, part: 0.5 },
   },
+  'fading creatures': {
+    settings: { shape: 'creatures', creature: 'cats', across: 16 },
+    moment: 0.5,
+    motion: usual('fade'),
+  },
+  'fading squares that are split another way': {
+    settings: { shape: 'blocks', across: 24 },
+    moment: 0.4,
+    motion: usual('fade'),
+  },
+  'washing over lines that turn': {
+    settings: { shape: 'truchet', across: 24, flow: 'contours' },
+    moment: 0.5,
+    motion: usual('wash'),
+  },
+  'speckling part clear': {
+    settings: { shape: 'penrose', across: 20, background: 'none' },
+    picture: 'alpha',
+    moment: 0.5,
+    motion: usual('speckle'),
+  },
+  'shrinking small tiles': { settings: { shape: 'hex', across: 50 }, moment: 0.5, motion: usual('shrink') },
+  'a line thickening by light': {
+    settings: { shape: 'hilbert', across: 20, scaling: 'strong' },
+    moment: 0.5,
+    motion: usual('light'),
+  },
+  'fading up from nothing': {
+    settings: { shape: 'hex', across: 24 },
+    moment: 3.5,
+    builds: true,
+    motion: usual('fade'),
+  },
+  'shrinking to nothing': {
+    settings: { shape: 'spiral', across: 20 },
+    moment: 2.5,
+    builds: true,
+    motion: usual('shrink'),
+  },
+  'washing over to another framing': {
+    settings: { shape: 'circle', across: 30, scaling: 'soft' },
+    moment: 0,
+    windows: CLOSER,
+    turning: { window: { x: 0.9, y: 0.8, nearer: 6 }, part: 0.5, path: usual('wash') },
+  },
   'moving, near': { settings: { shape: 'hex', across: 40, scaling: 'soft' }, zoom: 3, pan: [0.4, 0.6], moment: 0.7 },
 })) {
   for (const renderer of RENDERERS) {

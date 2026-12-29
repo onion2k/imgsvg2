@@ -133,7 +133,9 @@ describe('the way it is told to', () => {
       some.reduce((sum, { x, y }) => sum + along(x - width / 2, y - height / 2), 0) / some.length;
     for (const leaving of [false, true]) {
       // When some are in their places and some are not, which is sooner for those that go for longer.
-      const part = movement !== 'swirl' ? 0.5 : leaving ? 0.35 : 0.65;
+      // A tile shows from when it sets off, and a wash has a wide edge.
+      const at = movement === 'wash' ? 0.25 : movement === 'swirl' ? 0.65 : 0.5;
+      const part = leaving ? 1 - at : at;
       const now = new Set(building(scene, path, leaving, 1)(part).map(place));
       const [there, not] = [tiles.filter((one) => now.has(place(one))), tiles.filter((one) => !now.has(place(one)))];
       // Those that turn where they are are in their places all the while they show.

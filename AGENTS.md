@@ -44,7 +44,10 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
     moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion. With a `build` in it, 1 past the last is a stop with nothing in it, and both ways to and from that are by the first picture's path.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
-  - `building.ts`: a picture coming from nothing and going to it, by the movement chosen. It goes onwards, never backwards.
+  - `staying.ts`: the calm movements, in which every tile stays in its place. What two pictures have in one place is one tile that changes, and never by
+    its outline, which light may change as a picture goes by. Outlines that differ cross over, the old going only once it is covered, and a line goes
+    through the thicknesses between, by `thickens.between`. By light is worked out afresh at each moment, as the colours may be moving.
+  - `building.ts`: a picture coming from nothing and going to it, by the movement chosen. It goes onwards, never backwards. The calm ones are `staying` with nothing on one side.
     `idle.ts`: what tiles do as they stand. Neither moves a `fixed` tile. A tile on its way says its `luck`, which goes over from
     that of the place it left to the next, or what it does as it stands would jump.
   - `looking.ts`: the picture seen through a `Window` that moves, under tiles that stay where they are: `see` rewrites their colours, sizes,
@@ -108,6 +111,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   the preview draws small ones too dark.
 - **A movement:** `swirl` in `movement.ts`: `MOVEMENTS`, `WAYS` for its directions and `SUITS` for what it starts with. Its order runs from 0
   to 1, and a tile must be there by 1. One in which tiles stay put is `flipping`. The controls and the video take it up by themselves.
+- **A calm movement, in which tiles stay:** `wash` in `movement.ts`, as for any other, with `StayingId` and `STAYS`, which puts it in the first part of the menu. When
+  each sets off is by its way, and what it looks like on the way is `put` in `staying.ts`. Framings and builds take it up by themselves, as does `test/staying.test.ts`.
 - **Something else to say of a motion:** `spin`: `Path`, `MOTION_LIMITS` and `pathOf`, or the paths are not made again. What is of the whole video is in `Route`.
 - **Something for tiles to do as they stand:** `shimmer` in `idle.ts`: `IDLES`, `PERIODS`, and `idleFor` if lines that are joined can do
   it. It comes round once for each whole phase, and changes only size or colour. `test/idle.test.ts` takes it up by itself.
@@ -175,6 +180,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   still arrive in time; a change while the match, the movement or the video is under way; Background at None, which is black in a video.
 - **Motion:** no pause at all; a tenth of a second to cross; all at once; each direction with tiles that start outside; a change in a pause, in the
   crossing and on the way back; a tile nearly edge on, letters among them; Blocks and Spiral, whose tiles do not pair up in a flip; the dot, which never turns.
+- **Tiles that stay:** Blocks, split another way in the next picture; Truchet in a flow; a line of another thickness; tiles stacked by size, whose order goes over from one
+  picture's to the other's; a picture clear in part or all through; one of a single brightness, by light; the dot, which only changes colour; a change from one of these to one
+  that moves while framings play, as they take 2 seconds to change and 1.3 to turn over.
 - **Building:** a large tile whose reach is wide; letters, whose reach is not known; no pause; Spread, Curve and Spin at each limit; Background at None,
   where the stop with nothing in it is all black in a video.
 - **While still:** no gap, where a tile that shrinks opens a seam; joined lines, which only shimmer; the shortest video, still a whole number of times

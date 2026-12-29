@@ -13,6 +13,7 @@ import {
   pathOf,
   retimed,
   startsOf,
+  stays,
   stepAt,
   TIMES,
   usual,
@@ -29,7 +30,7 @@ import { bright, partClear, ring } from './pictures';
 
 const ALL = Object.keys(MOVEMENTS) as MovementId[];
 /** Those in which tiles go somewhere. */
-const KINDS = ALL.filter((kind) => kind !== 'flip');
+const KINDS = ALL.filter((kind) => kind !== 'flip' && !stays(kind));
 
 function set(
   some: Partial<Settings>,

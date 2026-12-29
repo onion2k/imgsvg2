@@ -93,7 +93,12 @@ export interface Scene {
   /** The largest scale that light can give a tile, where it is to change. */
   readonly grows?: number;
   /** Where light has tiles drawn thicker and not larger: the stamp for each thickness, and all the stamps there can be. */
-  readonly thickens?: { readonly stampFor: (stamp: number, scale: number) => number; stamps(): readonly Stamp[] };
+  readonly thickens?: {
+    readonly stampFor: (stamp: number, scale: number) => number;
+    stamps(): readonly Stamp[];
+    /** The stamp so far from one of them to another, where both are the same line, and undefined where they are not. */
+    readonly between: (one: number, other: number, part: number) => number | undefined;
+  };
 }
 
 const FILLS: Record<Background, string | null> = { black: '#000000', grey: '#808080', white: '#ffffff', none: null };
@@ -239,14 +244,24 @@ export function layMosaic(image: Pixels, settings: Settings, sample: Sampler = s
 /** Every stamp that a scale by light can ask for, those already there keeping their numbers. Made once it is wanted. */
 function thickening(layout: Layout, stampFor: NonNullable<Layout['resized']>): NonNullable<Scene['thickens']> {
   let all: readonly Stamp[] | undefined;
+  /** The line that each is a thickness of, from the thinnest of it to the thickest, and which of those it is. */
+  const lines = new Map<number, { readonly line: readonly number[]; readonly at: number }>();
   return {
     stampFor,
     stamps() {
       if (all) return all;
       const used = new Set(layout.placed.map(({ tile }) => tile));
-      // Finer than any two thicknesses are apart.
-      for (const stamp of used) for (let i = 0; i <= 175; i++) stampFor(stamp, i / 100);
+      for (const stamp of used) {
+        // Finer than any two thicknesses are apart.
+        const line = [...new Set(Array.from({ length: 176 }, (_, i) => stampFor(stamp, i / 100)))];
+        line.forEach((one, at) => lines.set(one, { line, at }));
+      }
       return (all = layout.stamps);
+    },
+    between(one, other, part) {
+      const [from, to] = [lines.get(one), lines.get(other)];
+      if (!from || from.line !== to?.line) return undefined;
+      return from.line[Math.round(from.at + (to.at - from.at) * part)];
     },
   };
 }

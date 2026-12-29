@@ -71,17 +71,19 @@ between them.
 
 ## Video
 
-One picture is enough for a video. Play has its tiles leave and come back, by a sweep, a swirl or a scatter, or by turning edge on, and
-Save video makes that an MP4 that loops without a jump, 10.45 seconds long unless it is told otherwise. Motion says which way they go,
-how long they take and how long the picture stands, how many are on their way at once, how far their paths curve, and how often they
-spin. Set to play once, it starts from nothing and ends on the finished picture.
+One picture is enough for a video. Play has it fade away and come back, and Save video makes that an MP4 that loops without a jump, 10.45
+seconds long unless it is told otherwise. Movement says how. In the calm ones every tile stays in its place: all fade together, or the
+colours wash across, or a few change at a time anywhere, or tiles shrink and grow back, or the dark ones go first and the bright last. In
+the others they sweep, swirl or scatter, or turn over. Motion says which way they go, how long they take and how long the picture
+stands, how many are on their way at once, how far their paths curve, and how often they spin. Set to play once, it starts from nothing and ends on the finished picture.
 
 While a picture stands its tiles can ripple in rings, breathe out of step or shimmer, as strongly as Strength says, and never leave
 their places. Hilbert and Truchet only shimmer, as their lines would come apart.
 
 A camera can pull back from a close-up to the whole, push in, or drift across. It moves the picture through tiles that stay where they
 are, so that going closer shows more of the picture, with tiles that swell and shrink if Scaling is on. Or it can go closer on the
-tiles themselves. With Framings, the tiles turn over in a wave to show one part of the picture after another, up to five. A marker on
+tiles themselves. With Framings, the tiles show one part of the picture after another, up to five, changing by the calm movement chosen or, with the
+others, turning over in a wave. A marker on
 the picture says what each goes close to: click, drag it or use the arrow keys. Each picture has a camera of its own. Blocks are laid
 out by the picture, so there the camera can only go closer on the tiles.
 
@@ -96,11 +98,11 @@ best, by brightness and then by colour. A picture can be made out from about 36 
 first. They are in a list, in the order they are gone through, and choosing one shows it.
 
 Every one looks like the picture that was chosen: each tile starts in the first one's colour and changes to the next one's as it
-travels. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
+goes. Recolour says how much of that is done. At 0% the tiles keep their own colours, so an owl made from a parrot is a parrot's reds
 and greens, which suits pictures with much in common. At 50% they are as light and dark as the second picture and half way to its colours.
 
-The tiles then go from each picture to the next and home to the first. A flip is the quietest way: every tile stays where it is and turns
-over, like a card, to show the next picture on its back. The way to each can have a motion of its own. Build has the last go to nothing
+The tiles then go from each picture to the next and home to the first. In the calm movements each changes where it is, and in
+a flip it turns over, like a card, to show the next picture on its back. The way to each can have a motion of its own. Build has the last go to nothing
 and the first come from it. It can go through them once, and end on the last. Download SVG saves whichever is on show.
 
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size

@@ -9,11 +9,13 @@ import {
   PATHS,
   refresh,
   restingLuck,
+  stays,
   tipOf,
   type Live,
   type Path,
 } from './movement';
 import { seeded } from './random';
+import { staying } from './staying';
 
 /** How much further out some start than others, in widths of the picture, or they would come as one sheet. */
 const STRAGGLES = 0.25;
@@ -40,13 +42,20 @@ interface Builder {
  */
 export function building(
   scene: Scene,
-  { movement, way, spread, curve, spin }: Path,
+  path: Path,
   leaving: boolean,
   seed: number,
   /** The largest that any may come to be on its way, next to its place, where the picture goes by under them. */
   grows = 0,
 ): (part: number) => readonly DrawnTile[] {
+  const { movement, way, spread, curve, spin } = path;
   const { width, height, stamps } = scene;
+  if (stays(movement)) {
+    const own: Scene = { ...scene, spare: [] };
+    const none: Scene = { ...own, tiles: [] };
+    const same = stamps.map((_, i) => i);
+    return leaving ? staying(own, none, same, path, seed) : staying(none, own, same, path, seed);
+  }
   const lasts = spread / 100;
   const [order, tips] = [orderOf(way), tipOf(way)];
   const random = seeded(seed ^ PATHS);

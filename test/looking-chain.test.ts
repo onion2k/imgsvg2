@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sampler, smoothSampler, type Fine, type Pixels } from '../src/core/image';
 import { WHOLE, type Window } from '../src/core/looking';
 import { layMosaic, reachOf, type DrawnTile } from '../src/core/mosaic';
-import { MOVEMENTS, usual, type MovementId } from '../src/core/movement';
+import { MOVEMENTS, orderOf, stays, usual, type MovementId, type Path } from '../src/core/movement';
 import { croppedLike, middleLike } from '../src/core/rebuild';
 import { settle, type Settings } from '../src/core/settings';
 import { stampMarkup, type Stamp } from '../src/core/stamp';
@@ -136,8 +136,8 @@ describe.each(ALL)('%s', (movement) => {
 
 describe('turning over to another framing', () => {
   const far: Window = { x: 0.9, y: 0.9, nearer: 5 };
-  const turned = (part: number, looks: ReturnType<typeof chained>['looks'], picture = 0, paths = [usual('sweep'), usual('sweep')]) =>
-    looks.at(picture, [{ picture, window: CLOSE[0]!, next: { window: far, part, turn: 0 } }], paths, 1).map((tile) => ({ ...tile })); // prettier-ignore
+  const turned = (part: number, looks: ReturnType<typeof chained>['looks'], picture = 0) =>
+    looks.at(picture, [{ picture, window: CLOSE[0]!, next: { window: far, part, turn: 0 } }], [], 1).map((tile) => ({ ...tile })); // prettier-ignore
 
   it.each([0, 1, 2])('shows nothing of the new one before a tile is edge on: %i', (picture) => {
     const { looks } = chained({ variance: 0 });
@@ -165,13 +165,87 @@ describe('turning over to another framing', () => {
     expect(plain(turned(0, looks, picture)).length).toBeGreaterThan(30);
   });
 
+  const by = (path: Path, looks: ReturnType<typeof chained>['looks'], part: number) =>
+    looks.at(1, [{ picture: 1, window: CLOSE[0]!, next: { window: far, part, turn: 0, path } }], [], 1).map((tile) => ({ ...tile })); // prettier-ignore
+
   it('goes the way the tiles come, where a flip can go that way', () => {
     const { looks } = chained({ variance: 0 });
     const lean = (way: 'left' | 'right' | 'out-clockwise') => {
-      const tiles = turned(0.3, looks, 1, [{ ...usual('sweep'), way }, usual('sweep')]).filter(({ tip }) => tip);
+      const tiles = by({ ...usual('sweep'), way }, looks, 0.3).filter(({ tip }) => tip);
       return tiles.reduce((sum, { x }) => sum + x, 0) / tiles.length;
     };
     expect(lean('left')).toBeLessThan(lean('right'));
     expect(lean('out-clockwise')).toBe(lean('left'));
+  });
+
+  it.each(ALL.filter(stays))(
+    'changes where they are, as the picture is come to, if they stay for that: %s',
+    (movement) => {
+      const { looks } = chained({ scaling: 'soft', variance: 0 });
+      const standing = (window: Window) => looks.at(1, [{ picture: 1, window }], [], 1).map((tile) => ({ ...tile }));
+      const [old, fresh] = [standing(CLOSE[0]!), standing(far)];
+      const path = usual(movement);
+      const near = (tiles: readonly DrawnTile[], to: readonly DrawnTile[]) => {
+        const seen = new Map(plain(to).map((tile) => [`${tile.x} ${tile.y}`, tile]));
+        for (const { x, y, r, scale } of tiles) {
+          const is = seen.get(`${x} ${y}`);
+          if (is) expect(Math.abs(is.r - r) + Math.abs(is.scale - scale)).toBeLessThan(1.01);
+        }
+      };
+      near(by(path, looks, 1e-6), old);
+      near(by(path, looks, 1 - 1e-6), fresh);
+      for (const part of [0.2, 0.5, 0.8]) expect(by(path, looks, part).some(({ tip }) => tip)).toBe(false);
+      // None shows anything of the new one before its turn, nor of the old one after it.
+      const { from } = chained({}, 1);
+      const leaves = orderOf(path.way);
+      if (movement !== 'light')
+        for (const part of [0.2, 0.5, 0.8]) {
+          const now = new Map(by(path, looks, part).map((tile) => [`${tile.x} ${tile.y}`, tile]));
+          let waits = 0;
+          for (const tile of old) {
+            const [x, y] = [tile.x / from.width, tile.y / from.height];
+            // Whatever its chance is.
+            const [soonest, latest] = [leaves(x, y, 0), leaves(x, y, 1)].map((at) => (1 - path.spread / 100) * at);
+            const is = now.get(`${tile.x} ${tile.y}`);
+            if (part < soonest!) {
+              waits++;
+              expect(is).toMatchObject({ r: tile.r, g: tile.g, b: tile.b, scale: tile.scale });
+            } else if (part > latest! + path.spread / 100) {
+              const end = fresh.find(({ x: a, y: b }) => a === tile.x && b === tile.y)!;
+              expect(is).toMatchObject({ r: end.r, g: end.g, b: end.b, scale: end.scale });
+            }
+          }
+          if (part === 0.2 && movement === 'wash') expect(waits).toBeGreaterThan(20);
+        }
+    },
+  );
+
+  it('lies as the picture does by the end, however that has gone by meanwhile', () => {
+    const { looks } = chained({ variance: 0, flow: 'contours' });
+    const paths = [usual('fade'), usual('fade')];
+    const other: Window[] = [{ x: 0.7, y: 0.6, nearer: 2 }, { x: 0.4, y: 0.4, nearer: 3 }, WHOLE]; // prettier-ignore
+    looks.at(0.1, seenAt(0.1, 3, CLOSE), paths, 1);
+    const last = new Map(plain(looks.at(1 - 1e-6, seenAt(0.5, 3, other), paths, 1)).map((tile) => [`${tile.x} ${tile.y}`, tile.turn])); // prettier-ignore
+    let checked = 0;
+    for (const { x, y, turn } of plain(looks.at(1, [{ picture: 1, window: other[1]! }], paths, 1))) {
+      const is = last.get(`${x} ${y}`);
+      if (is === undefined) continue;
+      checked++;
+      expect(Math.abs(Math.sin(((is - turn) * Math.PI) / 360))).toBeLessThan(0.001);
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('is by the light of the framing that is left', () => {
+    const { looks } = chained({ variance: 0 });
+    const path = { ...usual('light'), spread: 20 };
+    const light = ({ r, g, b }: DrawnTile) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const old = looks.at(1, [{ picture: 1, window: CLOSE[0]! }], [], 1).map((tile) => ({ ...tile }));
+    const now = by(path, looks, 0.5);
+    const same = old.map((tile, i) => now[i]!.r === tile.r && now[i]!.g === tile.g && now[i]!.b === tile.b);
+    const [kept, gone] = [old.filter((_, i) => same[i]), old.filter((_, i) => !same[i])];
+    expect(Math.min(kept.length, gone.length)).toBeGreaterThan(5);
+    const mean = (tiles: DrawnTile[]) => tiles.reduce((sum, tile) => sum + light(tile), 0) / tiles.length;
+    expect(mean(gone)).toBeLessThan(mean(kept));
   });
 });

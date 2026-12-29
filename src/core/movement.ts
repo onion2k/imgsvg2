@@ -3,15 +3,26 @@ import type { DrawnTile, Scene } from './mosaic';
 import { seeded } from './random';
 import type { Rebuilt } from './rebuild';
 import { stampMarkup, type Stamp } from './stamp';
+import { staying } from './staying';
 
-export type MovementId = 'sweep' | 'swirl' | 'scatter' | 'flip';
+/** Those in which every tile stays where it is, the calm ones, and those in which tiles go somewhere or turn over. */
+export type StayingId = 'fade' | 'wash' | 'speckle' | 'shrink' | 'light';
+export type MovementId = StayingId | 'sweep' | 'swirl' | 'scatter' | 'flip';
 
 export const MOVEMENTS: Record<MovementId, string> = {
+  fade: 'Fade',
+  wash: 'Wash',
+  speckle: 'Speckle',
+  shrink: 'Shrink',
+  light: 'By light',
   sweep: 'Sweep',
   swirl: 'Swirl',
   scatter: 'Scatter',
   flip: 'Flip',
 };
+
+const STAYS: Record<StayingId, true> = { fade: true, wash: true, speckle: true, shrink: true, light: true };
+export const stays = (movement: MovementId): movement is StayingId => movement in STAYS;
 
 export type WayId =
   | 'left'
@@ -26,7 +37,9 @@ export type WayId =
   | 'out-clockwise'
   | 'in'
   | 'in-clockwise'
-  | 'chance';
+  | 'chance'
+  | 'dark'
+  | 'bright';
 
 const SIDES = {
   left: 'From the left',
@@ -41,6 +54,11 @@ const SIDES = {
 
 /** The ways each movement can go, the first of which is the usual one. */
 export const WAYS: Record<MovementId, Partial<Record<WayId, string>>> = {
+  fade: { chance: 'All together' },
+  wash: { ...SIDES, out: 'Outwards', in: 'Inwards' },
+  speckle: { chance: 'All over' },
+  shrink: { ...SIDES, out: 'Outwards', in: 'Inwards', chance: 'All over' },
+  light: { dark: 'Dark first', bright: 'Bright first' },
   sweep: SIDES,
   swirl: {
     out: 'Outwards, anticlockwise',
@@ -94,6 +112,11 @@ export const MOTION_LIMITS = {
 
 /** What suits each movement, and would make another look like something else. */
 const SUITS: Record<MovementId, Pick<Path, 'way' | 'spread' | 'curve'>> = {
+  fade: { way: 'chance', spread: 100, curve: 0 },
+  wash: { way: 'left', spread: 45, curve: 0 },
+  speckle: { way: 'chance', spread: 22, curve: 0 },
+  shrink: { way: 'left', spread: 30, curve: 0 },
+  light: { way: 'dark', spread: 40, curve: 0 },
   sweep: { way: 'left', spread: 32, curve: 8 },
   swirl: { way: 'out', spread: 43, curve: 45 },
   scatter: { way: 'chance', spread: 50, curve: 13 },
@@ -123,7 +146,10 @@ const WAVES: Partial<Record<WayId, readonly [x: number, y: number]>> = {
   'bottom-right': [-0.5, -0.5],
 };
 
-/** When a tile sets off, from 0 for the first to 1 for the last, by where it is, from 0 to 1 each way, and its luck. */
+/**
+ * When a tile sets off, from 0 for the first to 1 for the last, by where it is, from 0 to 1 each way, and its luck.
+ * By light it is not where it is that says so, and `staying` sees to that.
+ */
 export function orderOf(way: WayId): (x: number, y: number, luck: number) => number {
   const wave = WAVES[way];
   if (wave) {
@@ -327,13 +353,13 @@ export function joined(from: Scene, to: Scene): Joined {
 }
 
 /** By the longer side: by its area, a thin piece of a line would swell to pass for a thick one. */
-const sizeOf = (stamp: Stamp): number =>
+export const sizeOf = (stamp: Stamp): number =>
   (stamp.kind === 'text' ? stamp.size : Math.max(stamp.box.width, stamp.box.height)) || 1;
 
 export const eased = (part: number): number => (part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2);
 /** One that starts outside the picture would otherwise set off too late to be there by the end. */
 export const inside = (part: number): number => Math.min(1, Math.max(0, part));
-const between = (from: number, to: number, part: number): number => from + (to - from) * part;
+export const between = (from: number, to: number, part: number): number => from + (to - from) * part;
 
 /** A colour that changes does so as evenly as the tile moves. */
 function tint(now: Live, from: DrawnTile, to: DrawnTile, part: number): void {
@@ -357,7 +383,7 @@ export function refresh(now: Live, tile: DrawnTile): void {
 }
 
 /** Tiles by the numbers their stamps have among others, and the tiles themselves where those are their own. */
-const numbered = (tiles: readonly DrawnTile[], numbers: readonly number[]): readonly DrawnTile[] =>
+export const numbered = (tiles: readonly DrawnTile[], numbers: readonly number[]): readonly DrawnTile[] =>
   numbers.every((number, i) => number === i) ? tiles : tiles.map((tile) => ({ ...tile, stamp: numbers[tile.stamp]! }));
 
 interface Mover {
@@ -476,6 +502,7 @@ export function moving(
   seed: number,
 ): (moment: number) => readonly DrawnTile[] {
   if (motion.movement === 'flip') return flipping(from, scene, numbers, motion, seed);
+  if (stays(motion.movement)) return staying(from, scene, numbers, motion, seed);
   const { way, spin } = motion;
   const lasts = motion.spread / 100;
   const order = orderOf(way);

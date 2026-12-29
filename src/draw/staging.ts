@@ -4,7 +4,7 @@
  * so that the two cannot differ.
  */
 import { timesRound, type IdleId, type Spot } from '../core/idle';
-import { inSightAt, lengthOf, momentAt, type InSight, type Route } from '../core/movement';
+import { inSightAt, lengthOf, momentAt, stays, type InSight, type Path, type Route } from '../core/movement';
 import { CLOSE, type Aim, type Camera, type CameraId } from './camera';
 
 /** One of the views that a picture is seen in, turn by turn: so many times nearer than the whole, about a spot. */
@@ -13,8 +13,15 @@ export interface Framing {
   readonly spot: Spot;
 }
 
+/** The views of one picture in their order, and how its tiles come to it, which is how they go from one to the next. */
+interface Framed {
+  readonly how: 'framings';
+  readonly framings: readonly Framing[];
+  readonly path?: Path | undefined;
+}
+
 /** How one picture moves under tiles that stay where they are: as a camera does or, given framings, by turns. */
-export type Shot = Camera | { readonly how: 'framings'; readonly framings: readonly Framing[] };
+export type Shot = Camera | Framed;
 
 /** What is chosen, for all of the video. */
 export interface Staging {
@@ -37,11 +44,17 @@ export const UNSTAGED: Staging = {
   spot: { x: 0.5, y: 0.5 },
 };
 
-/** How a picture is seen at one time and, where its tiles are turning over, what is on their backs and how far on it is. */
+/** How a picture is seen at one time and, where that is changing, how it is to be seen next and how far on it is. */
 export interface Sight {
   readonly picture: number;
   readonly aim: Aim;
-  readonly next?: { readonly aim: Aim; readonly part: number; /** Which turn it is. */ readonly turn: number };
+  readonly next?: {
+    readonly aim: Aim;
+    readonly part: number;
+    /** Which turn it is. */
+    readonly turn: number;
+    readonly path?: Path | undefined;
+  };
 }
 
 /** What there is of it at one time. */
@@ -57,6 +70,10 @@ const FADES = 500;
 
 /** How long tiles take to turn over to another framing, from the first to the last of them, in milliseconds. */
 export const TURNS = 1300;
+/** And how long to change to it where they are, which is to be seen as slow. */
+export const CHANGES = 2000;
+
+const turnsFor = ({ path }: Framed): number => (path && stays(path.movement) ? CHANGES : TURNS);
 
 /** Easing at both ends. */
 const softly = (part: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, part)))) / 2;
@@ -71,7 +88,7 @@ export function staged(route: Route, { shots }: Staging): Route {
     if (shot.how !== 'framings') return undefined;
     const many = shot.framings.length;
     const turns = isAlone(route) && many > 1 ? many : many - 1;
-    return Math.round(route.pause * 1000) * many + turns * TURNS;
+    return Math.round(route.pause * 1000) * many + turns * turnsFor(shot);
   });
   return { ...route, stays };
 }
@@ -82,15 +99,16 @@ function sightOf(shot: Shot, { picture, since, stands, comes, goes }: InSight, r
     const part = (since + comes / 2) / (stands + (comes + goes) / 2);
     return { picture, aim: { ...shot, part: isAlone(route) ? softly(1 - Math.abs(1 - 2 * part)) : softly(part) } };
   }
-  const { framings } = shot;
+  const { framings, path } = shot;
+  const turns = turnsFor(shot);
   const many = framings.length;
   const aimed = (at: number): Aim => ({ how: 'in', ...framings[at % many]!, part: 1 });
-  const each = Math.round(route.pause * 1000) + TURNS;
+  const each = Math.round(route.pause * 1000) + turns;
   const on = Math.max(0, since);
   const at = Math.floor(on / each);
-  const part = (on - at * each - (each - TURNS)) / TURNS;
+  const part = (on - at * each - (each - turns)) / turns;
   if (since >= stands) return { picture, aim: aimed(many - 1) };
-  return part > 0 ? { picture, aim: aimed(at), next: { aim: aimed(at + 1), part, turn: at } } : { picture, aim: aimed(at) }; // prettier-ignore
+  return part > 0 ? { picture, aim: aimed(at), next: { aim: aimed(at + 1), part, turn: at, ...(path && { path }) } } : { picture, aim: aimed(at) }; // prettier-ignore
 }
 
 /** What a picture is looked at about: rings go out from there. */

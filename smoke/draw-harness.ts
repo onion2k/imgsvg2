@@ -46,8 +46,8 @@ export interface Case {
   readonly camera?: Camera & { readonly part: number };
   /** Where each of the three pictures is seen from, under tiles that stay where they are. */
   readonly windows?: readonly Window[];
-  /** The one that stands turning over to this, so far on. */
-  readonly turning?: { readonly window: Window; readonly part: number };
+  /** The one that stands changing to this, so far on. */
+  readonly turning?: { readonly window: Window; readonly part: number; readonly path?: Path };
   readonly width?: number;
   readonly height?: number;
 }
