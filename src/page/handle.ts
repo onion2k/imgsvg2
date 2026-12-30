@@ -5,8 +5,8 @@
 import { decoded } from '../draw/decode';
 import { createEngine, SLICE, type Engine, type Film, type Hooks, type Opened } from '../draw/engine';
 import { CannotFilm, FilmStopped } from '../draw/film';
-import { pixelReader, reelsOf, type Frames } from '../draw/footage';
-import type { ClipFile, ClipToFilm, FromWorker, Plain, ToFilm, ToWorker } from './messages';
+import { pixelReader, type Frames } from '../draw/footage';
+import type { ClipToFilm, FromWorker, ToWorker } from './messages';
 
 export function createHandler(
   post: (message: FromWorker, transfer?: Transferable[]) => void,
@@ -19,45 +19,24 @@ export function createHandler(
   let others = new Map<number, Opened>();
 
   const read = pixelReader();
-  /** The frames that are asked of the page, one of each clip in sight, and are waited for. */
+  /** The one frame that is asked of the page, and is waited for. */
   let steps = 0;
-  const awaited = new Map<number, { done: (image: ImageBitmap) => void; refused: (error: Error) => void }>();
-  const steppedOf = (picture: number): Frames => ({
+  let awaited: { step: number; done: (image: ImageBitmap) => void; refused: (error: Error) => void } | undefined;
+  const stepped: Frames = {
     at: async (time) => {
       const step = ++steps;
       const image = await new Promise<ImageBitmap>((done, refused) => {
-        awaited.set(step, { done, refused });
-        post({ type: 'step', step, picture, time });
+        awaited = { step, done, refused };
+        post({ type: 'step', step, time });
       });
       return read(image);
     },
     close() {},
-  });
+  };
   const cut = () => {
     films++;
-    for (const { refused } of awaited.values()) refused(new FilmStopped());
-    awaited.clear();
-  };
-  /** The frames of a clip from so many seconds on: decoded here or, where it cannot be, had of the page. */
-  const framesOf = async ({ file, size }: ClipFile, picture: number, seconds: number): Promise<Frames> => {
-    const own = await decoded(file, size);
-    if (!own) return steppedOf(picture);
-    // A file can be other than it says, which is seen at its first frame.
-    if (await own.at(seconds).then(() => true, () => false)) return own; // prettier-ignore
-    own.close();
-    return steppedOf(picture);
-  };
-
-  /** Each frame by where its clip is among the pictures now. One that has been taken away is not wanted. */
-  const inOrder = (frames: ReadonlyMap<number, ImageBitmap>) => {
-    const numbers = [0, ...others.keys()];
-    const found = new Map<number, Plain>();
-    for (const [number, image] of frames) {
-      const picture = numbers.indexOf(number);
-      if (picture < 0) image.close();
-      else found.set(picture, read(image));
-    }
-    return found;
+    awaited?.refused(new FilmStopped());
+    awaited = undefined;
   };
 
   const filmClip = async (
@@ -65,27 +44,14 @@ export function createHandler(
     { file, size, ...how }: ClipToFilm,
     ...rest: [(part: number) => void, () => boolean]
   ) => {
-    const frames = await framesOf({ file, size }, 0, how.start);
+    const own = await decoded(file, size);
     try {
       if (rest[1]()) throw new FilmStopped();
-      return await from.filmClip({ ...how, frames }, ...rest);
+      // A file can be other than it says, which is seen at its first frame.
+      const sound = own && (await own.at(how.start).then(() => true, () => false)); // prettier-ignore
+      return await from.filmClip({ ...how, frames: sound ? own : stepped }, ...rest);
     } finally {
-      frames.close();
-    }
-  };
-  const filmAll = async (
-    from: Engine,
-    { clips = [], ...how }: ToFilm,
-    ...rest: [(part: number) => void, () => boolean]
-  ) => {
-    const reels = reelsOf((picture, seconds) => {
-      const clip = clips[picture];
-      return clip ? framesOf(clip, picture, seconds) : Promise.reject(new Error('That picture is not a clip.'));
-    });
-    try {
-      return await from.film(how, ...rest, reels);
-    } finally {
-      reels.close();
+      own?.close();
     }
   };
 
@@ -139,18 +105,21 @@ export function createHandler(
         return;
       }
       case 'film':
-        void film(message.film, (told, stopped) => filmAll(from, message, told, stopped));
+        void film(message.film, (told, stopped) => from.film(message, told, stopped));
         return;
       case 'filmClip':
         void film(message.film, (told, stopped) => filmClip(from, message, told, stopped));
         return;
       case 'stepped': {
         const { step, image, reason } = message;
-        const one = awaited.get(step);
-        awaited.delete(step);
-        if (!one) image?.close();
-        else if (image) one.done(image);
-        else one.refused(new Error(reason));
+        if (awaited?.step !== step) {
+          image?.close();
+          return;
+        }
+        const { done, refused } = awaited;
+        awaited = undefined;
+        if (image) done(image);
+        else refused(new Error(reason));
         return;
       }
       case 'cut':
@@ -160,7 +129,7 @@ export function createHandler(
         post({ type: 'shown', id: message.id, ...engine.show(message.settings, message.view) });
         return;
       case 'look':
-        engine.look(message.view, message.frames && inOrder(message.frames));
+        engine.look(message.view);
         post({ type: 'looked', id: message.id });
         return;
       case 'frame':

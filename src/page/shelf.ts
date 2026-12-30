@@ -3,7 +3,6 @@
  * private for being kept. What is read back is checked as if anyone had written it, since an older page may have, and
  * one entry that is damaged must not cost the rest.
  */
-import { MOTION_LIMITS } from '../core/movement';
 import type { Proportions } from '../core/rebuild';
 
 /** What is chosen for a picture, and remembered with it. */
@@ -11,8 +10,6 @@ export interface Choices {
   readonly proportions: Proportions;
   /** Whether it is shown as it is, and not in tiles, while it stands. */
   readonly sharp: boolean;
-  /** How long it stands, in seconds, where it has a time of its own. */
-  readonly pause?: number | undefined;
 }
 
 /** An entry, which is the persisted shape: a key given out is kept, and a new one has a default in `readKept`. */
@@ -41,8 +38,7 @@ const isPicture = (value: unknown): value is Blob => value instanceof Blob && va
 /** An entry out of whatever was in the store, or nothing where there is no picture in it. */
 export function readKept(value: unknown): Kept | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { id, name, file, thumb, proportions, sharp, pause, kept } = value as Partial<Record<keyof Kept, unknown>>;
-  const { min: shortest, max: longest } = MOTION_LIMITS.pause;
+  const { id, name, file, thumb, proportions, sharp, kept } = value as Partial<Record<keyof Kept, unknown>>;
   if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id) || !isPicture(file)) return undefined;
   return {
     id,
@@ -51,7 +47,6 @@ export function readKept(value: unknown): Kept | undefined {
     thumb: isPicture(thumb) ? thumb : undefined,
     proportions: proportions === 'whole' ? 'whole' : 'crop',
     sharp: sharp === true,
-    pause: Number.isFinite(pause) ? Math.min(longest, Math.max(shortest, pause as number)) : undefined,
     kept: Number.isFinite(kept) ? (kept as number) : 0,
   };
 }
@@ -153,7 +148,7 @@ export function createShelf(): Shelf {
         const kept = readShelf(values);
         return { kept, damaged: values.length - kept.length };
       }),
-    async keep({ name, file: given, thumb, proportions, sharp, pause }) {
+    async keep({ name, file: given, thumb, proportions, sharp }) {
       // Before it is read through, which for a great file is slow.
       const large = refusal({ name, size: given.size }, 0);
       if (large) throw new ShelfProblem(large);
@@ -174,8 +169,8 @@ export function createShelf(): Shelf {
         const full = known ? undefined : refusal({ name, size: file.size }, others);
         if (full) throw new ShelfProblem(full);
         const made: Kept = known
-          ? { ...known, proportions, sharp, pause }
-          : { id, name, file, thumb, proportions, sharp, pause, kept: Date.now() };
+          ? { ...known, proportions, sharp }
+          : { id, name, file, thumb, proportions, sharp, kept: Date.now() };
         await answered(store.put(made));
         return made;
       });
@@ -183,10 +178,10 @@ export function createShelf(): Shelf {
       void navigator.storage?.persist?.().catch(() => {});
       return entry;
     },
-    choose: (id, { proportions, sharp, pause }) =>
+    choose: (id, { proportions, sharp }) =>
       within('readwrite', async (store) => {
         const known = readKept(await answered<unknown>(store.get(id)));
-        if (known) await answered(store.put({ ...known, proportions, sharp, pause }));
+        if (known) await answered(store.put({ ...known, proportions, sharp }));
       }),
     remove: (id) =>
       within('readwrite', async (store) => {

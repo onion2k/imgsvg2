@@ -10,10 +10,7 @@ import { idOf, LARGEST, ShelfProblem, type Choices, type Kept, type Shelf } from
 export interface KeptPictures {
   /** A button that keeps this picture, with what is chosen for it by then, or no longer does, and says which. */
   keeper(file: File, choices: () => Choices): HTMLButtonElement;
-  /**
-   * Something else is chosen for this picture now, which is remembered if it is kept. What is left out is as it was, but a
-   * pause that is there and undefined is one that is taken away.
-   */
+  /** Something else is chosen for this picture now, which is remembered if it is kept. What is left out is as it was. */
   chosen(file: File, choices: Partial<Choices>): void;
   /** Whether there is room in the video for another. */
   room(is: boolean): void;
@@ -161,8 +158,8 @@ export function createKept(
           if (id !== undefined && rows.has(id)) await shelf.remove(id);
           else {
             const thumb = file.size <= LARGEST ? await thumbOf(file) : undefined;
-            const { proportions, sharp, pause } = choices();
-            const made = await shelf.keep({ name: file.name, file, thumb, proportions, sharp, pause });
+            const { proportions, sharp } = choices();
+            const made = await shelf.keep({ name: file.name, file, thumb, proportions, sharp });
             keepers.set(button, made.id);
           }
           await show();
@@ -175,8 +172,8 @@ export function createKept(
         const id = await ids.get(file);
         const row = id === undefined ? undefined : rows.get(id);
         if (!row) return;
-        const { proportions, sharp, pause } = row.one;
-        await shelf.choose(row.one.id, { proportions, sharp, pause, ...choices });
+        const { proportions, sharp } = row.one;
+        await shelf.choose(row.one.id, { proportions, sharp, ...choices });
         await show();
       });
     },

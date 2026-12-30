@@ -25,18 +25,6 @@ export interface Reel {
   readonly samples: readonly Sample[];
 }
 
-/** The sound of a film. */
-export interface SoundReel {
-  /** As a decoder is told it, such as mp4a.40.2. */
-  readonly codec: string;
-  readonly description: Uint8Array;
-  /** To a second. What is decoded can have twice as many, as the file need not say. */
-  readonly rate: number;
-  readonly channels: number;
-  /** In order. The first can be before the start of the clip, being only there to begin the next from. */
-  readonly samples: readonly Sample[];
-}
-
 /** Bytes of the file, from the first of these up to the second. */
 export type Read = (from: number, to: number) => Promise<Uint8Array>;
 
@@ -143,47 +131,6 @@ function codecOf(table: Box): Pick<Reel, 'codec' | 'description'> {
   throw new Unsure();
 }
 
-const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
-
-/** How sound is written, out of the record that sets a decoder up for it, which is all that the file is sure to have right. */
-function soundOf(table: Box): Omit<SoundReel, 'samples'> {
-  if (table.four(4) !== 1) throw new Unsure();
-  const { type, box } = sure(table.inside(8)[0]);
-  if (type !== 'mp4a') throw new Unsure();
-  // A MOV says more before the record, by how old it is, and can have that inside another box.
-  const older = [28, 44, 64][box.two(8)];
-  const parts = box.inside(sure(older));
-  const wave = parts.find((part) => part.type === 'wave');
-  const { box: record } = sure((wave ? wave.box.inside() : parts).find((part) => part.type === 'esds'));
-  let at = 4;
-  /** Goes into a part of the record, whose length is said seven bits at a time, and says where it ends. */
-  const enter = (tag: number): number => {
-    if (record.one(at++) !== tag) throw new Unsure();
-    let length = 0;
-    for (let i = 0; i < 4; i++) {
-      const byte = record.one(at++);
-      length = length * 128 + (byte & 127);
-      if (byte < 128) return at + length;
-    }
-    throw new Unsure();
-  };
-  enter(3);
-  // One that hangs on another stream, or has an address, is none that a camera writes.
-  if (record.one(at + 2) & 0xe0) throw new Unsure();
-  at += 3;
-  enter(4);
-  if (record.one(at) !== 0x40) throw new Unsure();
-  at += 13;
-  const end = enter(5);
-  const description = record.bytes.subarray(at, end);
-  if (description.length < 2 || end > record.bytes.length) throw new Unsure();
-  const said = record.two(at);
-  const [kind, rate, channels] = [said >> 11, RATES[(said >> 7) & 15], (said >> 3) & 15];
-  // Kinds past 30, and layouts of its own, are said in another way.
-  if (!kind || kind === 31 || !channels) throw new Unsure();
-  return { codec: `mp4a.40.${kind}`, description, rate: sure(rate), channels: channels === 7 ? 8 : channels };
-}
-
 const ONE = 0x10000;
 /** Which way up it is shown, by the first four of the numbers of its matrix that say so. */
 function turnOf(header: Box): Reel['turn'] {
@@ -276,54 +223,26 @@ function samplesOf(table: Box, scale: number, shift: number, size: number): Samp
   return samples;
 }
 
-/** The tracks of the file that are of a kind, each with its table and a way to have its samples. */
-async function tracksOf(read: Read, size: number, kind: 'vide' | 'soun') {
-  const index = await indexOf(read, size);
-  // Its frames are listed all through the file, and not here.
-  if (index.all('mvex').length) throw new Unsure();
-  const scaleOf = (header: Box) => sure(header.four(header.one(0) === 1 ? 20 : 12) || undefined);
-  const filmScale = scaleOf(index.at('mvhd'));
-  return index
-    .all('trak')
-    .filter((one) => one.at('mdia', 'hdlr').text(8) === kind)
-    .map((track) => {
-      const table = track.at('mdia', 'minf', 'stbl');
-      const samples = () => {
-        const scale = scaleOf(track.at('mdia', 'mdhd'));
-        return samplesOf(table, scale, shiftOf(track, scale, filmScale), size);
-      };
-      return { track, table, samples };
-    });
-}
-
-/** Does without, where the file is not as it should be. */
-async function unlessUnsure<T>(work: () => T | Promise<T>): Promise<T | undefined> {
+/** The frames of the first picture track, or nothing where the file is not one that is sure to be read rightly. */
+export async function readMp4(read: Read, size: number): Promise<Reel | undefined> {
   try {
-    return await work();
+    const index = await indexOf(read, size);
+    // Its frames are listed all through the file, and not here.
+    if (index.all('mvex').length) return undefined;
+    const track = sure(index.all('trak').find((one) => one.at('mdia', 'hdlr').text(8) === 'vide'));
+    const scaleOf = (header: Box) => header.four(header.one(0) === 1 ? 20 : 12);
+    const scale = scaleOf(track.at('mdia', 'mdhd'));
+    const filmScale = scaleOf(index.at('mvhd'));
+    if (!scale || !filmScale) return undefined;
+    const table = track.at('mdia', 'minf', 'stbl');
+    return {
+      ...codecOf(table.at('stsd')),
+      turn: turnOf(track.at('tkhd')),
+      samples: samplesOf(table, scale, shiftOf(track, scale, filmScale), size),
+    };
   } catch (error) {
     // The second is what a view throws for a place past its end, where a file says it is longer than it is.
     if (error instanceof Unsure || error instanceof RangeError) return undefined;
     throw error;
   }
 }
-
-/** The frames of the first picture track, or nothing where the file is not one that is sure to be read rightly. */
-export const readMp4 = (read: Read, size: number): Promise<Reel | undefined> =>
-  unlessUnsure(async () => {
-    const { track, table, samples } = sure((await tracksOf(read, size, 'vide'))[0]);
-    return { ...codecOf(table.at('stsd')), turn: turnOf(track.at('tkhd')), samples: samples() };
-  });
-
-/**
- * The first sound track there is a decoder for, by the same terms: a phone may put another before it or after it that only
- * it can play. It is `none` where the file is sure to have no sound at all.
- */
-export const readSound = (read: Read, size: number): Promise<SoundReel | 'none' | undefined> =>
-  unlessUnsure(async () => {
-    const tracks = await tracksOf(read, size, 'soun');
-    for (const { table, samples } of tracks) {
-      const reel = await unlessUnsure(() => ({ ...soundOf(table.at('stsd')), samples: samples() }));
-      if (reel) return reel;
-    }
-    return tracks.length ? undefined : 'none';
-  });

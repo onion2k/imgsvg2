@@ -1,6 +1,8 @@
 # A strip of pictures, each with its own times
 
-State: built and landed 2026-12-29, agreed 2026-12-29 and again the same day as reworked for the shelf of kept pictures. The look was chosen the same day. Facts hold on `2fb0b7b`, where the clip work and `866b7fc` are merged.
+State: built, then parked. The strip and the times of each picture were taken out on 2026-12-30, as putting a video together is now the work of Cutup. It was all there at `82a09bf`.
+
+Before that: built and landed 2026-12-29, agreed 2026-12-29 and again the same day as reworked for the shelf of kept pictures. The look was chosen the same day. Facts hold on `2fb0b7b`, where the clip work and `866b7fc` are merged.
 
 **What changed in the rework:** Keep moves to This picture, as the strip has no rows for it. Sharp goes by each picture's own pause. A kept picture remembers its pause, which is part 6 and can be left out by itself. Part 0 became the merge of the clip work with `866b7fc`.
 

@@ -26,9 +26,8 @@ const TITLE = picture('title.svg', '#fe8');
 const OTHER = picture('other.svg', '#26a');
 
 const group = (page: Page) => page.locator('#rebuild');
-const both = (page: Page) => page.locator('#rebuild, #pictures');
-const button = (page: Page, name: string) => both(page).getByRole('button', { name, exact: true });
-const row = (page: Page, name: string) => both(page).getByRole('radio', { name, exact: true });
+const button = (page: Page, name: string) => group(page).getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => group(page).getByRole('radio', { name, exact: true });
 const add = (page: Page) => page.getByLabel('Add pictures');
 const shelf = (page: Page) => page.getByRole('group', { name: 'Kept pictures' });
 const names = (page: Page) => page.locator('#kept-list .name');
@@ -51,12 +50,7 @@ test('a kept picture is there after a reload, to be added or opened first', asyn
   await expect(shelf(page)).toBeHidden();
   await keepTitle(page);
   await expect(button(page, 'Keep title.svg')).toHaveAttribute('aria-pressed', 'true');
-  // Only the one on show has its button there.
-  await expect(button(page, 'Keep first.svg')).toBeHidden();
-  await row(page, '1 first.svg').check();
-  await expect(button(page, 'Keep title.svg')).toBeHidden();
   await expect(button(page, 'Keep first.svg')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#this-picture-name')).toHaveText('This picture: 1 first.svg');
   await expect(word(page)).toBeHidden();
 
   await page.reload();
@@ -68,85 +62,13 @@ test('a kept picture is there after a reload, to be added or opened first', asyn
   await expect(button(page, 'Add title.svg')).toBeDisabled();
 
   await button(page, 'Open title.svg first').click();
+  await expect(row(page, '1 title.svg')).toBeChecked();
   await expect(page.locator('#picture-name')).toHaveText('title.svg');
-  await expect(page.locator('#this-picture-name')).toHaveText('This picture');
   await expect(button(page, 'Keep title.svg')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Add title.svg').click();
   await expect(row(page, '2 title.svg')).toBeChecked();
   await drawn(page);
   expect(await page.evaluate(() => window.imgsvg.svg())).toContain('#ffee88');
-});
-
-const pause = (page: Page) => page.getByLabel('Pause, as a number');
-const whose = (page: Page) => page.getByRole('combobox', { name: 'For', exact: true });
-/** How long each picture in the strip says it stands. */
-const stands = (page: Page) => page.locator('#pictures .picture .time').allTextContents();
-/** The pause of each in the store itself. */
-const stored = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<unknown[]>((resolve) => {
-        const opening = indexedDB.open('imgsvg');
-        opening.onsuccess = () => {
-          const all = opening.result.transaction('kept').objectStore('kept').getAll();
-          all.onsuccess = () => {
-            opening.result.close();
-            resolve((all.result as { pause?: number }[]).map((one) => one.pause ?? null));
-          };
-        };
-      }),
-  );
-
-test('a kept picture remembers the pause it had of its own', async ({ page, draw }) => {
-  await open(page, draw);
-  await add(page).setInputFiles(TITLE);
-  await whose(page).selectOption('2 title.svg');
-  await pause(page).fill('3');
-  // Before it is kept, and after.
-  await button(page, 'Keep title.svg').click();
-  // Asked before the page has made its store, the browser would make an empty one.
-  await expect(names(page)).toHaveText(['title.svg']);
-  await expect.poll(() => stored(page)).toEqual([3]);
-  await page.reload();
-  await expect(names(page)).toHaveText(['title.svg']);
-  await page.locator('#file').setInputFiles(FIRST);
-  await expect(button(page, 'Add title.svg')).toBeEnabled();
-  await button(page, 'Add title.svg').click();
-  await expect.poll(() => stands(page)).toEqual(['1.2 s', '3 s']);
-  // Told of all, the panel says what they have in common, and not what this one has.
-  await expect(whose(page)).toHaveValue('all');
-  await expect(pause(page)).toHaveValue('1.2');
-  await whose(page).selectOption('2 title.svg');
-  await expect(pause(page)).toHaveValue('3');
-  await pause(page).fill('4');
-  await expect.poll(() => stored(page)).toEqual([4]);
-  // One that Escape puts back is as it was there too.
-  const edge = (await page.locator('[data-edge^="pause-"]').nth(1).boundingBox())!;
-  await page.mouse.move(edge.x + 6, edge.y + 24);
-  await page.mouse.down();
-  await page.mouse.move(edge.x - 54, edge.y + 24, { steps: 6 });
-  await expect.poll(() => stored(page)).not.toEqual([4]);
-  await page.keyboard.press('Escape');
-  await page.mouse.up();
-  await expect.poll(() => stored(page)).toEqual([4]);
-  // What else is chosen leaves it be.
-  await page.getByRole('radiogroup', { name: 'Sharp' }).getByRole('radio', { name: 'On' }).check();
-  await page.waitForTimeout(200);
-  expect(await stored(page)).toEqual([4]);
-
-  // Opened first, by itself, it has it too, and is still the one that is changed.
-  await page.reload();
-  await button(page, 'Open title.svg first').click();
-  await expect(pause(page)).toHaveValue('4');
-  await pause(page).fill('2.5');
-  await expect.poll(() => stored(page)).toEqual([2.5]);
-  await add(page).setInputFiles(OTHER);
-  await expect.poll(() => stands(page)).toEqual(['2.5 s', '1.2 s']);
-  // All of them given one, it has none of its own.
-  await whose(page).selectOption('All pictures');
-  await pause(page).fill('2');
-  await expect.poll(() => stored(page)).toEqual([null]);
-  await expect.poll(() => stands(page)).toEqual(['2 s', '2 s']);
 });
 
 test('the pictures of a video are changed round one that is kept', async ({ page, draw }) => {
@@ -156,8 +78,7 @@ test('the pictures of a video are changed round one that is kept', async ({ page
   await expect(row(page, '3 other.svg')).toBeChecked();
   // Opened first, it leaves the rest as they are.
   await button(page, 'Open title.svg first').click();
-  for (const name of ['1 title.svg', '2 title.svg', '3 other.svg']) await expect(row(page, name)).toBeVisible();
-  await expect(page.locator('#pictures .picture')).toHaveCount(3);
+  await expect(page.locator('#pictures label')).toHaveText(['1 title.svg', '2 title.svg', '3 other.svg']);
 });
 
 test('the same file is kept once, and the shelf and the video are apart', async ({ page, draw }) => {
@@ -168,7 +89,6 @@ test('the same file is kept once, and the shelf and the video are apart', async 
   await expect(button(page, 'Keep copy.svg')).toHaveAttribute('aria-pressed', 'true');
   await expect(names(page)).toHaveText(['title.svg']);
 
-  await row(page, '2 title.svg').check();
   await button(page, 'Remove title.svg').click();
   await expect(names(page)).toHaveText(['title.svg']);
   await button(page, 'Remove title.svg from kept pictures').click();
@@ -180,7 +100,6 @@ test('the same file is kept once, and the shelf and the video are apart', async 
   await expect(word(page)).toBeFocused();
 
   // The first can be kept as well, and pressed again is not.
-  await row(page, '1 first.svg').check();
   await button(page, 'Keep first.svg').click();
   await expect(names(page)).toHaveText(['first.svg']);
   await expect(word(page)).toBeHidden();
@@ -219,7 +138,6 @@ test('what cannot be kept is said, and the rest goes on', async ({ page, draw })
   await button(page, 'Keep large.svg').click();
   await expect(word(page)).toHaveText('large.svg is over 20 MB, so it was not kept.');
   await expect(button(page, 'Keep large.svg')).toHaveAttribute('aria-pressed', 'false');
-  await row(page, '1 first.svg').check();
   await button(page, 'Keep first.svg').click();
   await expect(names(page)).toHaveText(['first.svg']);
   await expect(word(page)).toBeHidden();
@@ -319,7 +237,6 @@ test('a kept picture remembers whether it is cropped or whole', async ({ page, d
   await proportions(page, 'Crop').check();
   // One that is not kept changes nothing on the shelf.
   await add(page).setInputFiles(picture('new.svg', '#aaa'));
-  await expect(row(page, '4 new.svg')).toBeChecked();
   await proportions(page, 'Whole').check();
   await page.reload();
   await page.locator('#file').setInputFiles(FIRST);
@@ -340,7 +257,7 @@ for (const width of [375, 320]) {
     await expect(shelf(page)).toBeVisible();
     await expect(proportions(page, 'Whole')).toBeVisible();
     for (const control of await group(page)
-      .locator('#kept button, #keepers button:visible, #this-picture .choice')
+      .locator('#pictures button, #pictures label, #kept button, #this-picture .choice')
       .all()) {
       const box = (await control.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);

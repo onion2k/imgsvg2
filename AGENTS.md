@@ -1,7 +1,8 @@
 # imgsvg2: working on it
 
 Turns a picture into an SVG of tiles, or a clip into a video of them, in the browser. TypeScript and Vite, with nothing taken in at run time. The README
-says what it is; this file says how it is changed.
+says what it is; this file says how it is changed. It makes mosaics: a video here is of tiles, silent, from pictures or from one clip by itself. Joining
+clips, a timeline and sound are the work of Cutup, in `~/projects/cutup`, and were taken out of here on 2026-12-30.
 
 ## Commands
 
@@ -42,8 +43,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     at any point, and `rebuilt`, a scene like any other, recoloured as far as is asked: lightness first, all of it by halfway, and with
     it any size that shows it. A tile keeps its `shade`, which is Variance's doing. All the way, the end is the second picture's
     own mosaic. `between` follows its tiles from one rebuilt picture to another. `movement.ts`: the tiles at any
-    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion. `own` has the times that are a picture's
-    own, read by `pauseOf` and `durationOf` alone; `spansOf` is the whole of it in order, for the strip. With a `build` in it, 1 past the last is a stop with nothing in it, and both ways to and from that are by the first picture's path.
+    moment between two, and the `Route` round them all: a whole moment is a picture, and after the last comes the way home, a crossing like any other, with the last one's motion. With a `build` in it, 1 past the last is a stop with nothing in it, and both ways to and from that are by the first picture's path.
     `lab.ts`: colours by how they look. `mp4.ts`: a video file of one H.264 track, as there is no library for it.
   - `staying.ts`: the calm movements, in which every tile stays in its place. What two pictures have in one place is one tile that changes, and never by
     its outline, which light may change as a picture goes by. Outlines that differ cross over, the old going only once it is covered, and a line goes
@@ -56,10 +56,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     `smoothSampler`, from a finer copy, and is come to from the still's own colours without a jump. A tile's `laid` says what it was
     laid by, and `spare` holds those the still leaves out, which another part of the picture may bring in.
   - `passing.ts`: a clip going by under tiles that stay where they are. The scene is laid from one frame, and `see` makes its tiles what
-    `layMosaic` would have made them for another, but for their order, Blocks' squares and a steered Truchet's lines. `Among` is for one among pictures:
-    how far it is recoloured, and turns that never jump from one way up to the other as its tiles cross.
-  - `mp4read.ts`: where the frames of an MP4 or a MOV are, for the browser's decoder, and by `readSound` where its sound is. It says nothing of a file it is not sure of.
-  - `mixing.ts`: the sound of a video as one piece, 48,000 moments to a second, a slice at a time. The page plays it and the file holds it, so the two cannot differ.
+    `layMosaic` would have made them for another, but for their order, Blocks' squares and a steered Truchet's lines.
+  - `mp4read.ts`: where the frames of an MP4 or a MOV are, for the browser's decoder. It says nothing of a file it is not sure of.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
@@ -76,17 +74,12 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `sheet.ts`: a picture as itself, to go over its tiles: what of it shows, by the same `frameOn` as its tiles, what goes round it and what under it.
     `over.ts` lays one over them in WebGL, once small tiles are averaged down, and `canvas.ts` does its own. `staging.ts` says which, and how far, as `over`.
   - `film.ts`: the movement, or a clip, frame by frame, through the browser's `VideoEncoder`. `clipTimeOf` is what of a clip each frame shows.
-  - `sound.ts`: decodes only the part of a clip's sound that is used, and encodes the mix as AAC. The encoder's delay is measured once, and `mp4.ts` writes it in an
-    edit list, or all sound would come late. When each clip is heard is `soundsOf` in `staging.ts`, from the same spans as what is seen.
   - `footage.ts`: how large a clip's frames are read, 640 at most, and their pixels. `decode.ts`: those of a file by `VideoDecoder`, each
-    once and in order. Where it cannot, `handle.ts` asks the page for each with a `step`, which is right but slow. `reelsOf` reads those among pictures:
-    one is opened as it comes into sight, closed as it goes, and opened again where the time goes back.
+    once and in order. Where it cannot, `handle.ts` asks the page for each with a `step`, which is right but slow.
   - A tile's `tip` narrows it as it turns over. Only a moment has one, never a file given out, though `writeSvg` can write it for the tests.
   - `webgl.ts`: every tile in one instanced draw call, from the stamps in `atlas.ts`. `supersample.ts` draws small tiles
     large and averages them down, or the whole mosaic comes out too dark or too light.
   - `canvas.ts`: the same in 2D, where there is no WebGL2 worth having.
-  - A clip among pictures is an `Opened` that says `clip`. `staging.ts` says as `footage` which are in sight and the second each shows, for the page and the
-    video alike. `chain.ts` sees it through `passing`, and `engine.ts` holds the newest frame of each, read by `likeFirst` exactly as its still was.
 - `src/page/` is the page.
   - `main.ts`: the picture and the settings go in, the mosaic, its link and its download come out.
   - `preview.ts`: owns the canvas and the worker, and says where the mosaic is on the screen. `queue.ts`: one request at a
@@ -98,21 +91,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     late views are. The matches are worked at in slices once changes rest, by asking `finish` until it says 1.
   - `staging.ts`: the rows in it for Build, While still and Camera. `cameras.ts`: the camera of each picture, and that of the tiles, with
     how many framings there can be; it knows nothing of the page. `spot.ts`: the markers, and the box for what a framing takes in.
-  - `clip.ts`: a video file as the browser's player reads it: one player to look at, another to step through for a video. `footage.ts`: a `Take`, which is
-    a clip and the part of it that is used, and the rows for it. The frame at Start is handed over as a picture is, so all but what moves is as it is for one.
-    A clip by itself (`alone` in `rebuild.ts`) plays by its own time and goes by `frame` in the queue. Among pictures it is a stop on the route, whose pause is
-    its Length: it goes by `footage`, the newest of each waiting, and its player `follow`s the video's clock. `settle` reads its still again where Start, or
-    the size it is wanted at, is another. In the group `data-for` says what is only for pictures, or only where there is a clip.
-  - `sound.ts` and `sound.worker.ts`: the files there are to hear, and the worker that reads, mixes and encodes them. A file the reader is not sure of, and all music, is
-    decoded whole by `decodeAudioData` on the page, up to `MOST`, and handed over in parts. Only the newest mix is gone on with.
-  - `speaker.ts`: plays the mix. The picture eases to the sound by `stepFor`, and the sound is sent to the picture where they are far apart. `goOn` in `rebuild.ts` is the clock of both. A clip
-    by itself that is heard goes by it too, by `follow`; one that is silent plays by its own time, by `play`.
-  - `music.ts`: the one piece of music, its limits and its rows. Neither it nor a clip's Volume is in the link or on the shelf.
+  - `clip.ts`: a video file as the browser's player reads it: one player to look at, another to step through for a video. `footage.ts`: the
+    rows for it. The frame at Start is handed over as a picture is, so all but what moves is as it is for one. What moves goes by
+    `frame` in the queue, of which only the newest waits. In the group `data-for` says what is only for pictures or only for a clip.
   - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
-  - `pictures.ts`: which pictures there are, in what order, what is chosen for each, and which is on show. Each has a piece in the strip and a button in
-    `#keepers` that keeps it, of which only that of the one on show is seen.
-  - `strip.ts`: the strip under the canvas, for two pictures or more: it puts those pieces and the crossings in their places, from `spansOf` in `movement.ts` alone,
-    and has the line. It lies outside `#rebuild`, so what is `data-for` pictures does not hide it. `timeline.ts`: its sums, which know nothing of the page.
+  - `pictures.ts`: the list in it: which there are, in what order, what is chosen for each, and which is on show.
   - `shelf.ts`: the pictures kept in this browser, in IndexedDB. An entry is a persisted shape too: `readKept` takes every one written so far, and a new
     key has a default there. `kept.ts`: its rows, and the button that keeps a picture. `buttons.ts`: a button with an icon and a name.
   - `controls.ts`: fills the places `index.html` marks: `data-number` is a slider and a box, `data-choice` a few answers all
@@ -149,11 +132,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 - **A way for the camera to go:** `drift` in `camera.ts`: `CAMERAS`, and how near and about where at each part of its way, in `windowOf`. Both kinds of camera
   take it up.
 - **Something else to choose for each picture, and remember on the shelf:** `sharp`: `Choices` and `readKept` in `shelf.ts`, `PLAIN` in `pictures.ts`, and its control
-  in `#this-picture`. `test/shelf.test.ts` holds the entries written before it. `shelf.ts` and `kept.ts` pass each on by name in four places.
-- **A time of a picture's own:** `pause`: `Times` in `pictures.ts`. Change it inside `reroute` in `rebuild.ts`, which keeps what plays at its moment and
-  tells the shelf; a route is given copies, or the one from before is changed too.
-- **Something else to say of how a clip is heard:** `volume`: on `Take` in `footage.ts`, into `score` in `rebuild.ts`, which is all the worker is told. End its change with `hearAgain`, which
-  mixes again as it plays, and with `cut`, which calls off a video being saved.
+  in `#this-picture`. `test/shelf.test.ts` holds the entries written before it.
 - **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
@@ -176,7 +155,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
 renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts`,
-`rebuild.spec.ts`, `shelf.spec.ts`, `clip.spec.ts`, `sequence.spec.ts` and `sound.spec.ts` once with each. `SMOKE_PORT` moves them to another port, where another worktree is at work.
+`rebuild.spec.ts`, `shelf.spec.ts` and `clip.spec.ts` once with each. `SMOKE_PORT` moves them to another port, where another worktree is at work.
 `DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
 
 The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
@@ -231,26 +210,17 @@ The core is called directly. `test/path.ts` reads a written path back, and share
 - **Framings:** one alone; five, and twelve more in all; two in one place; no pause; one by itself, which turns back to its first; Once, which ends on its last.
 - **Several pictures:** the list full, or added to by ten files at once, some not pictures; one clear all through in the middle, where every tile
   shrinks away and grows again; the one on show taken away; Once with no pause, or chosen on the way home; six at 200 across, which take some 10 s to match.
-- **The strip:** one picture or a clip, which have none; no pause, still 44px wide; Loop, Once and Build, which have other pieces; an edge at its limit, let go of
-  outside, or left by Escape; a picture taken away or added as it is dragged; scrolled by hand while it plays; the first, which stays.
-- **Times:** one alone with a pause of its own; All, which clears them; the way home, which has the last one's; a pause of 0 beside one of 5; a new first picture.
 - **Whole:** a sliver; one part clear, whose edge is too; an edge of many colours; a sharp one, which must lie where its tiles do; the first, which has none.
 - **Sharp:** no pause, where it is never seen; the shortest; Once, which ends on it; framings, between which it is tiles again; one clear in part, under which no tile
   may show; one far finer than the screen; Recolour under 100%, where it still has its own colours; changed while it plays or is filmed; a context lost while it shows.
-- **The shelf:** full; a file too large; storage refused, full, or with an entry that is damaged; a pause in it past the limits; two tabs; a very long name; the list full when Add is pressed.
+- **The shelf:** full; a file too large; storage refused, full, or with an entry that is damaged; one written with a pause of its own, which is left out; two tabs; a very long name; the list full when Add is pressed.
 - **Frames:** a sliver in each; tiles that stray, which must not show in the bars; the longest, 90 s and 235 MB.
 - **No picture yet:** every setting works and shows; there is nothing to download.
 - **A number being typed:** the 1 of 120 is below the least, and must be left alone until it is finished.
 - **Clips:** one frame; under half a second; hours long; one that does not say how long it is; frames of uneven length; one cut without being
   written anew, whose file has frames it does not show; turned, or with pixels that are not square; clear in part; a sliver, which the
-  decoder refuses; sound alone; cut short. Start near the end; a setting, a picture or another clip while it plays or is saved.
-- **Clips among pictures:** first, last, in the middle, or all six; the same file twice; one shorter than its crossings; Start at 0 or Length to the end, where a
-  frame is held; two that have to be stepped through; the first replaced by one of other proportions, which reads every still again; one taken away, moved or
-  given another Length while it plays or is saved; Loop, whose way home arrives in the first at its Start; Once and Build; Contours; Recolour under 100%; a video
-  over two minutes; a page hidden in a crossing.
-- **Sound:** a clip with none; mono, six channels, 44.1 kHz; a file only the browser can read, or one over its limits; Volume at 0, with the music too, where the file has no sound track; one clip
-  by itself, whose loop is a cut; a browser that cannot write AAC; Cancel while it is mixed; Play pressed before it is; changed again and again as it plays; a page hidden; wireless headphones, which are late.
-- **Music:** shorter than a second; Start at its latest; a video given as music; not music at all; over the limits; changed, removed, or still being read while it plays or as a picture is added.
+  decoder refuses; sound alone; cut short. Start near the end; a setting, a picture or another clip while it plays or is saved, or while a
+  frame of it is being read.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
 - **The preview against the file:** they are drawn by different code from one scene. A new kind of stamp needs both
   renderers and the file, and `smoke/draw.spec.ts` holds them together.
@@ -266,7 +236,7 @@ or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL
 
 ## Done, here
 
-A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts`, `smoke/shelf.spec.ts`, `smoke/clip.spec.ts`, `smoke/sequence.spec.ts` or `smoke/sound.spec.ts` that works the control, `npm run check` green, and the shape or
+A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts`, `smoke/shelf.spec.ts` or `smoke/clip.spec.ts` that works the control, `npm run check` green, and the shape or
 page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
@@ -280,10 +250,7 @@ page looked at in a headless browser at a desk's width and a phone's.
 - The video is played back in Chromium by a test, and its frames held to the preview's. No player, phone or social site has been tried.
 - A clip is tried in Chromium alone, and none from a phone has been. The tests' own browser plays no HEVC, which was tried by hand on
   2026-12-29 in the one with the graphics card. The clips in `smoke/clips/` were made by `ffmpeg`, and each frame says its number.
-- Two clips crossing were decoded at 4K by hand on 2026-12-29. No phone has been tried with several clips playing.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
-- Sound is held to by where its tones are and how loud, in Chromium alone, and in one file by `ffmpeg`. Nobody but the user has listened. Safari, Firefox, a phone and its silent switch, and
-  real headphones are not tried.
 - With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.
 - The shelf is tried in Chromium alone. Safari can clear what a site keeps after seven days without a visit, which has not been seen to happen.

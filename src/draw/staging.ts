@@ -4,14 +4,11 @@
  * so that the two cannot differ.
  */
 import { timesRound, type IdleId, type Spot } from '../core/idle';
-import type { Heard } from '../core/mixing';
 import {
   arrivesAt,
   inSightAt,
   lengthOf,
   momentAt,
-  pauseOf,
-  spansOf,
   startsOf,
   stays,
   type InSight,
@@ -19,7 +16,6 @@ import {
   type Route,
 } from '../core/movement';
 import { CLOSE, type Aim, type Camera, type CameraId } from './camera';
-import { clipTimeOf } from './film';
 
 /** One of the views that a picture is seen in, turn by turn: so many times nearer than the whole, about a spot. */
 export interface Framing {
@@ -37,12 +33,6 @@ interface Framed {
 /** How one picture moves under tiles that stay where they are: as a camera does or, given framings, by turns. */
 export type Shot = Camera | Framed;
 
-/** What there is of a clip among the pictures, in seconds: where what is seen of it whole begins, and how long it all is. */
-export interface Reel {
-  readonly start: number;
-  readonly lasts: number;
-}
-
 /** What is chosen, for all of the video. */
 export interface Staging {
   readonly idle: IdleId;
@@ -56,8 +46,6 @@ export interface Staging {
   readonly shots?: readonly Shot[] | undefined;
   /** Which pictures are shown as they are, and not in tiles, while they stand: the first is 0. */
   readonly sharp?: readonly number[] | undefined;
-  /** Which are clips, the first and so on. Those are seen whole, and neither turn nor are sharp. */
-  readonly clips?: readonly (Reel | undefined)[] | undefined;
 }
 
 export const UNSTAGED: Staging = {
@@ -91,12 +79,7 @@ export interface Stage {
   readonly sharp?: readonly number[];
   /** The one that is just now, so far from its tiles, at 0, to the picture itself, at 1. */
   readonly over?: { readonly picture: number; readonly part: number };
-  /** The clips that are in sight, and how far into its file each is just now, in seconds. */
-  readonly footage?: readonly { readonly picture: number; readonly seconds: number }[];
 }
-
-/** How a picture is seen that does not move. */
-const STILL: Shot = { how: 'still', close: CLOSE.usual, spot: UNSTAGED.spot };
 
 /** How long what the tiles do takes to come in, and to go again where there is an end, in milliseconds. */
 const FADES = 500;
@@ -118,15 +101,15 @@ const softly = (part: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0,
 const isAlone = ({ paths, build, loops }: Route) => loops && !build && !paths.length;
 
 /** The way round, with each picture standing for as long as its framings take. */
-export function staged(route: Route, { shots, clips }: Staging): Route {
+export function staged(route: Route, { shots }: Staging): Route {
   if (!shots?.some(({ how }) => how === 'framings')) return route;
-  const stays = shots.map((shot, picture) => {
-    if (shot.how !== 'framings' || clips?.[picture]) return undefined;
+  const stays = shots.map((shot) => {
+    if (shot.how !== 'framings') return undefined;
     const many = shot.framings.length;
     // One framing is nothing to go round. By itself, the picture stands for as long as with none.
     if (many < 2) return undefined;
     const turns = isAlone(route) ? many : many - 1;
-    return pauseOf(route, picture) * many + turns * turnsFor(shot);
+    return Math.round(route.pause * 1000) * many + turns * turnsFor(shot);
   });
   return { ...route, stays };
 }
@@ -141,7 +124,7 @@ function sightOf(shot: Shot, { picture, since, stands, comes, goes }: InSight, r
   const turns = turnsFor(shot);
   const many = framings.length;
   const aimed = (at: number): Aim => ({ how: 'in', ...framings[at % many]!, part: 1 });
-  const each = pauseOf(route, picture) + turns;
+  const each = Math.round(route.pause * 1000) + turns;
   const on = Math.max(0, since);
   const at = Math.floor(on / each);
   const part = (on - at * each - (each - turns)) / turns;
@@ -154,7 +137,7 @@ const turnsRound = (shot: Shot | undefined): shot is Framed => shot?.how === 'fr
 
 /** How long a picture stands still at a time, in milliseconds, by a route that is as `staged` has it. */
 export function standsFor(picture: number, route: Route, { shots }: Staging): number {
-  if (turnsRound(shots?.[picture])) return pauseOf(route, picture);
+  if (turnsRound(shots?.[picture])) return Math.round(route.pause * 1000);
   return startsOf(route, picture) - arrivesAt(route, picture);
 }
 
@@ -190,31 +173,19 @@ function spotAt(shots: readonly Shot[], seen: readonly InSight[]): Spot {
   return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
 }
 
-/**
- * What a clip shows so long after its tiles have come, in milliseconds, or before that. It goes on as they come and go,
- * by what there is of it on either side of what is chosen, and past that it is held.
- */
-const showsAt = ({ start, lasts }: Reel, since: number): number =>
-  Math.min(lasts, Math.max(0, clipTimeOf(0, start + since / 1000)));
-
 /** `since` is how long it has been played for, where it was begun in the middle. The route is as `staged` has it. */
 export function stageAt(elapsed: number, route: Route, staging: Staging, since = Infinity): Stage {
-  const { idle, strength, camera, close, spot, shots, sharp = [], clips = [] } = staging;
-  const plays = clips.some(Boolean);
+  const { idle, strength, camera, close, spot, shots, sharp = [] } = staging;
   const length = lengthOf(route);
   const part = elapsed / length;
   // What loops is as strong all the way, or it would not close.
   const left = route.loops ? Infinity : length - elapsed;
   const much = strength * Math.max(0, Math.min(1, since / FADES, left / FADES));
-  const seen = shots || plays || sharp.length ? inSightAt(elapsed, route) : [];
+  const seen = shots || sharp.length ? inSightAt(elapsed, route) : [];
   const over = seen
     .filter(({ picture }) => sharp.includes(picture))
     .map((one) => ({ picture: one.picture, part: sharpnessOf(one, route, staging) }))
     .find(({ part }) => part > 0);
-  const shows = ({ picture, since }: InSight) => {
-    const clip = clips[picture];
-    return clip ? [{ picture, seconds: showsAt(clip, since) }] : [];
-  };
   return {
     moment: momentAt(elapsed, route),
     ...(idle !== 'none' && much > 0
@@ -231,29 +202,8 @@ export function stageAt(elapsed: number, route: Route, staging: Staging, since =
     ...(camera === 'still' || shots
       ? {}
       : { camera: { how: camera, close, spot, part: (1 - Math.cos((route.loops ? 2 : 1) * Math.PI * part)) / 2 } }),
-    ...(shots || plays ? { sights: seen.map((one) => sightOf((!clips[one.picture] && shots?.[one.picture]) || STILL, one, route)) } : {}), // prettier-ignore
-    ...(plays ? { footage: seen.flatMap(shows) } : {}),
+    ...(shots ? { sights: seen.map((one) => sightOf(shots[one.picture] ?? { how: 'still', close, spot }, one, route)) } : {}), // prettier-ignore
     ...(sharp.length ? { sharp } : {}),
     ...(over ? { over } : {}),
   };
-}
-
-/**
- * When each clip is heard. It goes by the same time in its file as what is seen of it, comes in as its tiles come, and
- * goes as they go. The route is as `staged` has it.
- */
-export function soundsOf(route: Route, { clips = [] }: Staging): readonly Heard[] {
-  const spans = spansOf(route);
-  const goesRound = route.loops && spans.length > 1;
-  return spans.flatMap(({ kind, at, lasts, stop }, i): Heard[] => {
-    const cut = { before: !goesRound && i === 0, after: !goesRound && i === spans.length - 1 };
-    const heard = (picture: number, how: Heard['how'], later: number): Heard[] => {
-      const clip = clips[picture];
-      if (!clip || !lasts) return [];
-      return [{ picture, at: at / 1000, lasts: lasts / 1000, source: clip.start + later / 1000, how, cut }];
-    };
-    if (kind === 'stop') return heard(stop, 'whole', 0);
-    const left = spans[i - 1]!;
-    return [...heard(left.stop, 'out', left.lasts), ...heard(stop, 'in', -lasts)];
-  });
 }

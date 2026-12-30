@@ -15,8 +15,6 @@ const FRAMED = { ...CLOSE, min: 1 };
 export interface Listed {
   readonly number: number;
   readonly name: string;
-  /** Something that has no camera of its own, being a clip, if it is there. */
-  readonly take?: unknown;
 }
 
 export interface StagingRows {
@@ -135,15 +133,11 @@ export function createStaging(
     const { how, framings: all, chosen } = cameras.now;
     const { close, spot } = cameras.aimed;
     const tiles = byTiles();
-    // The camera of a clip is still, whatever was chosen for what was in its place.
-    const clip = !tiles && listed[shown]?.take !== undefined;
-    const framed = how === 'framings' && !clip;
-    const still = how === 'still' || clip;
+    const framed = how === 'framings';
+    const still = how === 'still';
     const whose = !tiles && listed.length > 1 ? listed[shown] : undefined;
     find('filming-name').textContent = whose ? `Camera for ${shown + 1} ${whose.name}` : 'Camera';
-    menu.value = clip ? 'still' : how;
-    menu.disabled = clip;
-    find('clip-hint').hidden = !clip;
+    menu.value = how;
     menu.querySelector<HTMLOptionElement>('[value="framings"]')!.disabled = tiles;
     for (const input of movers) {
       input.checked = (input.value === 'tiles') === tiles;

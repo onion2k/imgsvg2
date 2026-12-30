@@ -95,39 +95,17 @@ is in the link, and a downloaded SVG stands still.
 
 A video can be opened in place of a picture. Every setting works on its first frame, and the tiles then stay in their places while
 their colours follow it, with their sizes too if Scaling is on, and their turns if Flow is Contours. Start and Length say which part is
-used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second, and
-Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour.
+used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second with no sound, and
+Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour. It cannot go among pictures.
 
 It opens whatever the browser plays. An MP4 or a MOV in H.264 or HEVC is saved quickly, a 10 second one in a few seconds. Anything
 else, WebM included, is gone through a frame at a time, which can take minutes. No video leaves the browser.
 
-## Clips among pictures
-
-Clips and pictures can go in one video, up to six in all, in any order and with either first. The tiles of one become the next while
-its footage still plays. A clip that is added begins a little way in and leaves off a little before its end, by as much as a crossing
-takes or a quarter of the clip, so that there is footage for its tiles to leave and arrive by. Start and Length change that, as does
-dragging the clip's edge in the strip. Where there is no more footage, its first or last frame is held.
-
-Tiles are matched by the frame at Start, and follow the clip from there. A clip is seen whole, so the camera that moves the picture is
-not for it, but the one that goes closer on the tiles is. It cannot be Sharp, or kept on the shelf. A video with a clip in it can be saved up to two minutes long.
-
-## Sound
-
-A clip is heard as it is seen: from its Start, for its Length, and crossing over with the next as their tiles do. Each has a Volume.
-Play is heard, and the button beside it mutes the page alone, not the video that is saved, whose sound is AAC.
-
-One piece of music can lie under the whole video, whether that has clips in it or only pictures. It has a Start and a Volume, begins
-again where it is shorter than the video, and fades out over the last second. It can be 10 minutes and 50 MB at most. If everything
-together is too loud, all of it is turned down evenly. Music, like clips, is forgotten when the page is closed.
-
-A clip with no sound says so, and one whose sound cannot be read is named and stays silent. Where a browser cannot write sound, the
-video is saved without it, and the page says so before.
-
 ## Several pictures
 
 Up to five more pictures can be made from the tiles of the first. Each tile is used once in a picture, and goes where it suits that one
-best, by brightness and then by colour. A picture can be made out from about 36 tiles across. They are in a strip under the canvas, in
-the order they are gone through, and choosing one shows it. Each is cropped to the proportions of the first, or with Proportions at Whole is all there, with
+best, by brightness and then by colour. A picture can be made out from about 36 tiles across. They are in a list, in the order they are
+gone through, and choosing one shows it. Each is cropped to the proportions of the first, or with Proportions at Whole is all there, with
 the average colour of its edge round it, so that no words are cut off.
 
 Every one looks like the picture that was chosen: each tile starts in the first one's colour and changes to the next one's as it
@@ -138,12 +116,6 @@ The tiles then go from each picture to the next and home to the first. In the ca
 a flip it turns over, like a card, to show the next picture on its back. The way to each can have a motion of its own. Build has the last go to nothing
 and the first come from it. It can go through them once, and end on the last. Download SVG saves whichever is on show.
 
-In the strip each picture, and each crossing between two, is as wide as it is long, and a line goes along it as the video plays. Drag an
-edge with a mouse or a pen to have a picture stand for longer, or a crossing take longer, and drag a picture to have it come sooner or
-later. Escape puts back what is being dragged. The sliders and the strip's own buttons do the same by keyboard or by finger. For says
-which picture Duration, Pause and the motion are for: a time set for all of them takes the place of any they had of their own. The way
-home takes as long as the way to the last. The first picture stays first, as the others are made from its tiles.
-
 A tile goes only where the outline is its own, where there are enough of those to choose from. In a spiral and in blocks it takes the size
 of where it lands. Where the first picture has too few tiles, some are used twice, and where it has too many, some are left out.
 
@@ -151,10 +123,10 @@ of where it lands. Where the first picture has too few tiles, some are used twic
 
 Small lettering cannot be read in tiles. With Sharp on, a picture gathers in tiles as any other, fades to the picture itself while it
 stands, and goes back into tiles before they leave. Each fade takes 0.3 seconds, or a third of the Pause where that is shorter, so a
-title that is to be read wants a Pause of its own of about 3 seconds. It is seen in Play and in a saved
+title that is to be read wants a Pause of about 3 seconds, which is then the Pause of every picture. It is seen in Play and in a saved
 video. The still preview and a downloaded SVG are always tiles.
 
-Keep, beside This picture, puts the one on show on a shelf of kept pictures, with its Proportions, Sharp and any Pause of its own. It is there the next time the
+Keep, beside each picture in the list, puts it on a shelf of kept pictures, with its Proportions and Sharp. It is there the next time the
 page is opened, to be added to another video or opened first, so one title card does for a whole series. The shelf holds 24 pictures of
 up to 20 MB each. It is in that one browser and nowhere else, and a browser may clear it, so keep your own copies too.
 

@@ -1,6 +1,8 @@
 # Clips in the strip
 
-State: built 2026-12-29. Facts hold on `9ee10a3`.
+State: built, then parked. Taken out on 2026-12-30, as putting a video together is now the work of Cutup. A clip is opened by itself again. It was all there at `82a09bf`.
+
+Before that: built 2026-12-29. Facts hold on `9ee10a3`.
 
 ## Context
 

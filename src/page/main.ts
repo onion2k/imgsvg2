@@ -1,9 +1,10 @@
 /** The page round the core: it passes the settings and the picture to the worker that draws, and shows the controls. */
 import { greyPicture } from '../core/image';
+import { pixelReader } from '../draw/footage';
 import { measureMosaic } from '../core/mosaic';
 import { fromLink, LIMITS, settle, toLink, type Settings } from '../core/settings';
 import { SHAPES } from '../core/shapes';
-import { isClip, openClip, readStill, type Clip } from './clip';
+import { isClip, openClip, type Clip } from './clip';
 import { fillControls, type Changes } from './controls';
 import { loadPicture, UnreadablePicture } from './load';
 import type { Picture } from './messages';
@@ -219,6 +220,13 @@ function give(picture: Picture): void {
   preview?.picture(picture);
 }
 
+const pixels = pixelReader();
+/** A clip as the picture that is its first frame. */
+async function firstOf(clip: Clip): Promise<Awaited<ReturnType<typeof loadPicture>>> {
+  const { width, height } = clip;
+  return { pixels: pixels(await clip.still(0)), width, height };
+}
+
 let chosenLast = 0;
 async function use(chosen: File | undefined): Promise<void> {
   if (!chosen) return;
@@ -227,9 +235,7 @@ async function use(chosen: File | undefined): Promise<void> {
   let clip: Clip | undefined;
   try {
     clip = isClip(chosen) ? await openClip(chosen) : undefined;
-    const read = clip
-      ? { ...(await readStill(clip, 0)), width: clip.width, height: clip.height }
-      : await loadPicture(chosen);
+    const read = clip ? await firstOf(clip) : await loadPicture(chosen);
     // A bigger picture chosen first can finish last; only the latest one counts.
     if (ask !== chosenLast) {
       clip?.close();
@@ -239,7 +245,7 @@ async function use(chosen: File | undefined): Promise<void> {
     cancelAnimationFrame(waiting);
     give(read.pixels);
     loaded = true;
-    if (rebuild) rebuild.ready(chosen, read.small, size, clip);
+    if (rebuild) rebuild.ready(chosen, clip);
     else clip?.close();
     find('picture-name', HTMLElement).textContent = chosen.name;
     find('picture-size', HTMLElement).textContent = `${read.width} × ${read.height} px`;
@@ -339,7 +345,7 @@ if (canPreview()) {
       fail(FAILED);
     },
   });
-  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), find('pictures', HTMLDivElement), {
+  rebuild = createRebuild(find('rebuild', HTMLFieldSetElement), {
     preview,
     mosaic,
     redraw: drawSoon,

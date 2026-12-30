@@ -1,6 +1,8 @@
 # Sound for the videos
 
-State: agreed 2026-12-29, being built. Facts hold on `18eb588`.
+State: built, then parked. Taken out on 2026-12-30, as sound is now the work of Cutup. Videos here are silent. It was all there at `82a09bf`.
+
+Before that: agreed 2026-12-29, being built. Facts hold on `18eb588`.
 
 ## Context
 

@@ -1,18 +1,8 @@
 /** What there is to see at any time in a video: that it begins and ends as it says. */
 import { describe, expect, it } from 'vitest';
-import { arrivesAt, inSightAt, lengthOf, momentAt, startsOf, TIMES, usual, type Route } from '../src/core/movement';
+import { lengthOf, momentAt, TIMES, usual, type Route } from '../src/core/movement';
 import { framesOf, RATE, elapsedOf } from '../src/draw/film';
-import {
-  CHANGES,
-  staged,
-  soundsOf,
-  stageAt,
-  standsFor,
-  TURNS,
-  UNSTAGED,
-  type Shot,
-  type Staging,
-} from '../src/draw/staging';
+import { CHANGES, staged, stageAt, standsFor, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
 
 const build = usual('sweep');
 const route = (loops: boolean, some: Partial<Route> = {}): Route => ({ ...TIMES, paths: [], build, loops, ...some });
@@ -90,9 +80,7 @@ describe('pictures that move under their tiles', () => {
     ['one by itself', { build: undefined }],
     ['three', { build: undefined, paths: [build, build] }],
     ['three, built', { paths: [build, build] }],
-    ['three, with times of their own', { build: undefined, paths: [build, build], own: [{ pause: 2, duration: 7 }, { pause: 0, duration: 1 }, { duration: 4.5 }] }],
-    ['three, built, with times of their own', { paths: [build, build], own: [{ duration: 1 }, { pause: 3, duration: 8 }, { pause: 0, duration: 2 }] }],
-  ]; // prettier-ignore
+  ];
   const stagingOf = (shots: readonly Shot[]): Staging => ({ ...staging, shots });
 
   describe.each(ways)('%s', (_, some) => {
@@ -138,42 +126,6 @@ describe('pictures that move under their tiles', () => {
         }
       });
     }
-  });
-
-  it('stands on each framing for the pause of its own picture', () => {
-    const own = [{ pause: 2 }, { pause: 0.5 }, {}];
-    const pauses = [2000, 500, 1200];
-    const shots = [framed(3), framed(3), framed(3)];
-    for (const loops of [true, false]) {
-      const round = staged(route(loops, { build: undefined, paths: [build, build], own }), stagingOf(shots));
-      pauses.forEach((pause, picture) => {
-        expect(startsOf(round, picture) - arrivesAt(round, picture)).toBe(3 * pause + 2 * TURNS);
-        expect(standsFor(picture, round, stagingOf(shots))).toBe(pause);
-        const at = (since: number) =>
-          stageAt(arrivesAt(round, picture) + since, round, stagingOf(shots)).sights!.find((one) => one.picture === picture)!; // prettier-ignore
-        for (const framing of [0, 1, 2]) {
-          const start = framing * (pause + TURNS);
-          expect(at(start + pause - 1)).toMatchObject({ aim: { close: framing + 1 } });
-          expect(at(start + pause - 1).next).toBeUndefined();
-          if (framing < 2) expect(at(start + pause + TURNS / 2).next).toMatchObject({ part: 0.5, turn: framing });
-        }
-      });
-    }
-  });
-
-  it.each(['in', 'drift'] as const)('eases over its own crossings in and out: %s', (kind) => {
-    const own = [{ duration: 9 }, { duration: 1, pause: 2 }, { duration: 6 }];
-    const shots = [shot(kind, 0), shot(kind, 1), shot(kind, 2)];
-    const round = route(true, { build: undefined, paths: [build, build], own });
-    const part = (elapsed: number) =>
-      stageAt(elapsed, round, stagingOf(shots)).sights!.find(({ picture }) => picture === 1)!.aim.part;
-    // It comes by a crossing of 1 second, and goes by one of 6, that of the picture it goes to.
-    const [from, until] = [arrivesAt(round, 1) - 500, startsOf(round, 1) + 3000];
-    expect(part(from)).toBe(0);
-    expect(part(from + 50)).toBeGreaterThan(0);
-    expect(part((from + until) / 2)).toBeCloseTo(0.5, 9);
-    expect(part(until - 50)).toBeLessThan(1);
-    expect(part(until)).toBe(1);
   });
 
   it('sees each by its own shot, both of them on the way from one to the other', () => {
@@ -251,17 +203,16 @@ describe('one picture by itself with a single framing', () => {
 
   it('has nowhere to turn to, and lasts as long as one with none', () => {
     for (const loops of [true, false])
-      for (const pause of [0, 0.5, 3])
-        for (const own of [undefined, [{ pause: 0 }], [{ duration: 2 }]]) {
-          const of = (staging_: Staging) => staged(route(loops, { build: undefined, pause, own }), staging_);
-          expect(lengthOf(of(framed))).toBe(lengthOf(of(plain)));
-          expect(framesOf(of(framed))).toBeGreaterThanOrEqual(30);
-          for (let elapsed = 0; elapsed <= lengthOf(of(framed)); elapsed += 50) {
-            const { moment, sights } = stageAt(elapsed, of(framed), framed);
-            expect(moment).toBe(0);
-            expect(sights).toEqual([{ picture: 0, aim: { how: 'in', ...views[0], part: 1 } }]);
-          }
+      for (const pause of [0, 0.5, 3]) {
+        const of = (staging_: Staging) => staged(route(loops, { build: undefined, pause }), staging_);
+        expect(lengthOf(of(framed))).toBe(lengthOf(of(plain)));
+        expect(framesOf(of(framed))).toBeGreaterThanOrEqual(30);
+        for (let elapsed = 0; elapsed <= lengthOf(of(framed)); elapsed += 50) {
+          const { moment, sights } = stageAt(elapsed, of(framed), framed);
+          expect(moment).toBe(0);
+          expect(sights).toEqual([{ picture: 0, aim: { how: 'in', ...views[0], part: 1 } }]);
         }
+      }
   });
 
   it('can be sharp for all of that', () => {
@@ -325,40 +276,6 @@ describe('a picture that is shown sharp', () => {
     expect(part(0.6, 500)).toBeCloseTo(0.5);
   });
 
-  it('comes and goes by the pause of its own picture', () => {
-    const round = route(true, { build: undefined, paths: [build], own: [{ pause: 0.6 }, { pause: 3 }] });
-    const part = (picture: number, since: number) =>
-      stageAt(arrivesAt(round, picture) + since, round, { ...UNSTAGED, sharp: [0, 1] }).over?.part ?? 0;
-    expect([100, 300, 500].map((when) => part(0, when))).toEqual([expect.closeTo(0.5), 1, expect.closeTo(0.5)]);
-    expect([150, 300, 2700, 2850].map((when) => part(1, when))).toEqual([expect.closeTo(0.5), 1, 1, expect.closeTo(0.5)]); // prettier-ignore
-  });
-
-  it('goes by its own pause, whatever the common one is, as to whether it stands at all', () => {
-    const still = { ...UNSTAGED, sharp: [1] };
-    for (const [common, own, stands] of [
-      [1.2, 0, 0],
-      [0, 1, 1000],
-    ] as const) {
-      for (const shots of [
-        undefined,
-        [
-          { how: 'still', close: 1, spot: views[0]!.spot },
-          { how: 'framings', framings: views },
-        ] as const,
-      ]) {
-        // prettier-ignore
-        const staging_: Staging = { ...still, ...(shots && { shots }) };
-        const some = { build: undefined, paths: [build], pause: common, own: [{}, { pause: own }] };
-        const round = staged(route(true, some), staging_);
-        expect(standsFor(1, round, staging_)).toBe(stands);
-        let sharpest = 0;
-        for (let elapsed = 0; elapsed <= lengthOf(round); elapsed += 10)
-          sharpest = Math.max(sharpest, stageAt(elapsed, round, staging_).over?.part ?? 0);
-        expect(sharpest).toBe(stands ? 1 : 0);
-      }
-    }
-  });
-
   it('is only the ones that are asked for, and says which there will be', () => {
     const round = route(true, { build: undefined, paths: [build, build] });
     const seen = new Set<number>();
@@ -384,135 +301,5 @@ describe('a picture that is shown sharp', () => {
     expect(standsFor(0, alone, still)).toBe(lengthOf(alone));
     const framed: Staging = { ...still, shots: [{ how: 'framings', framings: views }] };
     expect(standsFor(0, staged({ ...alone, pause: 0.5 }, framed), framed)).toBe(500);
-  });
-});
-
-it('is all as it was where no picture has a time of its own', () => {
-  const view = { close: 3, spot: { x: 0.2, y: 0.3 } };
-  const shots: Shot[] = [{ how: 'framings', framings: [view, { ...view, close: 1 }] }, { how: 'drift', ...view }, { how: 'in', ...view }]; // prettier-ignore
-  for (const loops of [true, false])
-    for (const built of [undefined, build])
-      for (const paths of [[], [build, build]])
-        for (const framed of [false, true]) {
-          const all: Staging = { ...staging, sharp: [0, 1, 2], ...(framed && { shots }) };
-          const plain = staged(route(loops, { build: built, paths }), all);
-          for (const own of [[], [{}], [{}, {}, {}], [{ duration: undefined, pause: undefined }]]) {
-            const round = staged(route(loops, { build: built, paths, own }), all);
-            expect(lengthOf(round)).toBe(lengthOf(plain));
-            for (let elapsed = 0; elapsed <= lengthOf(plain); elapsed += 137) {
-              expect(momentAt(elapsed, round)).toBe(momentAt(elapsed, plain));
-              expect(inSightAt(elapsed, round)).toEqual(inSightAt(elapsed, plain));
-              expect(stageAt(elapsed, round, all)).toEqual(stageAt(elapsed, plain, all));
-            }
-          }
-        }
-});
-
-describe('clips', () => {
-  const lasts = 20;
-  const clip = (start: number, whole = lasts) => ({ start, lasts: whole });
-  const some = { paths: [build, build], pause: 1, duration: 2, own: [{ pause: 4 }, {}, { pause: 6 }] };
-  const clips = [clip(5), undefined, clip(1)];
-  const by: Staging = { ...UNSTAGED, clips };
-  const shownAt = (elapsed: number, round: Route, staging = by) =>
-    new Map(stageAt(elapsed, round, staging).footage!.map(({ picture, seconds }) => [picture, seconds]));
-  /** Halfway through the frame of the video that begins then, as each frame of it is looked at. */
-  const HALF = 0.5 / RATE + 0.001;
-
-  it.each([
-    ['round', { build: undefined }, true],
-    ['once', { build: undefined }, false],
-    ['built, round', {}, true],
-    ['built, once', {}, false],
-  ] as const)('show what is at the time since they arrived, on the way there and back too: %s', (_, how, loops) => {
-    const round = route(loops, { ...some, ...how });
-    for (const picture of [0, 2]) {
-      const { start } = clips[picture]!;
-      const [from, until] = [arrivesAt(round, picture), startsOf(round, picture)];
-      for (const elapsed of [from, (from + until) / 2, until - 1])
-        expect(shownAt(elapsed, round).get(picture)).toBeCloseTo(start + (elapsed - from) / 1000 + HALF, 9);
-    }
-    // Between the two it comes in from before its start, held to its first frame.
-    const comes = arrivesAt(round, 2);
-    expect(shownAt(comes - 500, round).get(2)).toBeCloseTo(0.5 + HALF, 9);
-    expect(shownAt(comes - 1900, round).get(2)).toBe(0);
-    expect(shownAt(startsOf(round, 0) + 1000, round).get(0)).toBeCloseTo(5 + 4 + 1 + HALF, 9);
-  });
-
-  it('are held to their last frame', () => {
-    const round = route(true, { ...some, build: undefined });
-    const short: Staging = { ...by, clips: [clip(5, 9.5), undefined, clip(1)] };
-    expect(shownAt(startsOf(round, 0) + 1000, round, short).get(0)).toBe(9.5);
-  });
-
-  it('never jump, and a loop comes home to the start of the first', () => {
-    for (const how of [{ build: undefined }, {}])
-      for (const loops of [true, false]) {
-        const round = route(loops, { ...some, ...how });
-        const end = lengthOf(round);
-        let last = shownAt(0, round);
-        for (let elapsed = 5; elapsed < end; elapsed += 5) {
-          const now = shownAt(elapsed, round);
-          for (const [picture, seconds] of now) {
-            expect(clips[picture]).toBeDefined();
-            if (last.has(picture)) expect(seconds - last.get(picture)!).toBeCloseTo(seconds === 0 ? 0 : 0.005, 2);
-          }
-          last = now;
-        }
-        if (loops) expect(last.get(0)).toBeCloseTo(shownAt(0, round).get(0)!, 1);
-        else expect(shownAt(end, round).get(2)).toBeCloseTo(1 + 6 + HALF, 9);
-      }
-  });
-
-  it('are seen whole, beside pictures that move', () => {
-    const round = route(true, { ...some, build: undefined });
-    const shot: Shot = { how: 'in', close: 3, spot: { x: 0.2, y: 0.2 } };
-    const seen = (elapsed: number, shots?: readonly Shot[]) =>
-      stageAt(elapsed, round, { ...by, shots }).sights!.map(({ picture, aim }) => [picture, aim.how]);
-    expect(seen(startsOf(round, 0) + 100, [shot, shot, shot])).toEqual([[0, 'still'], [1, 'in']]); // prettier-ignore
-    expect(seen(startsOf(round, 0) + 100)).toEqual([[0, 'still'], [1, 'still']]); // prettier-ignore
-  });
-
-  it('stand for as long as is chosen, though they had framings', () => {
-    const views = [1, 2, 3].map((close) => ({ close, spot: { x: 0.5, y: 0.5 } }));
-    const shots: Shot[] = [0, 1, 2].map(() => ({ how: 'framings', framings: views }));
-    const round = staged(route(true, { ...some, build: undefined }), { ...by, shots });
-    expect(startsOf(round, 0)).toBe(4000);
-    expect(startsOf(round, 1) - arrivesAt(round, 1)).toBeGreaterThan(3000);
-  });
-
-  it('are not there to be told of where there are none', () => {
-    const none = stageAt(0, route(true, some), { ...UNSTAGED, clips: [undefined, undefined, undefined] });
-    expect(none).toEqual({ moment: 0 });
-  });
-
-  it.each([
-    ['round', { build: undefined }, true],
-    ['once', { build: undefined }, false],
-    ['built, round', {}, true],
-    ['built, once', {}, false],
-  ] as const)('are heard at the time in them that is seen, for as long as they are in sight: %s', (_, how, loops) => {
-    const round = route(loops, { ...some, ...how });
-    const end = lengthOf(round);
-    const heard = soundsOf(round, by);
-    for (let elapsed = 3; elapsed < end; elapsed += 10) {
-      const now = heard.filter(({ at, lasts }) => at * 1000 <= elapsed && elapsed < (at + lasts) * 1000);
-      const seen = inSightAt(elapsed, round).filter(({ picture }) => clips[picture]);
-      expect(now.map(({ picture }) => picture).sort()).toEqual(seen.map(({ picture }) => picture).sort());
-      for (const { picture, since, stands } of seen) {
-        const one = now.find((other) => other.picture === picture)!;
-        expect(one.source + elapsed / 1000 - one.at).toBeCloseTo(clips[picture]!.start + since / 1000, 9);
-        expect(one.how).toBe(since < 0 ? 'in' : since > stands ? 'out' : 'whole');
-      }
-    }
-    // Only what does not go round is cut off.
-    expect(heard.some(({ cut }) => cut.after)).toBe(!loops);
-  });
-
-  it('are cut at both ends where one is all there is', () => {
-    const alone = route(true, { paths: [], build: undefined, own: [{ pause: 4, duration: 0 }] });
-    expect(soundsOf(alone, { ...by, clips: [clip(5)] })).toEqual([
-      expect.objectContaining({ at: 0, source: 5, how: 'whole', cut: { before: true, after: true } }),
-    ]);
   });
 });

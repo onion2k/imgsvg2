@@ -5,8 +5,8 @@
  * can draw no more, a new one takes its place.
  */
 import type { Settings } from '../core/settings';
-import type { Bitmap, Film, Kind, Look, Timed, Written } from '../draw/engine';
-import { buffersOf, type ClipToFilm, type FromWorker, type Picture, type ToFilm, type ToWorker } from './messages';
+import type { Bitmap, Film, Filming, Kind, Look, Timed, Written } from '../draw/engine';
+import { buffersOf, type ClipToFilm, type FromWorker, type Picture, type ToWorker } from './messages';
 import { createQueue } from './queue';
 
 interface Size {
@@ -22,9 +22,6 @@ export class NoFilm extends Error {
     super(message);
   }
 }
-
-/** What a clip shows at so many seconds, by which picture it is, the first being 0. */
-export type Step = (picture: number, seconds: number) => Promise<ImageBitmap>;
 
 export interface Preview {
   /** The picture to draw from, which is handed over and is the worker's from then on. */
@@ -48,17 +45,16 @@ export interface Preview {
   svg(picture: number): Promise<Written>;
   /** How large that file is, in bytes. */
   bytes(picture: number): Promise<number>;
-  /**
-   * A video of the tiles going from picture to picture. It is turned away with a NoFilm, which says why. `step` gives what a
-   * clip among them shows at so many seconds, for one that the worker cannot decode.
-   */
-  film(how: Omit<ToFilm, 'recolour'>, step: Step, progress: (part: number) => void): Promise<Film>;
+  /** A video of the tiles going from picture to picture. It is turned away with a NoFilm, which says why. */
+  film(how: Omit<Filming, 'recolour'>, progress: (part: number) => void): Promise<Film>;
   /** A frame of a clip to draw in place of the picture, until there is none. */
   frame(image: ImageBitmap | undefined): void;
-  /** A frame of a clip that is among the pictures, by its number, the first being 0. */
-  footage(number: number, image: ImageBitmap): void;
-  /** The same of a clip by itself. */
-  filmClip(how: ClipToFilm, step: Step, progress: (part: number) => void): Promise<Film>;
+  /** The same of a clip. `step` gives what the clip shows at so many seconds, for one that the worker cannot decode. */
+  filmClip(
+    how: ClipToFilm,
+    step: (seconds: number) => Promise<ImageBitmap>,
+    progress: (part: number) => void,
+  ): Promise<Film>;
   /** Calls the film off. */
   cut(): void;
   pixels(scale: number): Promise<Bitmap>;
@@ -103,7 +99,7 @@ export function createPreview({
 
   let time: Timed = {};
   let recolour = 0;
-  let filming: { number: number; step: Step; progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
+  let filming: { number: number; step?: (seconds: number) => Promise<ImageBitmap>; progress: (part: number) => void; done: (film: Film) => void; refused: (why: NoFilm) => void } | undefined; // prettier-ignore
 
   let films = 0;
   const begin = (one: Omit<NonNullable<typeof filming>, 'number'>): number => {
@@ -129,10 +125,7 @@ export function createPreview({
   };
 
   const queue = createQueue({
-    send: (request) => {
-      const images = request.type === 'look' ? [...(request.frames?.values() ?? [])] : request.type === 'frame' && request.image ? [request.image] : []; // prettier-ignore
-      post(request, images);
-    },
+    send: (request) => post(request, request.type === 'frame' && request.image ? [request.image] : []),
     view,
   });
 
@@ -152,8 +145,8 @@ export function createPreview({
     } else if (data.type === 'failed') fail(data.message);
     else if (data.type === 'filming') madeNow(data)?.progress(data.part);
     else if (data.type === 'step') {
-      const { step, picture, time } = data;
-      const asked = filming?.step(picture, time) ?? Promise.reject(new Error('There is no clip.'));
+      const { step, time } = data;
+      const asked = filming?.step?.(time) ?? Promise.reject(new Error('There is no clip.'));
       asked.then(
         (image) => post({ type: 'stepped', step, image }, [image]),
         (error: unknown) => post({ type: 'stepped', step, image: undefined, reason: String(error) }),
@@ -234,13 +227,12 @@ export function createPreview({
     recolour: (part) => {
       recolour = part;
     },
-    film: (how, step, progress) =>
+    film: (how, progress) =>
       new Promise((done, refused) => {
-        const film = begin({ step, progress, done, refused });
+        const film = begin({ progress, done, refused });
         post({ type: 'film', film, ...how, recolour });
       }),
     frame: (image) => queue.frame(image),
-    footage: (number, image) => queue.footage(number, image),
     filmClip: (how, step, progress) =>
       new Promise((done, refused) => {
         const film = begin({ step, progress, done, refused });

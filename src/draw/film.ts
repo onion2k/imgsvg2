@@ -3,7 +3,7 @@
  * the browser. It gives way after every frame, so that the preview is still drawn and it can be called off.
  */
 import { lengthOf, momentAt, type Route } from '../core/movement';
-import { writeMp4, type Sample, type SoundTrack } from '../core/mp4';
+import { writeMp4, type Sample } from '../core/mp4';
 import type { Surface, View } from './renderer';
 
 /** Said where the browser has nothing to make a video with. */
@@ -73,7 +73,6 @@ export async function makeFilm({
   draw,
   progress,
   stopped,
-  sound,
 }: {
   readonly view: View;
   /** How many frames there are. */
@@ -85,8 +84,6 @@ export async function makeFilm({
   /** How much of it is made, from 0 to 1. */
   readonly progress: (part: number) => void;
   readonly stopped: () => boolean;
-  /** What is heard with it, encoded already. */
-  readonly sound?: SoundTrack | undefined;
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { width, height } = view;
   const config = await chooseCodec({ width, height });
@@ -140,5 +137,5 @@ export async function makeFilm({
     if (encoder.state !== 'closed') encoder.close();
   }
   if (!description || samples.length !== frames) throw new Error('The encoder left some of the video out.');
-  return writeMp4({ width, height, rate: RATE, samples, description, sound });
+  return writeMp4({ width, height, rate: RATE, samples, description });
 }
