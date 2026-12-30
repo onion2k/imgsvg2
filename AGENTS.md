@@ -58,7 +58,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `passing.ts`: a clip going by under tiles that stay where they are. The scene is laid from one frame, and `see` makes its tiles what
     `layMosaic` would have made them for another, but for their order, Blocks' squares and a steered Truchet's lines. `Among` is for one among pictures:
     how far it is recoloured, and turns that never jump from one way up to the other as its tiles cross.
-  - `mp4read.ts`: where the frames of an MP4 or a MOV are, for the browser's decoder. It says nothing of a file it is not sure of.
+  - `mp4read.ts`: where the frames of an MP4 or a MOV are, for the browser's decoder, and by `readSound` where its sound is. It says nothing of a file it is not sure of.
+  - `mixing.ts`: the sound of a video as one piece, 48,000 moments to a second, a slice at a time. The page plays it and the file holds it, so the two cannot differ.
   - `mosaic.ts`: puts them together. `measureMosaic` says how large, `layMosaic` gives a scene of stamps and placed tiles,
     `writeSvg` writes it. `random.ts`: the one source of chance, seeded.
 - `src/draw/` draws a scene on a canvas. Lint keeps the page out of it, as it runs in a worker.
@@ -75,6 +76,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   - `sheet.ts`: a picture as itself, to go over its tiles: what of it shows, by the same `frameOn` as its tiles, what goes round it and what under it.
     `over.ts` lays one over them in WebGL, once small tiles are averaged down, and `canvas.ts` does its own. `staging.ts` says which, and how far, as `over`.
   - `film.ts`: the movement, or a clip, frame by frame, through the browser's `VideoEncoder`. `clipTimeOf` is what of a clip each frame shows.
+  - `sound.ts`: decodes only the part of a clip's sound that is used, and encodes the mix as AAC. The encoder's delay is measured once, and `mp4.ts` writes it in an
+    edit list, or all sound would come late. When each clip is heard is `soundsOf` in `staging.ts`, from the same spans as what is seen.
   - `footage.ts`: how large a clip's frames are read, 640 at most, and their pixels. `decode.ts`: those of a file by `VideoDecoder`, each
     once and in order. Where it cannot, `handle.ts` asks the page for each with a `step`, which is right but slow. `reelsOf` reads those among pictures:
     one is opened as it comes into sight, closed as it goes, and opened again where the time goes back.
@@ -100,6 +103,11 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
     A clip by itself (`alone` in `rebuild.ts`) plays by its own time and goes by `frame` in the queue. Among pictures it is a stop on the route, whose pause is
     its Length: it goes by `footage`, the newest of each waiting, and its player `follow`s the video's clock. `settle` reads its still again where Start, or
     the size it is wanted at, is another. In the group `data-for` says what is only for pictures, or only where there is a clip.
+  - `sound.ts` and `sound.worker.ts`: the files there are to hear, and the worker that reads, mixes and encodes them. A file the reader is not sure of, and all music, is
+    decoded whole by `decodeAudioData` on the page, up to `MOST`, and handed over in parts. Only the newest mix is gone on with.
+  - `speaker.ts`: plays the mix. The picture eases to the sound by `stepFor`, and the sound is sent to the picture where they are far apart. `goOn` in `rebuild.ts` is the clock of both. A clip
+    by itself that is heard goes by it too, by `follow`; one that is silent plays by its own time, by `play`.
+  - `music.ts`: the one piece of music, its limits and its rows. Neither it nor a clip's Volume is in the link or on the shelf.
   - `load.ts`: a picture as pixels, and a second copy of up to 2048, `fine`, which is only for moving through: a file is never made from it.
   - `pictures.ts`: which pictures there are, in what order, what is chosen for each, and which is on show. Each has a piece in the strip and a button in
     `#keepers` that keeps it, of which only that of the one on show is seen.
@@ -144,6 +152,8 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
   in `#this-picture`. `test/shelf.test.ts` holds the entries written before it. `shelf.ts` and `kept.ts` pass each on by name in four places.
 - **A time of a picture's own:** `pause`: `Times` in `pictures.ts`. Change it inside `reroute` in `rebuild.ts`, which keeps what plays at its moment and
   tells the shelf; a route is given copies, or the one from before is changed too.
+- **Something else to say of how a clip is heard:** `volume`: on `Take` in `footage.ts`, into `score` in `rebuild.ts`, which is all the worker is told. End its change with `hearAgain`, which
+  mixes again as it plays, and with `cut`, which calls off a video being saved.
 - **A frame for the video:** `tall` in `FRAMES`, in `framing.ts`. Its sides are even, and no more than a level 4.0 encoder takes.
 - **Something else to wind:** `FISH` in `drawings.ts`, or `CAT` for one half of which go the other way. Its sides must match in pairs,
   corner to corner, which `test/creatures.test.ts` holds, with where its marks may lie. Add it to `CREATURES` too, and to the lists in that
@@ -166,7 +176,7 @@ On npm 10.9 adding or moving a package can fail with `reading 'edgesOut'`, which
 `drawn()` waits for what was asked for, `svg()` is the file, `pixels(scale)` the scene
 as the renderer draws it, `renderer()`, `lost()` and `loseContext(restoreAfter)`. `?draw=webgl` or `?draw=canvas` says which
 renderer to start with, and `webgl` then allows one done in software. Playwright runs `page.spec.ts`,
-`rebuild.spec.ts`, `shelf.spec.ts`, `clip.spec.ts` and `sequence.spec.ts` once with each. `SMOKE_PORT` moves them to another port, where another worktree is at work.
+`rebuild.spec.ts`, `shelf.spec.ts`, `clip.spec.ts`, `sequence.spec.ts` and `sound.spec.ts` once with each. `SMOKE_PORT` moves them to another port, where another worktree is at work.
 `DRAW_GPU=1 npx playwright test` with `smoke/draw.spec.ts` uses the real graphics card.
 
 The core is called directly. `test/path.ts` reads a written path back, and shares nothing with the code that writes it.
@@ -238,6 +248,9 @@ The core is called directly. `test/path.ts` reads a written path back, and share
   frame is held; two that have to be stepped through; the first replaced by one of other proportions, which reads every still again; one taken away, moved or
   given another Length while it plays or is saved; Loop, whose way home arrives in the first at its Start; Once and Build; Contours; Recolour under 100%; a video
   over two minutes; a page hidden in a crossing.
+- **Sound:** a clip with none; mono, six channels, 44.1 kHz; a file only the browser can read, or one over its limits; Volume at 0, with the music too, where the file has no sound track; one clip
+  by itself, whose loop is a cut; a browser that cannot write AAC; Cancel while it is mixed; Play pressed before it is; changed again and again as it plays; a page hidden; wireless headphones, which are late.
+- **Music:** shorter than a second; Start at its latest; a video given as music; not music at all; over the limits; changed, removed, or still being read while it plays or as a picture is added.
 - **Zoom:** a mosaic of 16,000 pixels, a picture of one pixel, a window made smaller while fitted.
 - **The preview against the file:** they are drawn by different code from one scene. A new kind of stamp needs both
   renderers and the file, and `smoke/draw.spec.ts` holds them together.
@@ -253,7 +266,7 @@ or download size. What to keep to: a redraw under 16 ms at 200 across with WebGL
 
 ## Done, here
 
-A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts`, `smoke/shelf.spec.ts`, `smoke/clip.spec.ts` or `smoke/sequence.spec.ts` that works the control, `npm run check` green, and the shape or
+A unit test in `test/`, a step in `smoke/page.spec.ts`, `smoke/rebuild.spec.ts`, `smoke/shelf.spec.ts`, `smoke/clip.spec.ts`, `smoke/sequence.spec.ts` or `smoke/sound.spec.ts` that works the control, `npm run check` green, and the shape or
 page looked at in a headless browser at a desk's width and a phone's.
 
 ## What is not held
@@ -269,6 +282,8 @@ page looked at in a headless browser at a desk's width and a phone's.
   2026-12-29 in the one with the graphics card. The clips in `smoke/clips/` were made by `ffmpeg`, and each frame says its number.
 - Two clips crossing were decoded at 4K by hand on 2026-12-29. No phone has been tried with several clips playing.
 - A lost context is only ever forced by a test. A real reset of the graphics card is not tried.
+- Sound is held to by where its tones are and how loud, in Chromium alone, and in one file by `ffmpeg`. Nobody but the user has listened. Safari, Firefox, a phone and its silent switch, and
+  real headphones are not tried.
 - With no gap, Chrome's 2D canvas can leave a quarter of one pixel bare beside a soft tile's point. The file and WebGL do not.
 - Words are only seen in this machine's fonts.
 - The shelf is tried in Chromium alone. Safari can clear what a site keeps after seven days without a visit, which has not been seen to happen.

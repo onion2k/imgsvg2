@@ -2,7 +2,17 @@
 import { describe, expect, it } from 'vitest';
 import { arrivesAt, inSightAt, lengthOf, momentAt, startsOf, TIMES, usual, type Route } from '../src/core/movement';
 import { framesOf, RATE, elapsedOf } from '../src/draw/film';
-import { CHANGES, staged, stageAt, standsFor, TURNS, UNSTAGED, type Shot, type Staging } from '../src/draw/staging';
+import {
+  CHANGES,
+  staged,
+  soundsOf,
+  stageAt,
+  standsFor,
+  TURNS,
+  UNSTAGED,
+  type Shot,
+  type Staging,
+} from '../src/draw/staging';
 
 const build = usual('sweep');
 const route = (loops: boolean, some: Partial<Route> = {}): Route => ({ ...TIMES, paths: [], build, loops, ...some });
@@ -474,5 +484,35 @@ describe('clips', () => {
   it('are not there to be told of where there are none', () => {
     const none = stageAt(0, route(true, some), { ...UNSTAGED, clips: [undefined, undefined, undefined] });
     expect(none).toEqual({ moment: 0 });
+  });
+
+  it.each([
+    ['round', { build: undefined }, true],
+    ['once', { build: undefined }, false],
+    ['built, round', {}, true],
+    ['built, once', {}, false],
+  ] as const)('are heard at the time in them that is seen, for as long as they are in sight: %s', (_, how, loops) => {
+    const round = route(loops, { ...some, ...how });
+    const end = lengthOf(round);
+    const heard = soundsOf(round, by);
+    for (let elapsed = 3; elapsed < end; elapsed += 10) {
+      const now = heard.filter(({ at, lasts }) => at * 1000 <= elapsed && elapsed < (at + lasts) * 1000);
+      const seen = inSightAt(elapsed, round).filter(({ picture }) => clips[picture]);
+      expect(now.map(({ picture }) => picture).sort()).toEqual(seen.map(({ picture }) => picture).sort());
+      for (const { picture, since, stands } of seen) {
+        const one = now.find((other) => other.picture === picture)!;
+        expect(one.source + elapsed / 1000 - one.at).toBeCloseTo(clips[picture]!.start + since / 1000, 9);
+        expect(one.how).toBe(since < 0 ? 'in' : since > stands ? 'out' : 'whole');
+      }
+    }
+    // Only what does not go round is cut off.
+    expect(heard.some(({ cut }) => cut.after)).toBe(!loops);
+  });
+
+  it('are cut at both ends where one is all there is', () => {
+    const alone = route(true, { paths: [], build: undefined, own: [{ pause: 4, duration: 0 }] });
+    expect(soundsOf(alone, { ...by, clips: [clip(5)] })).toEqual([
+      expect.objectContaining({ at: 0, source: 5, how: 'whole', cut: { before: true, after: true } }),
+    ]);
   });
 });

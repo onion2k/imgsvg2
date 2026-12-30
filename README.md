@@ -95,7 +95,7 @@ is in the link, and a downloaded SVG stands still.
 
 A video can be opened in place of a picture. Every setting works on its first frame, and the tiles then stay in their places while
 their colours follow it, with their sizes too if Scaling is on, and their turns if Flow is Contours. Start and Length say which part is
-used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second with no sound, and
+used, up to 60 seconds. Play goes over it again and again, Save video makes it an MP4 of 30 frames a second, and
 Download SVG saves the frame at Start. Blocks keep the squares of that frame, and only change colour.
 
 It opens whatever the browser plays. An MP4 or a MOV in H.264 or HEVC is saved quickly, a 10 second one in a few seconds. Anything
@@ -110,6 +110,18 @@ dragging the clip's edge in the strip. Where there is no more footage, its first
 
 Tiles are matched by the frame at Start, and follow the clip from there. A clip is seen whole, so the camera that moves the picture is
 not for it, but the one that goes closer on the tiles is. It cannot be Sharp, or kept on the shelf. A video with a clip in it can be saved up to two minutes long.
+
+## Sound
+
+A clip is heard as it is seen: from its Start, for its Length, and crossing over with the next as their tiles do. Each has a Volume.
+Play is heard, and the button beside it mutes the page alone, not the video that is saved, whose sound is AAC.
+
+One piece of music can lie under the whole video, whether that has clips in it or only pictures. It has a Start and a Volume, begins
+again where it is shorter than the video, and fades out over the last second. It can be 10 minutes and 50 MB at most. If everything
+together is too loud, all of it is turned down evenly. Music, like clips, is forgotten when the page is closed.
+
+A clip with no sound says so, and one whose sound cannot be read is named and stays silent. Where a browser cannot write sound, the
+video is saved without it, and the page says so before.
 
 ## Several pictures
 

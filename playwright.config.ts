@@ -7,7 +7,7 @@ const PORT = Number(process.env.SMOKE_PORT ?? 5247);
 /** The browser here has no graphics card, so WebGL is done in software. */
 const launchOptions = { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 
-const PAGE = ['page.spec.ts', 'rebuild.spec.ts', 'shelf.spec.ts', 'clip.spec.ts', 'sequence.spec.ts'];
+const PAGE = ['page.spec.ts', 'rebuild.spec.ts', 'shelf.spec.ts', 'clip.spec.ts', 'sequence.spec.ts', 'sound.spec.ts'];
 
 export default defineConfig<{ draw: Kind }>({
   testDir: 'smoke',

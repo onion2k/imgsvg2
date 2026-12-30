@@ -1,4 +1,5 @@
 /** The video file, read back here by code that shares nothing with what writes it. */
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { writeMp4 } from '../src/core/mp4';
 
@@ -42,7 +43,14 @@ const numbers = (path: string) => {
 };
 const TABLE = 'moov/trak/mdia/minf/stbl';
 
+/** The bytes of a file with no sound, as they have always been written. */
+const summed = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
 describe('an MP4', () => {
+  it('with no sound is the same to the byte as before there could be any', () => {
+    expect(summed(file)).toBe('51136fb3555090cc46b95783bda83283fb51283977ad5e8212a2fde17a844fc6');
+  });
+
   it('has what a player looks for, with the index before the pictures', () => {
     expect([...found.keys()].filter((path) => !path.includes('/'))).toEqual(['ftyp', 'moov', 'mdat']);
     for (const name of ['mvhd', 'trak/tkhd', 'trak/mdia/mdhd', 'trak/mdia/hdlr', 'trak/mdia/minf/vmhd'])

@@ -35,6 +35,9 @@
       <symbol id="icon-left" viewBox="0 0 16 16"><path d="M13 8H3M7 4 3 8l4 4" /></symbol>
       <symbol id="icon-right" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4" /></symbol>
       <symbol id="icon-remove" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></symbol>
+      <symbol id="icon-mute" viewBox="0 0 16 16">
+        <path d="M2 6v4h2.500L8 13V3L4.500 6zM10.500 6l4 4M14.500 6l-4 4" />
+      </symbol>
       <symbol id="icon-keep" viewBox="0 0 16 16"><path d="M4 2.500h8v11L8 10.500 4 13.500z" /></symbol>
       <symbol id="icon-plus" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></symbol>
     </svg>
@@ -227,6 +230,9 @@
           <p id="kept-word" data-for="pictures" class="hint" aria-live="polite" tabindex="-1" hidden></p>
           <div class="buttons">
             <button id="play" type="button" disabled><span>Play</span></button>
+            <button id="mute" type="button" aria-label="Mute" title="Mute" aria-pressed="false" hidden>
+              <svg class="icon"><use href="#icon-mute" /></svg>
+            </button>
             <button id="film" type="button" disabled>
               <svg class="icon"><use href="#icon-down" /></svg>
               <span>Save video</span>
@@ -240,7 +246,7 @@
             <p id="long-hint" class="hint" hidden>
               A video with a clip in it can be two minutes long at most to be saved. It still plays.
             </p>
-            <p class="hint" data-for="clip">It has no sound.</p>
+            <p id="unheard-hint" class="hint" aria-live="polite" hidden></p>
             <p id="clear-hint" class="hint" hidden>A video cannot be clear, so its background is black.</p>
             <p id="squares-hint" class="hint" data-for="clip" hidden>
               Blocks are laid out by the frame at Start, and only change colour as the clip plays.
@@ -248,6 +254,8 @@
             <div id="footage" hidden>
               <div id="start-place" data-unit="s">Start</div>
               <div id="length-place" data-unit="s">Length</div>
+              <div id="volume-place" data-unit="%" hidden>Volume</div>
+              <p id="no-sound" class="hint" hidden>It has no sound.</p>
             </div>
             <div class="row" data-for="pictures">
               <span class="name" aria-hidden="true">Ending</span>
@@ -324,6 +332,23 @@
               </div>
               <p id="lines-hint" class="hint" hidden>Only Shimmer suits lines that are joined.</p>
               <div id="strength-place" data-unit="%">Strength</div>
+            </div>
+            <div id="music" role="group" aria-labelledby="music-name">
+              <p id="music-name" class="part">Music</p>
+              <p id="music-title" hidden></p>
+              <div class="buttons">
+                <label class="button">
+                  <span id="music-add">Add music</span>
+                  <input id="music-file" type="file" accept="audio/*,video/mp4" aria-describedby="music-hint" />
+                </label>
+                <button id="music-remove" type="button" hidden>Remove music</button>
+              </div>
+              <p id="music-hint" class="hint">It lies under the whole video, and begins again where it is shorter.</p>
+              <div id="music-rows" hidden>
+                <div id="music-start-place" data-unit="s">Start</div>
+                <div id="music-volume-place" data-unit="%">Volume</div>
+              </div>
+              <p id="music-word" class="hint" aria-live="polite" hidden></p>
             </div>
             <div id="filming" data-for="pictures" role="group" aria-labelledby="filming-name">
               <p id="filming-name" class="part">Camera</p>

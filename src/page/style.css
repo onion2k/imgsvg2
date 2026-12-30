@@ -337,7 +337,7 @@ input[type='range']:disabled {
 }
 
 /* Filled in, as whatever is chosen is. */
-#keepers [aria-pressed='true'] {
+:is(#keepers, .buttons) [aria-pressed='true'] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--on-ink);
@@ -394,13 +394,20 @@ input[type='range']:disabled {
   flex: 1;
 }
 
+/* Only an icon, so that the words beside it have room. */
+.buttons > #mute {
+  flex: none;
+  width: var(--control);
+  padding: 0;
+}
+
 #rebuild .buttons ~ .buttons,
 #rebuild-options > *,
-:is(#this-picture, #motion, #filming) > * {
+:is(#this-picture, #motion, #music, #filming) > * {
   margin-top: 8px;
 }
 
-#rebuild-options > :is(#this-picture, #motion, #filming) {
+#rebuild-options > :is(#this-picture, #motion, #music, #filming) {
   margin-top: 16px;
 }
 

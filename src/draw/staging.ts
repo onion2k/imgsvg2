@@ -4,12 +4,14 @@
  * so that the two cannot differ.
  */
 import { timesRound, type IdleId, type Spot } from '../core/idle';
+import type { Heard } from '../core/mixing';
 import {
   arrivesAt,
   inSightAt,
   lengthOf,
   momentAt,
   pauseOf,
+  spansOf,
   startsOf,
   stays,
   type InSight,
@@ -234,4 +236,24 @@ export function stageAt(elapsed: number, route: Route, staging: Staging, since =
     ...(sharp.length ? { sharp } : {}),
     ...(over ? { over } : {}),
   };
+}
+
+/**
+ * When each clip is heard. It goes by the same time in its file as what is seen of it, comes in as its tiles come, and
+ * goes as they go. The route is as `staged` has it.
+ */
+export function soundsOf(route: Route, { clips = [] }: Staging): readonly Heard[] {
+  const spans = spansOf(route);
+  const goesRound = route.loops && spans.length > 1;
+  return spans.flatMap(({ kind, at, lasts, stop }, i): Heard[] => {
+    const cut = { before: !goesRound && i === 0, after: !goesRound && i === spans.length - 1 };
+    const heard = (picture: number, how: Heard['how'], later: number): Heard[] => {
+      const clip = clips[picture];
+      if (!clip || !lasts) return [];
+      return [{ picture, at: at / 1000, lasts: lasts / 1000, source: clip.start + later / 1000, how, cut }];
+    };
+    if (kind === 'stop') return heard(stop, 'whole', 0);
+    const left = spans[i - 1]!;
+    return [...heard(left.stop, 'out', left.lasts), ...heard(stop, 'in', -lasts)];
+  });
 }

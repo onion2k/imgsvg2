@@ -19,6 +19,7 @@ import { through, windowOf } from './camera';
 import { canvasRenderer } from './canvas';
 import { chainOf, finishLink, linkOf, type Chain, type Frame, type Link, type LookingChain, type Seen } from './chain';
 import { clipTimeOf, elapsedOf, FilmStopped, framesOf, makeFilm, pause } from './film';
+import type { SoundTrack } from '../core/mp4';
 import type { Frames, Reels } from './footage';
 import { framing, kept, type FitId, type FrameId } from './framing';
 import { LostContext, type Renderer, type Surface, type View } from './renderer';
@@ -70,6 +71,8 @@ export interface Filming {
   readonly recolour?: number;
   readonly frame?: FrameId;
   readonly fit?: FitId;
+  /** What is heard with it. */
+  readonly sound?: SoundTrack | undefined;
 }
 
 /** What a video of a clip is to be of. */
@@ -80,6 +83,7 @@ export interface FilmingClip {
   readonly count: number;
   readonly frame?: FrameId;
   readonly fit?: FitId;
+  readonly sound?: SoundTrack | undefined;
 }
 
 /** A video, and the shape it was made with. */
@@ -508,11 +512,13 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       draw,
       progress,
       stopped,
+      sound,
     }: {
       frames: number;
       draw: (by: Renderer, view: View, frame: number) => void | Promise<void>;
       progress: (part: number) => void;
       stopped: () => boolean;
+      sound: SoundTrack | undefined;
     },
   ): Promise<Film> => {
     const { shape } = present().settings;
@@ -531,7 +537,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       };
       // A frame of its own has bars where the mosaic does not reach.
       const around = frame !== 'picture' ? (shows.background ?? undefined) : undefined;
-      return { bytes: await makeFilm({ view, frames, around, draw: drawn, progress, stopped }), shape };
+      return { bytes: await makeFilm({ view, frames, around, draw: drawn, progress, stopped, sound }), shape };
     } finally {
       discard(by);
       // Given back at once: a browser allows only so many, and takes away the oldest, which is the preview's.
@@ -665,7 +671,12 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
       written.other = { of, recolour, file };
       return file;
     },
-    async film({ route, staging = UNSTAGED, recolour, frame = 'picture', fit = 'fill' }, progress, stopped, reels) {
+    async film(
+      { route, staging = UNSTAGED, recolour, frame = 'picture', fit = 'fill', sound },
+      progress,
+      stopped,
+      reels,
+    ) {
       const { settings, laid } = present();
       // One of its own, or it and the preview, each at another step, would make both steps again at every frame.
       const all = makeChain();
@@ -700,9 +711,10 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         },
         progress,
         stopped,
+        sound,
       });
     },
-    filmClip({ frames, start, count, frame = 'picture', fit = 'fill' }, progress, stopped) {
+    filmClip({ frames, start, count, frame = 'picture', fit = 'fill', sound }, progress, stopped) {
       const { settings, laid, image } = present();
       const { scene: shows, see } = passing(laid, settings, image.width);
       const table = totalsFor(image);
@@ -714,6 +726,7 @@ export function createEngine(first: Surface, force?: Kind, given: Partial<Hooks>
         },
         progress,
         stopped,
+        sound,
       });
     },
     pixels(scale) {

@@ -52,6 +52,9 @@ const PATIENCE = 20_000;
 /** How far a player may be from the clock before it is sent back into step, and how far a held one, in seconds. */
 const ADRIFT = 0.08;
 const HELD = 0.005;
+/** One that is nearer than that comes into step by going faster or slower by this at a time, and no more than this. */
+const NUDGE = 0.05;
+const MOST_NUDGE = 0.1;
 /** A player takes a while to come to a place, and is sent as far on as that, or it would always come too late. */
 const MOST_LEAD = 1;
 /** Farther than any clip goes. Sent there, a player finds the end of one that does not say how long it is. */
@@ -232,6 +235,7 @@ export async function openClip(file: File): Promise<Clip> {
       const end = () => {
         on = false;
         player.pause();
+        player.playbackRate = 1;
         player.cancelVideoFrameCallback(asked);
         player.removeEventListener('seeked', come);
         document.removeEventListener('visibilitychange', seen);
@@ -251,9 +255,16 @@ export async function openClip(file: File): Promise<Clip> {
             if (off > HELD) send(seconds);
             return;
           }
-          if (off > ADRIFT) send(seconds + lead);
+          if (off > ADRIFT) {
+            send(seconds + lead);
+            return;
+          }
+          // As much faster as it is late, so that what is seen of it is not behind what is heard.
+          const by = Math.round((seconds - player.currentTime) / NUDGE) * NUDGE;
+          const rate = 1 + Math.min(MOST_NUDGE, Math.max(-MOST_NUDGE, by));
+          if (player.playbackRate !== rate) player.playbackRate = rate;
           // One that has come to its end would begin again.
-          else if (player.paused && !player.ended) player.play().catch(() => {});
+          if (player.paused && !player.ended) player.play().catch(() => {});
         },
         end,
       };

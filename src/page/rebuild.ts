@@ -20,20 +20,34 @@ import {
   type Route,
   type WayId,
 } from '../core/movement';
+import type { Stereo } from '../core/mixing';
 import type { Proportions } from '../core/rebuild';
 import type { ShapeId } from '../core/shapes';
 import type { Film } from '../draw/engine';
 import { RATE } from '../draw/film';
 import { readAs } from '../draw/footage';
 import { FRAMES, framing, kept, type FitId, type FrameId } from '../draw/framing';
-import { staged, stageAt, standsFor, UNSTAGED, type Shot, type Stage, type Staging } from '../draw/staging';
+import { soundsOf, staged, stageAt, standsFor, UNSTAGED, type Shot, type Stage, type Staging } from '../draw/staging';
 import { openClip, readStill, type Clip, type Follower } from './clip';
 import { numberControl } from './controls';
-import { backFor, createFootage, framesOf, lengthLimits, lengthOf as takenOf, startOf, type Take } from './footage';
+import {
+  backFor,
+  createFootage,
+  framesOf,
+  lengthLimits,
+  lengthOf as takenOf,
+  startOf,
+  volumeOf,
+  type Take,
+} from './footage';
 import type { Picture } from './messages';
 import { createKept } from './kept';
+import { createMusic } from './music';
 import { createPictures, PLAIN, type Added, type Times } from './pictures';
 import { NoFilm, type Preview } from './preview';
+import { createSound, MOST, NoSound } from './sound';
+import type { Score } from './sound.worker';
+import { createSpeaker } from './speaker';
 import { createShelf, type Choices } from './shelf';
 import { createStaging } from './staging';
 import { createStrip } from './strip';
@@ -77,6 +91,10 @@ const SOON = 300;
 const ALONE = 3;
 /** A video with a clip in it that is any longer than this could outgrow the browser's memory, in milliseconds. */
 const LONGEST = 120_000;
+/** How long a video waits to be heard from its first moment before it begins without that, in milliseconds. */
+const HEARD = 1000;
+/** How long what is heard is to rest before it is mixed again, in milliseconds. */
+const MIXED = 100;
 /** How long before its tiles set off the player of a clip is sent to where it will begin, in milliseconds. */
 const CUED = 1500;
 
@@ -128,6 +146,7 @@ export function createRebuild(
   const movement = find<HTMLSelectElement>('movement');
   const play = find<HTMLButtonElement>('play');
   const film = find<HTMLButtonElement>('film');
+  const mute = find<HTMLButtonElement>('mute');
   const word = find('rebuild-word');
 
   for (const [label, still] of [
@@ -259,6 +278,135 @@ export function createRebuild(
     },
   );
   const everyOne = () => [first, ...pictures.added];
+  const sound = createSound((file) => {
+    const take = everyOne().find((one) => one.take?.clip.file === file)?.take;
+    if (take) take.hears = 'unread';
+    if (music.tune?.file === file) music.failed();
+    showSound();
+  });
+  const music = createMusic(find('music'), {
+    sound,
+    changed(what) {
+      if (what === 'file') {
+        listen();
+        showSound();
+        // A clip by itself that was not heard goes by its player's own clock, which no sound can be kept to.
+        if (playing && !going && alone()) stop();
+        if (playing) speaker.wake();
+      }
+      cut();
+      hearAgain();
+    },
+  });
+  const speaker = createSpeaker();
+  /** What is being found out of clips that have just come, which a video waits for. */
+  let listening: Promise<unknown> = Promise.resolve();
+  const listened = new WeakSet<Take>();
+  /** Finds out if there is anything to hear in each clip that is new, and lets go of the sound of those that are gone. */
+  const listen = () => {
+    const takes = everyOne().flatMap(({ take }) => take ?? []);
+    sound.keep(new Set([...takes.map(({ clip }) => clip.file), ...music.files]));
+    for (const take of takes) {
+      if (listened.has(take)) continue;
+      listened.add(take);
+      const heard = sound.open(take.clip.file, take.clip.lasts).then((hears) => {
+        take.hears = hears;
+        showSound();
+        hearAgain();
+      });
+      listening = Promise.all([listening, heard]);
+    }
+  };
+  /** Says why something will not be heard. */
+  const showSound = () => {
+    footage.show(onShow().take);
+    const silent = everyOne().filter(({ take }) => take?.hears === 'unread' || take?.hears === 'large');
+    const large = silent.some(({ take }) => take?.hears === 'large');
+    const some = music.tune !== undefined || everyOne().some(({ take }) => take?.hears === 'some');
+    mute.hidden = !some;
+    const words = [
+      silent.length && `No sound can be read from ${silent.map(({ name }) => name).join(', ')}, so it is silent.`,
+      large &&
+        `A file of that kind can be ${MOST.bytes / 1e6} MB and ${MOST.seconds / 60} minutes at most to be heard.`,
+      some && sound.encodes === false && 'This browser cannot save sound, so the video is saved without it.',
+    ];
+    const hint = find('unheard-hint');
+    hint.textContent = words.filter(Boolean).join(' ');
+    hint.hidden = !hint.textContent;
+  };
+  /** What there is to hear, and when, in the video as it now is. */
+  const score = (): Score => {
+    const only = alone();
+    const clips = new Map<number, { key: number; volume: number }>();
+    everyOne().forEach(({ take }, picture) => {
+      const key = take?.hears === 'some' ? sound.key(take.clip.file) : undefined;
+      if (key !== undefined) clips.set(picture, { key, volume: volumeOf(take!) / 100 });
+    });
+    const { tune } = music;
+    const key = tune && sound.key(tune.file);
+    const under = key === undefined ? undefined : { key, start: tune!.start, volume: tune!.volume / 100 };
+    if (!only) return { length: lengthOf(route()) / 1000, heard: soundsOf(route(), staging()), clips, music: under };
+    const length = framesOf(only) / RATE;
+    const cut = { before: true, after: true };
+    return {
+      length,
+      heard: [{ picture: 0, at: 0, lasts: length, source: startOf(only), how: 'whole', cut }],
+      clips,
+      music: under,
+    };
+  };
+  /** Whether there is anything to hear, or may be, once a clip that has just come is listened to. */
+  const audible = () =>
+    music.tune !== undefined ||
+    everyOne().some(({ take }) => take && (take.hears === undefined || take.hears === 'some'));
+  /** Goes up with each time the video is mixed to be heard here, so that only the newest is. */
+  let hearings = 0;
+  let mixes = 0;
+  /** While the picture is moving, and not only waited for. */
+  let going = false;
+  /** What there is to hear, once it is mixed, until the picture goes on with it. */
+  let mix: Stereo | undefined;
+  const sounded = () => {
+    speaker.play(mix, elapsed / 1000, alone() !== undefined || times.loops);
+    mix = undefined;
+  };
+  /** Has the video heard as it now is. What was heard before goes on until this is mixed. */
+  const hear = async () => {
+    const mine = ++hearings;
+    mix = undefined;
+    const made = await sound.mix(score()).catch((error: unknown) => {
+      if (!(error instanceof NoSound) || error.reason !== undefined) console.error(error);
+      return undefined;
+    });
+    if (!playing || mine !== hearings) return;
+    mix = made;
+    if (going) sounded();
+  };
+  /** The same, once changes rest. */
+  const hearAgain = () => {
+    if (!playing) return;
+    hearings++;
+    mix = undefined;
+    speaker.doubt();
+    clearTimeout(mixes);
+    mixes = window.setTimeout(() => void hear(), MIXED);
+  };
+  /** Has what there is to hear ready for the first moment, where that does not take long. */
+  const ready = async () => {
+    const long = new Promise((resolve) => setTimeout(resolve, HEARD));
+    await Promise.race([listening.then(hear), long]);
+  };
+  /** The sound of the video, or none where it cannot be made: what is seen is not lost for it. */
+  const track = async () => {
+    await listening;
+    return sound.track(score()).catch((error: unknown) => {
+      if (error instanceof NoSound && error.reason === undefined) throw new NoFilm('cut', 'It was called off.');
+      console.error(error);
+      find('unheard-hint').textContent = 'The sound could not be made, so the video is silent.';
+      find('unheard-hint').hidden = false;
+      return undefined;
+    });
+  };
   /** The clip, where that is all there is. It is played and saved as itself, and not as one stop on a way round. */
   const alone = () => (pictures.added.length ? undefined : first.take);
   const clips = () => everyOne().some(({ take }) => take);
@@ -295,6 +443,12 @@ export function createRebuild(
     hint.textContent = hint.hidden ? '' : standsFor(pictures.shown, route(), staging()) ? 'It fades from its tiles to the picture itself while it stands. The still preview and the SVG stay in tiles.' : 'There is no pause for it to be sharp in, so it stays in tiles.'; // prettier-ignore
   };
   const footage = createFootage(find('footage'), (what, change) => {
+    if (what === 'volume') {
+      change();
+      cut();
+      hearAgain();
+      return;
+    }
     if (alone()) {
       stop();
       change();
@@ -379,6 +533,10 @@ export function createRebuild(
     cancelAnimationFrame(ticking);
     if (!playing) return;
     playing = false;
+    going = false;
+    mix = undefined;
+    clearTimeout(mixes);
+    speaker.stop();
     strip.line(undefined);
     label(play, 'Play');
     stopClip();
@@ -393,6 +551,7 @@ export function createRebuild(
     films++;
     label(film, 'Save video');
     say('');
+    sound.cut();
     preview.cut();
   };
 
@@ -474,12 +633,48 @@ export function createRebuild(
         }
     };
   };
+  /**
+   * Goes on from where it has got to, frame by frame, until it is stopped. It goes by its own clock, eased to that of the
+   * sound where there is any, as an ear knows a gap that no eye does. `step` is told how long after the last each is.
+   */
+  const goOn = (step: (by: number) => void) => {
+    going = true;
+    if (mix) sounded();
+    let before = performance.now();
+    const next = (now: number) => {
+      const by = Math.min(LONGEST_FRAME, Math.max(0, now - before));
+      before = now;
+      ticking = requestAnimationFrame(next);
+      // Nobody sees or hears it while the page is hidden, and it would go on without them.
+      if (!document.hidden) step(Math.max(0, by + speaker.step((elapsed + by) / 1000) * 1000));
+    };
+    ticking = requestAnimationFrame(next);
+  };
+  /** A clip by itself that is heard goes by the clock of its sound, and not by its player's own. */
+  const playHeard = (take: Take) => {
+    const follower = take.clip.follow(take.clip.size, (image) => preview.frame(image));
+    stopClip = () => {
+      follower.end();
+      preview.frame(undefined);
+      stopClip = () => {};
+    };
+    const lasts = (framesOf(take) / RATE) * 1000;
+    goOn((by) => {
+      elapsed = (elapsed + by) % lasts;
+      follower.at(startOf(take) + elapsed / 1000, true);
+    });
+  };
   const start = async () => {
     playing = true;
+    const mine = ++plays;
     const only = alone();
     if (only) {
       label(play, 'Stop');
-      playClip(only);
+      elapsed = 0;
+      if (audible()) await ready();
+      if (!playing || mine !== plays) return;
+      if (audible()) playHeard(only);
+      else playClip(only);
       return;
     }
     // Said before the match is waited for, as the motion may be changed meanwhile.
@@ -494,17 +689,15 @@ export function createRebuild(
     since = 0;
     seen = { moment: shown };
     rows.mark(false);
-    const mine = ++plays;
     label(play, 'Stop');
     // Refused only where the drawing has failed, which is said already.
     const done = await matchedAll(() => playing && mine === plays && !filming).catch(() => false);
     if (!done || !playing || mine !== plays) return;
+    if (audible()) await ready();
+    if (!playing || mine !== plays) return;
     const follow = clips() ? playClips() : undefined;
-    let before = performance.now();
-    const step = (now: number) => {
-      const by = Math.min(LONGEST_FRAME, Math.max(0, now - before));
+    goOn((by) => {
       const next = onwards(elapsed, by, route());
-      before = now;
       since += by;
       elapsed = next.elapsed;
       strip.line(elapsed);
@@ -523,9 +716,7 @@ export function createRebuild(
         preview.look();
       }
       follow?.();
-      ticking = requestAnimationFrame(step);
-    };
-    ticking = requestAnimationFrame(step);
+    });
   };
 
   const filmClip = async (take: Take, told: (part: number) => void) => {
@@ -535,7 +726,9 @@ export function createRebuild(
     await preview.drawn();
     if (mine !== films) throw new NoFilm('cut', 'It was called off.');
     const { clip } = take;
-    const how = { file: clip.file, size: clip.size, start: startOf(take), count: framesOf(take), frame, fit };
+    const heard = await track();
+    if (mine !== films) throw new NoFilm('cut', 'It was called off.');
+    const how = { file: clip.file, size: clip.size, start: startOf(take), count: framesOf(take), frame, fit, sound: heard }; // prettier-ignore
     return preview.filmClip(how, (_, at) => clip.step(at), told);
   };
   const makeFilm = async () => {
@@ -549,9 +742,11 @@ export function createRebuild(
     // Refused where something has changed, which has called it off already, or the drawing has failed.
     const done = await matchedAll(() => filming && mine === films);
     if (!done || mine !== films) throw new NoFilm('cut', 'It was called off.');
+    const heard = await track();
+    if (mine !== films) throw new NoFilm('cut', 'It was called off.');
     const takes = everyOne().map(({ take }) => take && { clip: take.clip, size: sizeOf(take) });
     return preview.film(
-      { route: route(), staging: staging(), frame, fit, clips: takes.map((take) => take && { file: take.clip.file, size: take.size }) }, // prettier-ignore
+      { route: route(), staging: staging(), frame, fit, sound: heard, clips: takes.map((take) => take && { file: take.clip.file, size: take.size }) }, // prettier-ignore
       (picture, at) => {
         const take = takes[picture];
         return take ? take.clip.step(at, take.size) : Promise.reject(new Error('That picture is not a clip.'));
@@ -717,6 +912,7 @@ export function createRebuild(
     seen = stageAt(elapsed, route(), staging(), since);
     see(seen);
     preview.look();
+    hearAgain();
   };
   movement.addEventListener('input', () => {
     const to = movement.value as MovementId;
@@ -793,6 +989,8 @@ export function createRebuild(
     find('rebuild-about').hidden = added.length > 0;
     if (added.length && !canFilm) cannotFilm();
     showMotion();
+    listen();
+    showSound();
     redraw();
     void settle();
   };
@@ -842,12 +1040,19 @@ export function createRebuild(
     return true;
   };
   play.addEventListener('click', () => {
+    // In the press itself, as what is waited for comes too long after it.
+    if (!playing && audible()) speaker.wake();
     if (waits(play)) return;
     // What it said when it was pressed, as the drawing stops what plays.
     const said = playing;
     flush();
     if (said) stop();
     else void start();
+  });
+  mute.addEventListener('click', () => {
+    const is = mute.ariaPressed !== 'true';
+    mute.ariaPressed = String(is);
+    speaker.mute(is);
   });
   film.addEventListener('click', () => {
     if (waits(film)) return;
@@ -918,6 +1123,8 @@ export function createRebuild(
       if (!canFilm) cannotFilm();
       rows.fresh();
       rows.mark(!playing && !alone());
+      listen();
+      showSound();
       void settle();
     },
     shelve: () => shelf.read(),

@@ -155,7 +155,7 @@ test('a clip is opened as its first frame, with a panel of its own', async ({ pa
   await expect(page.locator('#film-length')).toHaveText('The video is 3 seconds long, 1080 × 648.');
   for (const id of ['motion', 'filming', 'rebuild-about']) await expect(page.locator(`#${id}`)).toBeHidden();
   await expect(group(page).getByText('Ending')).toBeHidden();
-  await expect(group(page).getByText('It has no sound.')).toBeVisible();
+  await expect(group(page).getByText('It has no sound.')).toBeHidden();
   for (const name of ['Play', 'Save video']) {
     await expect(button(page, name)).toBeEnabled();
     expect((await button(page, name).boundingBox())!.width).toBeGreaterThan(100);
